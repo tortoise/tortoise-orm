@@ -3,7 +3,6 @@ from __future__ import annotations
 import functools
 import os
 import sys
-from collections.abc import Callable
 from datetime import datetime, time, tzinfo
 from zoneinfo import ZoneInfo as _ZoneInfo
 from zoneinfo import ZoneInfoNotFoundError
@@ -15,11 +14,18 @@ else:
 
     UTC = timezone.utc
 
-parse_datetime: Callable[[str], datetime]
 try:
     from ciso8601 import parse_datetime as parse_datetime
 except ImportError:  # pragma: nocoverage
-    from tortoise._iso8601 import parse_datetime as parse_datetime
+    from ._iso8601 import parse_date as _fallback_parse
+
+    def parse_datetime(value: str) -> datetime:
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            if (v := _fallback_parse(value, default_timezone=None)) is not None:
+                return v
+            raise
 
 
 class ZoneInfo(_ZoneInfo):
@@ -160,7 +166,7 @@ def make_aware(
     """
     tz = _get_or_parse_timezone(timezone)
     if hasattr(tz, "localize"):
-        return tz.localize(value, is_dst=is_dst)
+        return tz.localize(value, is_dst=is_dst)  # ty:ignore[call-non-callable]
     if is_aware(value):
         raise ValueError(f"make_aware expects a naive datetime, got {value}")
     # This may be wrong around DST changes!

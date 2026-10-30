@@ -108,6 +108,7 @@ test = [
     "cryptography>=46.0.3",
     "aiomysql>=0.3.2",
     "pytz>=2025.2",
+    "hypothesis>=6.168.5",
 ]
 docs = [
     # Documentation tools
