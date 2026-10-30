@@ -19,11 +19,11 @@ try:
 except ImportError:  # pragma: nocoverage
     from ._iso8601 import parse_date as _fallback_parse
 
-    def parse_datetime(value: str) -> datetime:
+    def parse_datetime(datetime_string: str) -> datetime:
         try:
-            return datetime.fromisoformat(value)
+            return datetime.fromisoformat(datetime_string)
         except ValueError:
-            if (v := _fallback_parse(value, default_timezone=None)) is not None:
+            if (v := _fallback_parse(datetime_string, default_timezone=None)) is not None:
                 return v
             raise
 
