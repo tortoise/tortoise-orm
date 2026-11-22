@@ -1,4 +1,5 @@
 import copy
+import uuid
 from typing import Annotated, Any, Literal, get_args
 
 import pytest
@@ -2055,6 +2056,52 @@ def test_optional_update(db_simple):
     assert UserUpdateWithoutOptional_Pydantic(
         username="name", mail="a@example.com", bio=""
     ).model_dump() == {"username": "name", "mail": "a@example.com", "bio": ""}
+
+
+# Callable ORM defaults named in ``optional`` must not leak into pydantic
+class CallableDefaultDoc(Model):
+    id = fields.IntField(primary_key=True)
+    title = fields.CharField(max_length=20)
+    tags = fields.JSONField[list](default=list)
+    token = fields.UUIDField(default=uuid.uuid4)
+    count = fields.IntField(default=3)
+
+
+@pytest.mark.parametrize("field_name", ["tags", "token"])
+def test_optional_callable_default_is_none(field_name):
+    Doc_Pydantic = pydantic_model_creator(
+        CallableDefaultDoc,
+        name="DocCallableOptional",
+        exclude_readonly=True,
+        optional=("title", "tags", "token", "count"),
+    )
+    assert Doc_Pydantic.model_fields[field_name].default is None
+    doc = Doc_Pydantic(title="a")
+    assert doc.model_dump()[field_name] is None
+    assert f'"{field_name}":null' in doc.model_dump_json()
+    assert Doc_Pydantic.model_json_schema()["properties"][field_name]["default"] is None
+
+
+def test_optional_non_callable_default_is_kept():
+    Doc_Pydantic = pydantic_model_creator(
+        CallableDefaultDoc,
+        name="DocCountOptional",
+        exclude_readonly=True,
+        optional=("title", "tags", "token", "count"),
+    )
+    assert Doc_Pydantic.model_fields["count"].default == 3
+    assert Doc_Pydantic(title="a").model_dump()["count"] == 3
+
+
+def test_callable_default_not_in_optional_stays_required():
+    Doc_Pydantic = pydantic_model_creator(
+        CallableDefaultDoc,
+        name="DocCallableRequired",
+        exclude_readonly=True,
+        optional=("title",),
+    )
+    assert Doc_Pydantic.model_fields["tags"].is_required()
+    assert Doc_Pydantic.model_fields["token"].is_required()
 
 
 # Tests for TestPydanticMutlipleModelUses
