@@ -4,6 +4,7 @@ import pytest_asyncio
 from tests.testmodels import (
     Author,
     Book,
+    CharPkModel,
     Event,
     IntFields,
     MinRelation,
@@ -16,7 +17,7 @@ from tests.testmodels import (
 from tortoise import connections
 from tortoise.backends.psycopg.client import PsycopgClient
 from tortoise.contrib.test import requireCapability
-from tortoise.contrib.test.condition import NotEQ
+from tortoise.contrib.test.condition import NotEQ, NotIn
 from tortoise.exceptions import (
     DoesNotExist,
     FieldError,
@@ -89,6 +90,23 @@ async def test_contains(db, intfields_data):
 async def test_contains_when_no_pk(db, intfields_data):
     with pytest.raises(ParamsError, match="The given object does not have a primary key."):
         await IntFields.all().contains(IntFields(intnum=99))
+
+
+@requireCapability(dialect=NotIn("mysql", "mssql"))
+@pytest.mark.asyncio
+async def test_contains_with_zero_pk(db):
+    obj = await IntFields.create(id=0, intnum=7)
+    assert obj.pk == 0
+    assert await IntFields.all().contains(obj)
+    assert not await IntFields.filter(intnum__gt=7).contains(obj)
+
+
+@requireCapability(dialect=NotEQ("oracle"))
+@pytest.mark.asyncio
+async def test_contains_with_empty_string_pk(db):
+    obj = await CharPkModel.create(id="")
+    assert obj.pk == ""
+    assert await CharPkModel.all().contains(obj)
 
 
 @pytest.mark.asyncio
