@@ -62,6 +62,7 @@ Fixed
 - The ``accel`` extra now installs ``ciso8601`` on Windows; the platform guard was there because earlier releases had no Windows wheels, and 2.4.1 ships them for Python 3.10–3.15. (#2433)
 - Assigning ``Model | None`` (or ``None``) to a ``ForeignKeyNullableRelation`` or ``OneToOneNullableRelation`` attribute no longer fails type checking with pyright (This only affects type-hint checking results without affecting runtime behavior). (#2426)
 - ``QuerySet.last()`` now respects ``Meta.ordering`` when the query has no explicit ordering or annotations. (#2440)
+- Propagate ``model_config`` passed to ``pydantic_model_creator()`` (except root ``title``) to generated submodels. (#1686)
 
 1.1.9
 -----
