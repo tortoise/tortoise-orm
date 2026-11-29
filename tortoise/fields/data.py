@@ -546,11 +546,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             else:
                 setattr(instance, self.model_field_name, now)
             return now  # type: ignore
-        if (
-            value is not None
-            and isinstance(value, datetime.datetime)
-            and get_use_tz()
-        ):
+        if value is not None and isinstance(value, datetime.datetime) and get_use_tz():
             if timezone.is_aware(value):
                 value = value.astimezone(datetime.timezone.utc)
             else:
@@ -562,9 +558,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
                 )
                 # Naive inputs are local to the configured timezone; normalize
                 # them to UTC just like explicitly-aware inputs before persistence.
-                value = timezone.make_aware(value).astimezone(
-                    datetime.timezone.utc
-                )  # ty:ignore[invalid-assignment]
+                value = timezone.make_aware(value).astimezone(datetime.timezone.utc)  # ty:ignore[invalid-assignment]
         self.validate(value)
         return value
 
