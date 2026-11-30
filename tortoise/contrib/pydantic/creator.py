@@ -422,7 +422,9 @@ class PydanticModelCreator:
             ):
                 self._properties[field_name] = (
                     field_property,
-                    PydanticField(default=field.default, **fconfig),
+                    PydanticField(
+                        default=None if callable(field.default) else field.default, **fconfig
+                    ),
                 )
             else:
                 if json_schema_extra.get("nullable") or (

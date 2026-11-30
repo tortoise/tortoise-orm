@@ -57,6 +57,7 @@ Fixed
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
 - With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
+- ``pydantic_model_creator(optional=...)`` no longer uses a callable field default such as ``default=list`` or ``default=uuid.uuid4`` as the literal pydantic default. Such fields now default to ``None``, so ``model_dump()`` no longer carries the callable and ``model_dump_json()`` no longer raises. (#2432)
 
 1.1.9
 -----
