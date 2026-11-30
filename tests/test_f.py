@@ -1,6 +1,6 @@
 import pytest
 
-from tests.testmodels import JSONFields
+from tests.testmodels import IntFields, JSONFields
 from tortoise.contrib.test import requireCapability
 from tortoise.expressions import Connector, F
 
@@ -161,3 +161,26 @@ async def test_filter_with_json_field_str_array_element(db):
     assert res.id == exp.id
     res = await JSONFields.annotate(array_element=F("data__1")).filter(array_element="b").first()
     assert res.id == exp.id
+
+
+def test_combined_expression_arithmetic():
+    """Combined expressions can be combined further with values and expressions."""
+    expr = F("intnum") * 3 - 1
+    assert expr.connector == Connector.sub
+    assert expr.left.connector == Connector.mul
+    assert expr.right.value == 1
+
+    assert (1 - (F("intnum") + 1)).left.value == 1
+    assert (-(F("intnum") + 1)).connector == Connector.mul
+    assert ((F("intnum") + F("intnum_null")) / 2).connector == Connector.div
+
+
+@pytest.mark.asyncio
+async def test_update_with_chained_arithmetic(db):
+    """Test updating with an expression built from a combined expression."""
+    obj = await IntFields.create(intnum=2)
+    await IntFields.filter(id=obj.id).update(intnum=F("intnum") * 3 - 1)
+    await obj.refresh_from_db()
+    assert obj.intnum == 5
+    res = await IntFields.annotate(calc=(F("intnum") + 1) * 2).values_list("calc", flat=True)
+    assert res == [12]

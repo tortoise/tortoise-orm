@@ -79,7 +79,61 @@ class Connector(Enum):
     mod = "mod"
 
 
-class CombinedExpression(Expression):
+class Combinable(Expression):
+    """
+    Arithmetic operators shared by ``F`` and ``CombinedExpression``, so that results
+    can be combined further, e.g. ``F("a") * 2 + 1``.
+    """
+
+    def _combine(self, other: Any, connector: Connector, right_hand: bool) -> CombinedExpression:
+        if not isinstance(other, Expression):
+            other = Value(other)
+
+        if right_hand:
+            return CombinedExpression(other, connector, self)
+        return CombinedExpression(self, connector, other)
+
+    def __neg__(self) -> CombinedExpression:
+        return self._combine(-1, Connector.mul, False)
+
+    def __add__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.add, False)
+
+    def __sub__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.sub, False)
+
+    def __mul__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.mul, False)
+
+    def __truediv__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.div, False)
+
+    def __mod__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.mod, False)
+
+    def __pow__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.pow, False)
+
+    def __radd__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.add, True)
+
+    def __rsub__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.sub, True)
+
+    def __rmul__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.mul, True)
+
+    def __rtruediv__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.div, True)
+
+    def __rmod__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.mod, True)
+
+    def __rpow__(self, other) -> CombinedExpression:
+        return self._combine(other, Connector.pow, True)
+
+
+class CombinedExpression(Combinable):
     def __init__(self, left: Expression, connector: Connector, right: Any) -> None:
         self.left = left
         self.connector = connector
@@ -105,7 +159,7 @@ class CombinedExpression(Expression):
         )
 
 
-class F(Expression):
+class F(Combinable):
     """
     F() can be used to reference a model field, field of a related model, annotation or
     an attribute of a JSON field. It can be used in the following ways:
@@ -171,53 +225,6 @@ class F(Expression):
                     f"There is no non-virtual field {self.name} on Model {resolve_context.model.__name__}"
                 ) from None
         return ResolveResult(term=term, output_field=output_field, joins=joins)
-
-    def _combine(self, other: Any, connector: Connector, right_hand: bool) -> CombinedExpression:
-        if not isinstance(other, Expression):
-            other = Value(other)
-
-        if right_hand:
-            return CombinedExpression(other, connector, self)
-        return CombinedExpression(self, connector, other)
-
-    def __neg__(self) -> CombinedExpression:
-        return self._combine(-1, Connector.mul, False)
-
-    def __add__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.add, False)
-
-    def __sub__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.sub, False)
-
-    def __mul__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.mul, False)
-
-    def __truediv__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.div, False)
-
-    def __mod__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.mod, False)
-
-    def __pow__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.pow, False)
-
-    def __radd__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.add, True)
-
-    def __rsub__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.sub, True)
-
-    def __rmul__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.mul, True)
-
-    def __rtruediv__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.div, True)
-
-    def __rmod__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.mod, True)
-
-    def __rpow__(self, other) -> CombinedExpression:
-        return self._combine(other, Connector.pow, True)
 
 
 class Subquery(Term):
