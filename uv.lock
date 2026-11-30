@@ -3694,6 +3694,7 @@ dependencies = [
     { name = "pypika-tortoise" },
     { name = "tomlkit", marker = "python_full_version < '3.11'" },
     { name = "typing-extensions", version = "4.15.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 
 [package.optional-dependencies]
@@ -3788,6 +3789,7 @@ requires-dist = [
     { name = "pypika-tortoise", specifier = ">=0.6.5,<1.0.0" },
     { name = "tomlkit", marker = "python_full_version < '3.11'", specifier = ">=0.11.4,<1.0.0" },
     { name = "typing-extensions", marker = "python_full_version < '3.11'", specifier = ">=4.1.0" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "uvloop", marker = "implementation_name == 'cpython' and sys_platform != 'win32' and extra == 'accel'" },
 ]
 provides-extras = ["ipython", "ptpython", "accel", "asyncpg", "aiomysql", "asyncmy", "psycopg", "asyncodbc"]
