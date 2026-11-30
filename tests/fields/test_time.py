@@ -327,10 +327,11 @@ async def test_datetime_from_timestamp(db, tz_env, use_tz, zone, ts):
     os.environ["TIMEZONE"] = zone
     timezone._reset_timezone_cache()
 
-    if use_tz == "True":
-        expected = datetime.fromtimestamp(ts, tz=dt_timezone.utc).astimezone(get_default_timezone())
-    else:
-        expected = datetime.fromtimestamp(ts)
+    expected = (
+        datetime.fromtimestamp(ts, tz=timezone.UTC).astimezone(get_default_timezone())
+        if use_tz == "True"
+        else datetime.fromtimestamp(ts)
+    )
 
     obj = await model.create(datetime=ts)
     assert obj.datetime == expected
