@@ -485,15 +485,18 @@ class Q:
             )
             raise FieldError(f"Unknown filter param '{key}'. Allowed base values are {allowed}")
 
-        if isinstance(filter_value, Expression):
-            filter_value = filter_value.resolve(resolve_context).term
-
         return filter_key, filter_value
 
     def _resolve_kwargs(self, resolve_context: ResolveContext) -> QueryModifier:
         modifier = QueryModifier()
         for raw_key, raw_value in self.filters.items():
-            key, value = self._get_actual_filter_params(resolve_context, raw_key, raw_value)
+            filter_value: Any = raw_value
+            value_joins: list[TableCriterionTuple] = []
+            if isinstance(filter_value, Expression):
+                # e.g. filter(rating__gt=F("author__age")) needs the author join
+                resolved = filter_value.resolve(resolve_context)
+                filter_value, value_joins = resolved.term, resolved.joins
+            key, value = self._get_actual_filter_params(resolve_context, raw_key, filter_value)
             if key in resolve_context.custom_filters:
                 filter_modifier = self._resolve_custom_kwarg(
                     resolve_context, key, value, resolve_context.table
@@ -502,6 +505,8 @@ class Q:
                 filter_modifier = self._resolve_regular_kwarg(
                     resolve_context, key, value, resolve_context.table
                 )
+            if value_joins:
+                filter_modifier = QueryModifier(joins=value_joins) & filter_modifier
 
             if self.join_type == self.AND:
                 modifier &= filter_modifier

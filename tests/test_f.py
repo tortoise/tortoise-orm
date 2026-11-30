@@ -1,8 +1,8 @@
 import pytest
 
-from tests.testmodels import JSONFields
+from tests.testmodels import Event, JSONFields, Tournament
 from tortoise.contrib.test import requireCapability
-from tortoise.expressions import Connector, F
+from tortoise.expressions import Connector, F, Q
 
 
 def test_arithmetic():
@@ -161,3 +161,26 @@ async def test_filter_with_json_field_str_array_element(db):
     assert res.id == exp.id
     res = await JSONFields.annotate(array_element=F("data__1")).filter(array_element="b").first()
     assert res.id == exp.id
+
+
+@pytest.mark.asyncio
+async def test_filter_with_related_field(db):
+    """Test F expression on a related field as a filter value."""
+    tournament = await Tournament.create(name="final")
+    match = await Event.create(name="final", tournament=tournament)
+    await Event.create(name="semi", tournament=tournament)
+
+    assert await Event.filter(name=F("tournament__name")).values_list("event_id", flat=True) == [
+        match.pk
+    ]
+    assert await Event.exclude(name=F("tournament__name")).count() == 1
+    assert (
+        await Event.filter(Q(name=F("tournament__name")) | Q(name="none")).first()
+    ).pk == match.pk
+    assert await Event.filter(tournament__name="final", name=F("tournament__name")).count() == 1
+
+    # reverse relation: without the join this compared the column with itself
+    await Tournament.create(name="lonely")
+    assert await Tournament.filter(name=F("events__name")).values_list("name", flat=True) == [
+        "final"
+    ]
