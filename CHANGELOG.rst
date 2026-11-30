@@ -57,6 +57,7 @@ Fixed
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
 - With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
+- Filter values that are ``F()`` expressions on related fields now add the join they need, so ``filter(name=F("tournament__name"))`` no longer fails with "no such column" or, for a reverse relation, silently compares the column with itself. (#2434)
 
 1.1.9
 -----
