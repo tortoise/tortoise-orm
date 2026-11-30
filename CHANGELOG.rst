@@ -57,6 +57,7 @@ Fixed
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
 - With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
+- ``QuerySet.contains()`` no longer rejects saved objects whose primary key is ``0`` or an empty string, and ``repr()`` of such an object now shows its primary key instead of the unsaved form. (#2436)
 
 1.1.9
 -----

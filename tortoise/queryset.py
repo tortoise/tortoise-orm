@@ -904,7 +904,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         if not isinstance(obj, self.model):
             raise ParamsError("The given object is not an instance of the queryset's model.")
 
-        if not obj.pk:
+        if obj.pk is None:
             raise ParamsError("The given object does not have a primary key.")
 
         return ContainsQuery(

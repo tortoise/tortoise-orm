@@ -212,6 +212,17 @@ async def test_repr(tournament_model, tournament_model_unsaved):
     assert repr(tournament_model_unsaved) == "<Tournament>"
 
 
+@pytest.mark.parametrize(
+    "model, pk, expected",
+    [
+        (IntFields, 0, "<IntFields: 0>"),
+        (CharPkModel, "", "<CharPkModel: >"),
+    ],
+)
+def test_repr_falsy_pk(model, pk, expected):
+    assert repr(model(id=pk)) == expected
+
+
 @pytest.mark.asyncio
 async def test_hash(tournament_model, tournament_model_unsaved):
     assert hash(tournament_model) == tournament_model.id

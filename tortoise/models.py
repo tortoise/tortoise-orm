@@ -871,7 +871,7 @@ class Model(metaclass=ModelMeta):
         return f"<{self.__class__.__name__}>"
 
     def __repr__(self) -> str:
-        if self.pk:
+        if self.pk is not None:
             return f"<{self.__class__.__name__}: {self.pk}>"
         return f"<{self.__class__.__name__}>"
 
