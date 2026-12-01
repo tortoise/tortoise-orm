@@ -50,11 +50,13 @@ Fixed
 - Respect the root ``max_recursion`` limit when generating nested Pydantic models. (#2400)
 - ``TextField(null=True)`` now narrows to ``TextField[str | None]`` instead of staying ``TextField[str]``. (#2218)
 - docs: fix relation accessors in model and query examples. (#2411)
+- docs: point the PydanticMeta options reference to ``PydanticMetaData``. (#2430)
 - Match email domain allowlists without regard to case. (#2403)
 - Allow ``sql_mode=`` in MySQL database URLs to clear the default SQL mode, including connection setup with aiomysql and asyncmy. (#2326)
 - ``migrate``/``plan``/``sqlmigrate`` on a subset of apps now load dependency apps' migrations, so cross-app ``ForeignKeyField`` columns and constraints are no longer silently omitted. (#2278)
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
+- With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
 
 1.1.9
 -----
