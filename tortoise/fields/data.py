@@ -532,6 +532,24 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
                     value = value.replace(tzinfo=None)
         return value
 
+    def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
+        """Convert a value supplied to a model constructor using input semantics.
+
+        Naive datetimes supplied by callers are interpreted in the configured
+        timezone. Values returned by timezone-naive database columns are handled
+        separately by to_python_value and are interpreted as UTC.
+        """
+        if value is not None:
+            if not isinstance(value, datetime.datetime):
+                value = (
+                    datetime.datetime.fromtimestamp(value)
+                    if isinstance(value, int)
+                    else parse_datetime(value)
+                )
+            if get_use_tz() and timezone.is_naive(value):
+                value = timezone.make_aware(value)
+        return self.to_python_value(value)
+
     def to_db_value(
         self, value: DatetimeFieldQueryValueType | None, instance: type[Model] | Model
     ) -> DatetimeFieldQueryValueType | None:
