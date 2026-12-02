@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from enum import Enum, IntEnum
 from typing import Any
 
 import pytest
 
 from tortoise import fields
-from tortoise.contrib.postgres.fields import TSVectorField
+from tortoise.contrib.postgres.fields import EnumArrayField, TSVectorField
 from tortoise.contrib.postgres.indexes import GinIndex
 from tortoise.fields.base import Field
 from tortoise.indexes import Index
@@ -487,3 +488,90 @@ def test_generate_alter_field_and_remove_constraint_in_correct_order() -> None:
     assert len(operations) == 2
     assert isinstance(operations[0], RemoveConstraint)
     assert isinstance(operations[1], RemoveField)
+
+
+class _Level(IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+class _LevelExtended(IntEnum):
+    LOW = 1
+    HIGH = 2
+    CRITICAL = 3
+
+
+class _Tag(str, Enum):
+    NEW = "new"
+    OLD = "old"
+
+
+class _TagExtended(str, Enum):
+    NEW = "new"
+    OLD = "old"
+    ARCHIVED = "archived"
+
+
+def test_generate_add_enum_array_field() -> None:
+    OldWidget = make_model("Widget", "widget", id=fields.IntField(pk=True))
+    NewWidget = make_model(
+        "Widget", "widget", id=fields.IntField(pk=True), tags=EnumArrayField(_Tag, null=True)
+    )
+
+    operations = OperationGenerator(
+        build_state("models", OldWidget), build_state("models", NewWidget)
+    ).generate()
+
+    add_ops = [op for op in operations if isinstance(op, AddField)]
+    assert len(add_ops) == 1
+    field = add_ops[0].field
+    assert isinstance(field, EnumArrayField)
+    assert field.deconstruct() == (
+        "tortoise.contrib.postgres.fields.EnumArrayField",
+        [],
+        {"null": True, "description": "NEW: new\nOLD: old", "enum_type": _Tag, "max_length": 3},
+    )
+
+
+def test_no_changes_for_same_enum_array_field() -> None:
+    OldWidget = make_model(
+        "Widget", "widget", id=fields.IntField(pk=True), tags=EnumArrayField(_Tag)
+    )
+    NewWidget = make_model(
+        "Widget", "widget", id=fields.IntField(pk=True), tags=EnumArrayField(_Tag)
+    )
+
+    operations = OperationGenerator(
+        build_state("models", OldWidget), build_state("models", NewWidget)
+    ).generate()
+    assert operations == []
+
+
+def test_generate_alter_enum_array_field_when_enum_grows() -> None:
+    OldWidget = make_model(
+        "Widget",
+        "widget",
+        id=fields.IntField(pk=True),
+        tags=EnumArrayField(_Tag),
+        levels=EnumArrayField(_Level),
+    )
+    NewWidget = make_model(
+        "Widget",
+        "widget",
+        id=fields.IntField(pk=True),
+        tags=EnumArrayField(_TagExtended),
+        levels=EnumArrayField(_LevelExtended),
+    )
+
+    operations = OperationGenerator(
+        build_state("models", OldWidget), build_state("models", NewWidget)
+    ).generate()
+
+    alter_ops = {op.name: op for op in operations if isinstance(op, AlterField)}
+    assert set(alter_ops) == {"tags", "levels"}
+    tags_field = alter_ops["tags"].field
+    levels_field = alter_ops["levels"].field
+    assert isinstance(tags_field, EnumArrayField)
+    assert isinstance(levels_field, EnumArrayField)
+    assert tags_field.SQL_TYPE == "VARCHAR(8)[]"
+    assert levels_field.SQL_TYPE == "SMALLINT[]"

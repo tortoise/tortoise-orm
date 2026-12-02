@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from enum import Enum, IntEnum
 from typing import cast
 
 import pytest
 
 from tests.utils.fake_client import FakeClient
 from tortoise import fields
-from tortoise.contrib.postgres.fields import TSVectorField
+from tortoise.contrib.postgres.fields import EnumArrayField, TSVectorField
 from tortoise.contrib.postgres.indexes import GinIndex
 from tortoise.indexes import Index
 from tortoise.migrations.schema_editor.base import BaseSchemaEditor
@@ -400,3 +401,74 @@ async def test_create_model_includes_db_default_on_fk() -> None:
     assert 'CREATE TABLE "app"' in sql
     assert '"dc_id"' in sql
     assert "DEFAULT 2" in sql
+
+
+class _Priority(IntEnum):
+    LOW = 1
+    HIGH = 2
+
+
+class _Flavor(str, Enum):
+    SWEET = "sweet"
+    SOUR = "sour"
+
+
+class _LongFlavor(str, Enum):
+    SWEET = "sweet"
+    SOUR = "sour"
+    BITTERSWEET = "bittersweet"
+
+
+def _enum_array_model(name: str, flavor_enum: type[Enum]) -> type[Model]:
+    meta = type("Meta", (), {"table": "snack", "app": "models"})
+    return type(
+        name,
+        (Model,),
+        {
+            "id": fields.IntField(pk=True),
+            "priorities": EnumArrayField(_Priority),
+            "flavors": EnumArrayField(flavor_enum, null=True),
+            "Meta": meta,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_model_generates_enum_array_sql() -> None:
+    Snack = _enum_array_model("Snack", _Flavor)
+    client = FakeClient("postgres", inline_comment=False)
+    editor = BasePostgresSchemaEditor(client)
+
+    await editor.create_model(Snack)
+
+    sql = client.executed[0]
+    assert 'CREATE TABLE "snack"' in sql
+    assert '"priorities" SMALLINT[] NOT NULL' in sql
+    assert '"flavors" VARCHAR(5)[]' in sql
+    assert '"flavors" VARCHAR(5)[] NOT NULL' not in sql
+
+
+@pytest.mark.asyncio
+async def test_add_field_generates_enum_array_sql() -> None:
+    Snack = _enum_array_model("Snack", _Flavor)
+    client = FakeClient("postgres", inline_comment=False)
+    editor = BasePostgresSchemaEditor(client)
+
+    await editor.add_field(Snack, "flavors")
+
+    assert client.executed[0].startswith('ALTER TABLE "snack" ADD COLUMN "flavors" VARCHAR(5)[]')
+
+
+@pytest.mark.asyncio
+async def test_alter_field_enum_array_length_generates_type_change_sql() -> None:
+    OldSnack = _enum_array_model("OldSnack", _Flavor)
+    NewSnack = _enum_array_model("NewSnack", _LongFlavor)
+    client = FakeClient("postgres", inline_comment=False)
+    editor = BasePostgresSchemaEditor(client)
+
+    await editor.alter_field(OldSnack, NewSnack, "flavors")
+
+    assert any(
+        'ALTER TABLE "snack" ALTER COLUMN "flavors" TYPE VARCHAR(11)[]' in sql
+        for sql in client.executed
+    )

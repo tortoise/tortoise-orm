@@ -22,7 +22,39 @@ Fields
 Postgres specific fields.
 
 .. autoclass:: tortoise.contrib.postgres.fields.ArrayField
+.. autoclass:: tortoise.contrib.postgres.fields.EnumArrayField
 .. autoclass:: tortoise.contrib.postgres.fields.TSVectorField
+
+``EnumArrayField`` stores a list of enum members. ``IntEnum`` subclasses are stored as
+``SMALLINT[]`` and other enums as ``VARCHAR(n)[]`` (the same column types used by
+``IntEnumField`` and ``CharEnumField``), so no native PostgreSQL ``ENUM`` type is created.
+
+.. code-block:: python3
+
+    from enum import Enum, IntEnum
+
+    from tortoise import fields, models
+    from tortoise.contrib.postgres.fields import EnumArrayField
+
+    class Permission(IntEnum):
+        READ = 1
+        WRITE = 2
+
+    class Color(str, Enum):
+        RED = "red"
+        BLUE = "blue"
+
+    class Palette(models.Model):
+        id = fields.IntField(primary_key=True)
+        permissions = EnumArrayField(Permission)  # SMALLINT[]
+        colors = EnumArrayField(Color, null=True)  # VARCHAR(4)[]
+
+    await Palette.create(permissions=[Permission.READ], colors=["red", Color.BLUE])
+    await Palette.filter(colors__contains=[Color.RED])
+
+Values are returned as enum members and validated against the enum when written. When the
+enum gains a longer value, the auto-detected ``VARCHAR`` length changes and
+``tortoise makemigrations`` generates an ``AlterField`` operation for the column.
 
 
 Functions
