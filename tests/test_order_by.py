@@ -11,7 +11,7 @@ from tests.testmodels import (
 from tortoise.contrib import test
 from tortoise.contrib.test.condition import NotEQ
 from tortoise.exceptions import ConfigurationError, FieldError
-from tortoise.expressions import Case, Q, When
+from tortoise.expressions import Case, F, Q, When
 from tortoise.functions import Count, Lower, Sum
 
 # ============================================================================
@@ -192,6 +192,25 @@ async def test_default_order_desc(db):
 
     instance_list = await DefaultOrderedDesc.all()
     assert [i.one for i in instance_list] == ["2", "1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "expected"), [(DefaultOrdered, ("Zebra", 2)), (DefaultOrderedDesc, ("Ant", 1))]
+)
+@test.requireCapability(dialect=NotEQ("oracle"))
+async def test_last_with_default_ordering(db, model, expected):
+    assert await model.last() is None
+    first_inserted = await model.create(one="Zebra", second=1)
+    await model.create(one="Ant", second=1)
+    await model.create(one="Zebra", second=2)
+    last_inserted = await model.create(one="Mouse", second=1)
+
+    last = await model.all().last()
+    assert (last.one, last.second) == expected
+    assert await model.last() == last
+    assert await model.all().order_by("-id").last() == first_inserted
+    assert await model.annotate(rank=F("second")).last() == last_inserted
 
 
 @pytest.mark.asyncio

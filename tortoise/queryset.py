@@ -944,10 +944,14 @@ class QuerySet(AwaitableQuery[MODEL]):
         """
         queryset = self._clone()
 
-        if queryset._orderings:
+        orderings = queryset._orderings
+        if not orderings and not queryset._annotations:
+            orderings = list(self.model._meta.ordering)
+
+        if orderings:
             new_ordering = [
                 (field, Order.desc if order_type == Order.asc else Order.asc)
-                for field, order_type in queryset._orderings
+                for field, order_type in orderings
             ]
         elif pk := self.model._meta.pk:
             new_ordering = [(pk.model_field_name, Order.desc)]
