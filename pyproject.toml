@@ -48,7 +48,7 @@ ptpython = [
     "ptpython>=3.0.0",
 ]
 accel = [
-    "ciso8601; sys_platform != 'win32' and implementation_name == 'cpython'",
+    "ciso8601; implementation_name == 'cpython'",
     "uvloop; sys_platform != 'win32' and implementation_name == 'cpython'",
     "orjson",
 ]
