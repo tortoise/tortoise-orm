@@ -17,7 +17,7 @@ from pypika_tortoise.utils import format_alias_sql
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
 from tortoise.fields.data import JSONField
-from tortoise.fields.relational import RelationalField
+from tortoise.fields.relational import BackwardFKRelation, RelationalField
 from tortoise.query_utils import (
     QueryModifier,
     get_joins_for_related_field,
@@ -389,14 +389,19 @@ class Q:
         field_object = None
         if "table" in filter_info:
             # join the table
-            join = (
-                filter_info["table"],
-                table[model._meta.db_pk_column]
-                == filter_info["table"][filter_info["backward_key"]],
-            )
+            related_field_name = key.split("__")[0]
+            related_field = model._meta.fields_map.get(related_field_name)
+            if isinstance(related_field, BackwardFKRelation):
+                join = get_joins_for_related_field(table, related_field, related_field_name)[-1]
+            else:
+                join = (
+                    filter_info["table"],
+                    table[model._meta.db_pk_column]
+                    == filter_info["table"][filter_info["backward_key"]],
+                )
             if "value_encoder" in filter_info:
                 value = filter_info["value_encoder"](value, model)
-            table = filter_info["table"]
+            table = join[0]
         elif not isinstance(value, Term):
             field_object = model._meta.fields_map[filter_info["field"]]
             value = (
