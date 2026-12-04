@@ -191,8 +191,8 @@ directly. This is more efficient for bulk operations but database-specific.
 
 .. code-block:: python
 
-    from tortoise.migrations.operations import RunSQL
     from tortoise.migrations.migration import Migration
+    from tortoise.migrations.operations import RunSQL
 
     class Migration(Migration):
         dependencies = [("models", "0001_initial")]
