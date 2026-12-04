@@ -49,7 +49,7 @@ def parse_timezone(zone: str) -> tzinfo:
         return ZoneInfo("UTC")
     try:
         return ZoneInfo(zone)
-    except ZoneInfoNotFoundError as e:
+    except ZoneInfoNotFoundError:
         words = zone.split("/")
         # Compatible with `pytz.timezone`:
         #   US/central -> US/Central
@@ -58,7 +58,7 @@ def parse_timezone(zone: str) -> tzinfo:
         styled = "/".join([i if i.isupper() else i.title() for i in words])
         if styled != zone:
             return ZoneInfo(styled)
-        raise e
+        raise
 
 
 @functools.cache
@@ -174,7 +174,7 @@ def make_aware(
     """
     tz = _get_or_parse_timezone(timezone)
     if hasattr(tz, "localize"):
-        return tz.localize(value, is_dst=is_dst)  # ty:ignore[call-non-callable]
+        return tz.localize(value, is_dst=is_dst)  # ty:ignore[not-callable]
     if is_aware(value):
         raise ValueError(f"make_aware expects a naive datetime, got {value}")
     # This may be wrong around DST changes!

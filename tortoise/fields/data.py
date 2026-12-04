@@ -18,7 +18,7 @@ from pypika_tortoise.terms import Term
 from tortoise import timezone
 from tortoise.exceptions import ConfigurationError, FieldError
 from tortoise.fields.base import Field
-from tortoise.timezone import get_default_timezone, get_use_tz, parse_datetime
+from tortoise.timezone import UTC, get_default_timezone, get_use_tz, parse_datetime
 from tortoise.validators import MaxLengthValidator
 
 try:
@@ -470,17 +470,18 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
 
     SQL_TYPE = "TIMESTAMP"
 
+    class _db_mssql:
+        # NOTE: DATETIME2 is timezone-naive; MSSQL's aware type is DATETIMEOFFSET.
+        SQL_TYPE = "DATETIME2"
+
     class _db_mysql:
         SQL_TYPE = "DATETIME(6)"
 
-    class _db_postgres:
-        SQL_TYPE = "TIMESTAMPTZ"
-
-    class _db_mssql:
-        SQL_TYPE = "DATETIME2"
-
     class _db_oracle:
         SQL_TYPE = "TIMESTAMP WITH TIME ZONE"
+
+    class _db_postgres:
+        SQL_TYPE = "TIMESTAMPTZ"
 
     @overload
     def __init__(
@@ -513,8 +514,8 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
         if value is not None:
             if not isinstance(value, datetime.datetime):
                 value = (
-                    datetime.datetime.fromtimestamp(value)
-                    if isinstance(value, int)
+                    datetime.datetime.fromtimestamp(value, tz=UTC if get_use_tz() else None)
+                    if isinstance(value, (int, float))
                     else parse_datetime(value)
                 )
             if get_use_tz():
@@ -524,8 +525,9 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
                 else:
                     value = value.astimezone(get_default_timezone())
             else:
-                # When use_tz=False, ensure all datetimes are naive
-                # Some backends (PostgreSQL TIMESTAMPTZ) return aware datetimes natively
+                # When use_tz=False, this method returns naive datetimes.
+                # Some backends (e.g. PostgreSQL TIMESTAMPTZ) hand back
+                # aware values directly, so drop the tzinfo here.
                 if timezone.is_aware(value):
                     value = value.replace(tzinfo=None)
         return value
