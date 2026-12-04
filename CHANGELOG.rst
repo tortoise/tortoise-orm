@@ -57,6 +57,8 @@ Fixed
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
 - With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
+- ``tzdata`` is now installed on Windows, where ``zoneinfo`` has no system time zone database; a plain install raised ``ZoneInfoNotFoundError: No time zone found with key UTC`` when handling datetimes. (#2433)
+- The ``accel`` extra now installs ``ciso8601`` on Windows; the platform guard was there because earlier releases had no Windows wheels, and 2.4.1 ships them for Python 3.10–3.15. (#2433)
 
 1.1.9
 -----
