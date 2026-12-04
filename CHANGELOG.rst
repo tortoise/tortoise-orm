@@ -27,7 +27,6 @@ Changed
 
 Fixed
 ^^^^^
-- ``tzdata`` is now installed on Windows, where ``zoneinfo`` has no system time zone database; a plain install raised ``ZoneInfoNotFoundError: No time zone found with key UTC`` when handling datetimes.
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
@@ -57,6 +56,8 @@ Fixed
 - ``migrate``/``plan``/``sqlmigrate`` on a subset of apps now load dependency apps' migrations, so cross-app ``ForeignKeyField`` columns and constraints are no longer silently omitted. (#2278)
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
+- ``tzdata`` is now installed on Windows, where ``zoneinfo`` has no system time zone database; a plain install raised ``ZoneInfoNotFoundError: No time zone found with key UTC`` when handling datetimes. (#2433)
+- The ``accel`` extra now installs ``ciso8601`` on Windows; the platform guard was there because earlier releases had no Windows wheels, and 2.4.1 ships them for Python 3.10–3.15. (#2433)
 
 1.1.9
 -----
