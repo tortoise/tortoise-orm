@@ -799,7 +799,13 @@ class Model(metaclass=ModelMeta):
                     self._custom_generated_pk = True
                 if value is None and not field_object.null:
                     raise ValueError(f"{key} is non nullable field, but null was passed")
-                setattr(self, key, field_object.to_python_value(value))
+                # Constructor values are user input, not values read from the database.
+                # DatetimeField uses this hook to interpret naive inputs in the configured
+                # timezone while keeping database-loaded naive values normalized as UTC.
+                input_converter = getattr(
+                    field_object, "to_python_value_for_input", field_object.to_python_value
+                )
+                setattr(self, key, input_converter(value))
             elif key in meta.backward_fk_fields:
                 raise ConfigurationError(
                     "You can't set backward relations through init, change related model instead"
