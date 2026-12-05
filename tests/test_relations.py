@@ -26,7 +26,94 @@ from tests.testmodels import (
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import NotIn
 from tortoise.exceptions import FieldError, NoValuesFetched, OperationalError
+from tortoise.expressions import F, Q
 from tortoise.functions import Count, Trim
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse_order", [False, True])
+@pytest.mark.parametrize("lookup", ["nested", "direct", "mixed"])
+async def test_filter_distinct_reverse_fk_paths(db, reverse_order, lookup):
+    left = await Single.create()
+    right = await Single.create()
+    pair = await Pair.create(left=left, right=right)
+    conditions = [
+        Q(lefts=pair.pk) if lookup == "direct" else Q(lefts__right_id=right.pk),
+        Q(rights=pair.pk) if lookup in ("direct", "mixed") else Q(rights__left_id=left.pk),
+    ]
+    if reverse_order:
+        conditions.reverse()
+
+    result = await Single.filter(Q(*conditions, join_type=Q.OR)).order_by("id")
+
+    assert result == [left, right]
+
+
+@pytest.mark.asyncio
+async def test_filter_distinct_reverse_fk_paths_and(db):
+    left = await Single.create()
+    middle = await Single.create()
+    right = await Single.create()
+    await Pair.create(left=left, right=middle)
+    await Pair.create(left=middle, right=right)
+
+    result = await Single.filter(lefts__right_id=right.pk, rights__left_id=left.pk)
+
+    assert result == [middle]
+
+
+@pytest.mark.asyncio
+async def test_select_distinct_reverse_fk_paths(db):
+    left = await Single.create()
+    right = await Single.create()
+    await Pair.create(left=left, right=right)
+
+    result = (
+        await Single.all()
+        .order_by("id")
+        .values("id", left_peer="lefts__right_id", right_peer="rights__left_id")
+    )
+    assert result == [
+        {"id": left.pk, "left_peer": right.pk, "right_peer": None},
+        {"id": right.pk, "left_peer": None, "right_peer": left.pk},
+    ]
+    assert await Single.all().order_by("id").values_list("lefts__right_id", "rights__left_id") == [
+        (right.pk, None),
+        (None, left.pk),
+    ]
+
+    annotated = await Single.annotate(
+        left_peer=F("lefts__right_id"), right_peer=F("rights__left_id")
+    ).order_by("id")
+    assert [(obj.left_peer, obj.right_peer) for obj in annotated] == [
+        (right.pk, None),
+        (None, left.pk),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_aggregate_distinct_reverse_fk_paths(db):
+    left = await Single.create()
+    right = await Single.create()
+    await Pair.create(left=left, right=right)
+
+    result = await Single.annotate(left_count=Count("lefts"), right_count=Count("rights")).order_by(
+        "id"
+    )
+
+    assert [(obj.left_count, obj.right_count) for obj in result] == [(1, 0), (0, 1)]
+
+
+@pytest.mark.asyncio
+async def test_reverse_fk_filter_and_projection_share_join(db):
+    single = await Single.create()
+    first = await Pair.create(left=single)
+    await Pair.create(left=single)
+
+    result = await Single.filter(lefts=first.pk).values_list("lefts__id", flat=True)
+
+    assert result == [first.pk]
+
 
 # =============================================================================
 # TestRelations - uses db fixture (transaction rollback)
