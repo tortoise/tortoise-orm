@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from enum import Enum, IntEnum
+from typing import TYPE_CHECKING, Any
 
-from tortoise.exceptions import ConfigurationError
+from tortoise.exceptions import ConfigurationError, ValidationError
 from tortoise.fields import Field
+
+if TYPE_CHECKING:  # pragma: nocoverage
+    from tortoise.models import Model
 
 
 class TSVectorField(Field[str]):
@@ -99,3 +103,92 @@ class ArrayField(Field, list):  # type: ignore
     @property
     def SQL_TYPE(self) -> str:  # type: ignore
         return f"{self.element_type}[]"
+
+
+class EnumArrayField(ArrayField):
+    """
+    Enum Array Field (PostgreSQL only)
+
+    A field representing an array of enum values.
+
+    Values are stored using the same column types as ``IntEnumField`` and ``CharEnumField``:
+
+    * an ``IntEnum`` subclass is stored as ``SMALLINT[]``,
+    * any other ``Enum`` is stored as ``VARCHAR(max_length)[]``.
+
+    No native PostgreSQL ``ENUM`` type is created, so adding enum members does not require
+    ``ALTER TYPE`` statements. Values are validated against ``enum_type`` when written.
+
+    **Warning**: If ``max_length`` is not specified or equals to zero, the size of the
+    ``VARCHAR`` elements is automatically detected. So if later you update the enum, you need to
+    update your table schema as well (e.g. by generating a migration).
+
+    ``enum_type``:
+        The enum class.
+    ``description``:
+        The description of the field. It is set automatically if not specified to a multiline list
+        of "name: value" pairs.
+    ``max_length``:
+        The length of the ``VARCHAR`` elements for non-integer enums. If it is zero it is
+        automatically detected from ``enum_type``. Ignored for ``IntEnum`` subclasses.
+    """
+
+    def __init__(
+        self,
+        enum_type: type[Enum],
+        description: str | None = None,
+        max_length: int = 0,
+        **kwargs: Any,
+    ) -> None:
+        kwargs.pop("element_type", None)
+        if not (isinstance(enum_type, type) and issubclass(enum_type, Enum)):
+            raise ConfigurationError("EnumArrayField enum_type must be an Enum subclass!")
+        is_int = issubclass(enum_type, IntEnum)
+        if is_int:
+            for item in enum_type:
+                if not -32768 <= int(item.value) < 32768:
+                    raise ConfigurationError(
+                        "The valid range of EnumArrayField's IntEnum values is -32768..32767!"
+                    )
+            element_type = "SMALLINT"
+            if description is None:
+                description = "\n".join(f"{e.name}: {int(e.value)}" for e in enum_type)[:2048]
+        else:
+            if max_length == 0:
+                max_length = max((len(str(i.value)) for i in enum_type), default=0)
+            if max_length < 1:
+                raise ConfigurationError("'max_length' must be >= 1")
+            element_type = f"VARCHAR({max_length})"
+            if description is None:
+                description = "\n".join(f"{e.name}: {e.value!s}" for e in enum_type)[:2048]
+            self.max_length = max_length
+
+        super().__init__(element_type=element_type, description=description, **kwargs)
+        self.enum_type = enum_type
+        self._is_int_enum = is_int
+
+    def _to_db_element(self, value: Any) -> int | str:
+        try:
+            member = value if isinstance(value, self.enum_type) else self.enum_type(value)
+        except ValueError as e:
+            raise ValidationError(
+                f"{self.model_field_name}: {value!r} is not a valid {self.enum_type.__name__}"
+            ) from e
+        if self._is_int_enum:
+            return int(member.value)
+        return str(member.value)
+
+    def to_db_value(
+        self, value: Sequence[Enum | int | str] | None, instance: type[Model] | Model
+    ) -> list[int | str] | None:
+        if value is None:
+            self.validate(value)
+            return None
+        db_value = [self._to_db_element(v) for v in value]
+        self.validate(db_value)
+        return db_value
+
+    def to_python_value(self, value: Sequence[Any] | None) -> list[Enum] | None:
+        if value is None:
+            return None
+        return [v if isinstance(v, self.enum_type) else self.enum_type(v) for v in value]
