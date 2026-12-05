@@ -54,9 +54,22 @@ The code is structured in the following directories:
 ``tortoise/fields/``:
     The Fields are defined here.
 ``tortoise/backends/``:
-    DB Backends, such as ``sqlite``, ``asyncpg``, ``psycopg`` & ``mysql``
+    DB Backends. The current engines are ``sqlite``, ``asyncpg``, ``psycopg``,
+    ``mysql``, ``mssql``, ``oracle`` and ``odbc``. A DB URL scheme maps to an
+    engine in ``DB_LOOKUP`` (``backends/base/config_generator.py``).
+    ``connection.py`` then loads ``client_class`` from that engine.
+    ``odbc`` is the shared base for ``mssql`` and ``oracle``.
 ``tortoise/backends/base/``:
     Common DB Backend code
+``tortoise/cli/``:
+    Command line interface for the shell and for migrations
+    (``init``, ``makemigrations``, ``migrate``, ``downgrade``, and related
+    commands).
+``tortoise/migrations/``:
+    Schema migrations. ``generate_schemas()`` still uses
+    ``backends/<db>/schema_generator.py`` on the client. Migration runs use
+    ``migrations/schema_editor/<db>.py``, chosen by ``_schema_editor()`` in
+    ``migrations/executor.py``. A new backend needs both paths.
 ``tortoise/contrib/``:
     Anything that helps people use the project, such as Testing framework and linter plugins
 ``tests/``:
