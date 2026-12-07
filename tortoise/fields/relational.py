@@ -310,7 +310,8 @@ class RelationalField(Field[MODEL]):
         if not isinstance(model_name, str):
             model_class: type[Model] = model_name
             try:
-                model_class._meta
+                # Probe for the attribute; the value itself is unused.
+                _ = model_class._meta
             except AttributeError:
                 raise ConfigurationError(
                     f"{cls.__name__}({model_name!r}) is invalid. model_name must be string or type[tortoise.models.Model]"
