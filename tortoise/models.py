@@ -597,8 +597,9 @@ class ModelMeta(type):
             cls._search_for_field_attributes(parent, attrs)
         if meta := getattr(base, "_meta", None):
             # For abstract classes
+            # Copy so concrete subclasses do not share (and mutate) the same Field
             for key, value in meta.fields_map.items():
-                attrs[key] = value
+                attrs[key] = deepcopy(value)
             # For abstract classes manager
             for key, value in base.__dict__.items():
                 if isinstance(value, Manager) and key not in attrs:
@@ -607,7 +608,7 @@ class ModelMeta(type):
             # For mixin classes
             for key, value in base.__dict__.items():
                 if isinstance(value, Field) and key not in attrs:
-                    attrs[key] = value
+                    attrs[key] = deepcopy(value)
 
     @staticmethod
     def _parse_custom_pk(attrs: dict, pk_attr: str, name: str, is_abstract) -> tuple[dict, str]:
