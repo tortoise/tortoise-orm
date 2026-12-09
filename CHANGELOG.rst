@@ -53,6 +53,7 @@ Fixed
 - docs: point the PydanticMeta options reference to ``PydanticMetaData``. (#2430)
 - docs: import ``RunSQL`` from ``tortoise.migrations.operations`` in the migration guide. (#2431)
 - Match email domain allowlists without regard to case. (#2403)
+- Match URL scheme allowlists without regard to case, and reject URLs whose port is outside the 0-65535 range in ``URLValidator``.
 - Allow ``sql_mode=`` in MySQL database URLs to clear the default SQL mode, including connection setup with aiomysql and asyncmy. (#2326)
 - ``migrate``/``plan``/``sqlmigrate`` on a subset of apps now load dependency apps' migrations, so cross-app ``ForeignKeyField`` columns and constraints are no longer silently omitted. (#2278)
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
