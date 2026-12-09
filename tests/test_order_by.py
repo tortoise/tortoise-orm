@@ -203,14 +203,17 @@ async def test_last_with_default_ordering(db, model, expected):
     assert await model.last() is None
     first_inserted = await model.create(one="Zebra", second=1)
     await model.create(one="Ant", second=1)
-    await model.create(one="Zebra", second=2)
+    biggest = await model.create(one="Zebra", second=2)
     last_inserted = await model.create(one="Mouse", second=1)
 
     last = await model.all().last()
     assert (last.one, last.second) == expected
     assert await model.last() == last
-    assert await model.all().order_by("-id").last() == first_inserted
     assert await model.annotate(rank=F("second")).last() == last_inserted
+
+    # Ensure explicit ordering still works
+    assert await model.all().order_by("-id").last() == first_inserted
+    assert await model.annotate(rank=F("second")).order_by("rank").last() == biggest
 
 
 @pytest.mark.asyncio
