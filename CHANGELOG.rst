@@ -20,6 +20,7 @@ Added
 
 Changed
 ^^^^^
+- **Breaking changes**: Always store aware datetime values with six digits microseconds at sqlite, with UTC tzinfo when ``use_tz=True``, and with configured TIMEZONE when ``use_tz=False``. (#2413)
 - ``MigrationRecorder.applied_migrations()`` now checks for the migrations table before querying history, allowing catalog lookup errors to propagate while retaining the empty-list fallback for history query errors. (#2382)
 - ``parse_datetime`` now prefers the C-accelerated ``datetime.fromisoformat``, only falling back to ``iso8601`` for formats it can't parse. (#2363)
 - ``URLValidator(allowed_schemes=[])`` now rejects every scheme instead of disabling the allowlist; omit ``allowed_schemes`` or pass ``None`` for the previous behavior. (#2394)
@@ -27,7 +28,6 @@ Changed
 
 Fixed
 ^^^^^
-- Store ``auto_now`` and ``auto_now_add`` datetime values as UTC when ``use_tz=True``, fixing SQLite time filtering and ordering with custom timezones. (#2412)
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
