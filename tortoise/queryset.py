@@ -241,7 +241,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         self,
         model: type[Model],
         table: Table,
-        orderings: Iterable[tuple[str, str | Order]],
+        orderings: Collection[tuple[str, str | Order]],
         annotations: dict[str, Term | Expression],
         fields_for_select: Collection[str] | None = None,
     ) -> None:
@@ -422,7 +422,8 @@ class QuerySet(AwaitableQuery[MODEL]):
         self._use_indexes: set[str] = set()
 
     def _clone(self) -> QuerySet[MODEL]:
-        queryset = self.__class__.__new__(self.__class__)
+        cls = self.__class__
+        queryset = cls.__new__(cls)
         queryset.fields = self.fields
         queryset.model = self.model
         queryset.query = self.query
@@ -460,16 +461,11 @@ class QuerySet(AwaitableQuery[MODEL]):
         for arg in args:
             if not isinstance(arg, Q):
                 raise TypeError("expected Q objects as args")
-            if negate:
-                queryset._q_objects.append(~arg)
-            else:
-                queryset._q_objects.append(arg)
+            queryset._q_objects.append(~arg if negate else arg)
 
         for key, value in kwargs.items():
-            if negate:
-                queryset._q_objects.append(~Q(**{key: value}))
-            else:
-                queryset._q_objects.append(Q(**{key: value}))
+            q = Q(**{key: value})
+            queryset._q_objects.append(~q if negate else q)
 
         return queryset
 
@@ -944,10 +940,14 @@ class QuerySet(AwaitableQuery[MODEL]):
         """
         queryset = self._clone()
 
-        if queryset._orderings:
+        orderings = queryset._orderings
+        if not orderings and not queryset._annotations:
+            orderings = list(self.model._meta.ordering)
+
+        if orderings:
             new_ordering = [
                 (field, Order.desc if order_type == Order.asc else Order.asc)
-                for field, order_type in queryset._orderings
+                for field, order_type in orderings
             ]
         elif pk := self.model._meta.pk:
             new_ordering = [(pk.model_field_name, Order.desc)]
@@ -1428,10 +1428,10 @@ class UpdateQuery(AwaitableQuery):
             self.resolve_ordering(self.model, table, self._orderings, self._annotations)
 
         self.resolve_filters()
+        update_query = self._db.query_class.update(table)
         if self.query._joins:
-            self.query = self._db.query_class.update(table).where(self._pk_in_subquery(table))
+            self.query = update_query.where(self._pk_in_subquery(table))
         else:
-            update_query = self._db.query_class.update(table)
             update_query._wheres = self.query._wheres
             update_query._havings = self.query._havings
             update_query._orderbys = self.query._orderbys
@@ -1936,11 +1936,11 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
         ]
         if self._flat:
             func = columns[0][1]
-            flatmap = lambda entry: func(entry["0"])  # noqa
-            lst_values = list(map(flatmap, result))
+            lst_values = [func(entry["0"]) for entry in result]
         else:
-            listmap = lambda entry: tuple(func(entry[column]) for column, func in columns)  # noqa
-            lst_values = list(map(listmap, result))
+            lst_values = [
+                tuple(func(entry[column]) for column, func in columns) for entry in result
+            ]
 
         if self._single:
             if len(lst_values) == 1:
@@ -2554,7 +2554,8 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         return instance_list
 
     def _clone(self) -> UnionQuery[MODEL]:
-        union = self.__class__.__new__(self.__class__)
+        cls = self.__class__
+        union = cls.__new__(cls)
         union.model = self.model
         union._models = self._models
         union._union_query = None
