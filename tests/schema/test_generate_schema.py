@@ -1496,9 +1496,13 @@ async def test_asyncpg_pgfields_unsafe():
     "text_array" TEXT[] NOT NULL,
     "varchar_array" VARCHAR(32)[] NOT NULL,
     "int_array" INT[],
-    "real_array" REAL[] NOT NULL
+    "real_array" REAL[] NOT NULL,
+    "level_array" SMALLINT[] NOT NULL,
+    "tag_array" VARCHAR(8)[]
 );
-COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';"""
+COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';
+COMMENT ON COLUMN "postgres_fields"."level_array" IS 'LOW: 1\\nHIGH: 2';
+COMMENT ON COLUMN "postgres_fields"."tag_array" IS 'NEW: new\\nARCHIVED: archived';"""
         )
     finally:
         await _teardown_tortoise()
@@ -1518,9 +1522,13 @@ async def test_asyncpg_pgfields_safe():
     "text_array" TEXT[] NOT NULL,
     "varchar_array" VARCHAR(32)[] NOT NULL,
     "int_array" INT[],
-    "real_array" REAL[] NOT NULL
+    "real_array" REAL[] NOT NULL,
+    "level_array" SMALLINT[] NOT NULL,
+    "tag_array" VARCHAR(8)[]
 );
-COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';"""
+COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';
+COMMENT ON COLUMN "postgres_fields"."level_array" IS 'LOW: 1\\nHIGH: 2';
+COMMENT ON COLUMN "postgres_fields"."tag_array" IS 'NEW: new\\nARCHIVED: archived';"""
         )
     finally:
         await _teardown_tortoise()
@@ -2002,9 +2010,13 @@ async def test_psycopg_pgfields_unsafe():
     "text_array" TEXT[] NOT NULL,
     "varchar_array" VARCHAR(32)[] NOT NULL,
     "int_array" INT[],
-    "real_array" REAL[] NOT NULL
+    "real_array" REAL[] NOT NULL,
+    "level_array" SMALLINT[] NOT NULL,
+    "tag_array" VARCHAR(8)[]
 );
-COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';"""
+COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';
+COMMENT ON COLUMN "postgres_fields"."level_array" IS 'LOW: 1\\nHIGH: 2';
+COMMENT ON COLUMN "postgres_fields"."tag_array" IS 'NEW: new\\nARCHIVED: archived';"""
         )
     finally:
         await _teardown_tortoise()
@@ -2024,9 +2036,13 @@ async def test_psycopg_pgfields_safe():
     "text_array" TEXT[] NOT NULL,
     "varchar_array" VARCHAR(32)[] NOT NULL,
     "int_array" INT[],
-    "real_array" REAL[] NOT NULL
+    "real_array" REAL[] NOT NULL,
+    "level_array" SMALLINT[] NOT NULL,
+    "tag_array" VARCHAR(8)[]
 );
-COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';"""
+COMMENT ON COLUMN "postgres_fields"."real_array" IS 'this is array of real numbers';
+COMMENT ON COLUMN "postgres_fields"."level_array" IS 'LOW: 1\\nHIGH: 2';
+COMMENT ON COLUMN "postgres_fields"."tag_array" IS 'NEW: new\\nARCHIVED: archived';"""
         )
     finally:
         await _teardown_tortoise()

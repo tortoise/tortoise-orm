@@ -10,7 +10,7 @@ from pypika_tortoise.enums import DatePart, Matching, SqlTypes
 from pypika_tortoise.functions import Cast, Extract, Upper
 from pypika_tortoise.terms import Array, BasicCriterion, Equality, ValueWrapper
 
-from tortoise.contrib.postgres.fields import ArrayField, TSVectorField
+from tortoise.contrib.postgres.fields import ArrayField, EnumArrayField, TSVectorField
 from tortoise.fields import Field, JSONField
 from tortoise.fields.relational import BackwardFKRelation, ManyToManyFieldInstance
 
@@ -107,6 +107,8 @@ def array_encoder(value: Any | Sequence[Any], instance: Model, field: Field) -> 
     # Casting to the exact type of the field to avoid issues with psycopg that tries
     # to use the smallest possible type which can lead to errors,
     # e.g. {1,2} will be casted to smallint[] instead of integer[].
+    if isinstance(field, EnumArrayField):
+        value = field.to_db_value(value, instance)
     return Cast(Array(*value), field.get_db_field_type())
 
 
