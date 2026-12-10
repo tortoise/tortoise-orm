@@ -177,6 +177,25 @@ QuerySet also supports aggregation and database functions through ``.annotate()`
     await Tournament.annotate(name_lower=Lower('name')).filter(name_lower='tournament')
     await Tournament.annotate(desc_clean=Coalesce('desc', '')).filter(desc_clean='')
 
+Annotations can also be combined with ``values()`` and ``values_list()``, including
+aggregations over related models. The join and grouping are still done in one query:
+
+.. code-block:: python3
+
+    from tortoise.functions import Avg, Count
+
+    # Given "Autumn Cup" with two events (prizes 100 and 50) and "Winter Cup" without events:
+
+    # [{'name': 'Autumn Cup', 'events_count': 2}, {'name': 'Winter Cup', 'events_count': 0}]
+    await Tournament.annotate(events_count=Count('events')).values('name', 'events_count')
+
+    # [('Autumn Cup', 2), ('Winter Cup', 0)]
+    await Tournament.annotate(events_count=Count('events')).values_list('name', 'events_count')
+
+    # Aggregates over a field of the related model use the double underscore syntax
+    # [{'name': 'Autumn Cup', 'avg_prize': Decimal('75.00')}, {'name': 'Winter Cup', 'avg_prize': None}]
+    await Tournament.annotate(avg_prize=Avg('events__prize')).values('name', 'avg_prize')
+
 Check `examples <https://github.com/tortoise/tortoise-orm/tree/master/examples>`_ to see it all in work
 
 .. _foreign_key:
