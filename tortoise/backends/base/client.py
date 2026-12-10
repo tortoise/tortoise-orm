@@ -284,6 +284,33 @@ class TransactionalDBClient(BaseDBAsyncClient, abc.ABC):
     """An interface of the DB client that supports transactions."""
 
     _finalized: bool = False
+    _committed: bool = False
+    # Stack of per-scope frames of model instances inserted (via Model.save())
+    # in that scope. Frames live on the outermost transaction client, so a
+    # savepoint release can fold its frame into the parent scope, a savepoint
+    # rollback resets only its own frame, and an outer rollback resets all of
+    # them. See Model.save() registration and the transaction contexts below.
+    _inserted_frames: list[list[Any]] | None = None
+
+    def _outermost(self) -> TransactionalDBClient:
+        client: TransactionalDBClient = self
+        while isinstance(client._parent, TransactionalDBClient):
+            client = client._parent
+        return client
+
+    def _register_inserted(self, instance: Any) -> None:
+        """Record an instance inserted in the current transaction scope, if any."""
+        outermost = self._outermost()
+        if outermost._inserted_frames:
+            outermost._inserted_frames[-1].append(instance)
+
+    def _rollback_inserted(self, instances: list[Any]) -> None:
+        """Undo the in-memory effects of rolled-back INSERTs."""
+        for instance in instances:
+            pk_field = instance._meta.pk
+            if pk_field is not None and pk_field.generated:
+                instance.pk = None
+            instance._saved_in_db = False
 
     @abc.abstractmethod
     async def begin(self) -> None: ...
@@ -368,6 +395,7 @@ class TransactionContextPooled(TransactionContext):
         # TransactionWrapper connection.
         self.token = get_connections().set(self.connection_name, self.client)
         await self.client.begin()
+        self.client._inserted_frames = [[]]
         return self.client
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
@@ -380,30 +408,50 @@ class TransactionContextPooled(TransactionContext):
                 else:
                     await self.client.commit()
         finally:
+            frames, self.client._inserted_frames = self.client._inserted_frames, None
             if self.client._parent._pool:
                 await self.client._parent._pool.release(self.client._connection)
             get_connections().reset(self.token)
+        if frames and not self.client._committed:
+            self.client._rollback_inserted(frames[0])
 
 
 class NestedTransactionContext(TransactionContext):
-    __slots__ = ("client", "connection_name")
+    __slots__ = ("client", "connection_name", "_frames")
 
     def __init__(self, client: TransactionalDBClient) -> None:
         self.client = client
         self.connection_name = client.connection_name
+        self._frames: list[list[Any]] | None = None
 
     async def __aenter__(self) -> TransactionalDBClient:
         await self.client.savepoint()
+        self._frames = self.client._outermost()._inserted_frames
+        if self._frames is not None:
+            self._frames.append([])
         return self.client
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-        if not self.client._finalized:
-            if exc_type:
-                # Can't rollback a transaction that already failed.
-                if exc_type is not TransactionManagementError:
-                    await self.client.savepoint_rollback()
+        released = False
+        try:
+            if not self.client._finalized:
+                if exc_type:
+                    # Can't rollback a transaction that already failed.
+                    if exc_type is not TransactionManagementError:
+                        await self.client.savepoint_rollback()
+                else:
+                    await self.client.release_savepoint()
+                    released = True
             else:
-                await self.client.release_savepoint()
+                released = self.client._committed
+        finally:
+            if self._frames:
+                frame = self._frames.pop()
+                if released:
+                    if self._frames:
+                        self._frames[-1].extend(frame)
+                else:
+                    self.client._rollback_inserted(frame)
 
 
 class PoolConnectionWrapper(Generic[T_conn]):

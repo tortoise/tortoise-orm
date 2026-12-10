@@ -29,6 +29,12 @@ propagate the exception to the outermost block to ensure that the transaction is
         except Exception:
             pass
 
+When a transaction block rolls back, model instances first saved inside that block have their
+``_saved_in_db`` flag reset (and a generated primary key cleared), so saving the same instance
+again inserts a new row instead of issuing an update that matches nothing. A savepoint rollback
+only resets instances saved inside the savepoint; an instance saved in the outer block, or in a
+savepoint that was released into it, is unaffected unless the outer block itself rolls back.
+
 When using ``asyncio.gather`` or similar ways to spin up concurrent tasks in a transaction block,
 avoid having nested transaction blocks in the concurrent tasks. Transactions are stateful and nested
 blocks are expected to run sequentially, not concurrently.

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, TypeVar, cast
 
 from pypika_tortoise import Order, Query, Table
 
-from tortoise.backends.base.client import BaseDBAsyncClient
+from tortoise.backends.base.client import BaseDBAsyncClient, TransactionalDBClient
 from tortoise.connection import get_connection
 from tortoise.exceptions import (
     ConfigurationError,
@@ -1185,6 +1185,8 @@ class Model(metaclass=ModelMeta):
         if force_create:
             await executor.execute_insert(self)
             created = True
+            if isinstance(db, TransactionalDBClient):
+                db._register_inserted(self)
         elif force_update:
             rows = await executor.execute_update(self, update_fields)
             if rows == 0:
@@ -1195,6 +1197,8 @@ class Model(metaclass=ModelMeta):
                 if self.pk is None:
                     await executor.execute_insert(self)
                     created = True
+                    if isinstance(db, TransactionalDBClient):
+                        db._register_inserted(self)
                 else:
                     await executor.execute_update(self, update_fields)
                     created = False
@@ -1202,6 +1206,8 @@ class Model(metaclass=ModelMeta):
                 # TODO: Do a merge/upsert operation here instead. Let the executor determine an optimal strategy for each DB engine.
                 await executor.execute_insert(self)
                 created = True
+                if isinstance(db, TransactionalDBClient):
+                    db._register_inserted(self)
 
         self._saved_in_db = True
         await self._post_save(db, created, update_fields)

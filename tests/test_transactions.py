@@ -425,3 +425,126 @@ async def test_commit_raising_exception(db_isolated):
             tx_conn.commit = Mock(side_effect=ValueError("commit"))
 
     assert connections.get("models") == conn
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_save_after_transaction_rollback_reinserts(db_isolated):
+    """Test save() after a rolled-back INSERT inserts again instead of updating nothing."""
+    tournament = Tournament(name="Test")
+    with pytest.raises(SomeException):
+        async with in_transaction():
+            await tournament.save()
+            assert tournament._saved_in_db
+            assert tournament.id is not None
+            raise SomeException("Some error")
+
+    assert tournament._saved_in_db is False
+    assert tournament.id is None
+    tournament.name = "Retried"
+    await tournament.save()
+    assert tournament._saved_in_db
+    assert tournament.id is not None
+    assert await Tournament.filter(id=tournament.id, name="Retried").count() == 1
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_save_after_transaction_rollback_explicit_pk(db_isolated):
+    """Test save() after rollback keeps an explicit pk but resets the saved flag."""
+    obj = CharPkModel(id="rolled-back")
+    with pytest.raises(SomeException):
+        async with in_transaction():
+            await obj.save()
+            raise SomeException("Some error")
+
+    assert obj._saved_in_db is False
+    assert obj.id == "rolled-back"
+    await obj.save()
+    assert await CharPkModel.filter(id="rolled-back").count() == 1
+
+    # Same for a savepoint rollback.
+    obj2 = CharPkModel(id="savepoint-rolled-back")
+    async with in_transaction():
+        with pytest.raises(SomeException):
+            async with in_transaction():
+                await obj2.save()
+                raise SomeException("Some error")
+        assert obj2._saved_in_db is False
+        assert obj2.id == "savepoint-rolled-back"
+        await obj2.save()
+    assert await CharPkModel.filter(id="savepoint-rolled-back").count() == 1
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_save_after_savepoint_rollback_reinserts(db_isolated):
+    """Test save() after a savepoint rollback inserts again in the outer transaction."""
+    tournament = Tournament(name="Test")
+    async with in_transaction():
+        with pytest.raises(SomeException):
+            async with in_transaction():
+                await tournament.save()
+                raise SomeException("Some error")
+        assert tournament._saved_in_db is False
+        assert tournament.id is None
+        await tournament.save()
+
+    assert await Tournament.filter(id=tournament.id).count() == 1
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_save_outer_insert_survives_inner_rollback(db_isolated):
+    """Test an inner rollback only resets instances inserted in the inner block."""
+    outer = Tournament(name="Outer")
+    inner = Tournament(name="Inner")
+    async with in_transaction():
+        await outer.save()
+        with pytest.raises(SomeException):
+            async with in_transaction():
+                await inner.save()
+                raise SomeException("Some error")
+        assert outer._saved_in_db
+        assert outer.id is not None
+        assert inner._saved_in_db is False
+        assert inner.id is None
+        await outer.save()
+        await inner.save()
+
+    assert await Tournament.filter(name="Outer").count() == 1
+    assert await Tournament.filter(name="Inner").count() == 1
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_save_inner_released_then_outer_rollback_reinserts(db_isolated):
+    """Test a released savepoint insert is reset when the outer transaction rolls back."""
+    tournament = Tournament(name="Test")
+    with pytest.raises(SomeException):
+        async with in_transaction():
+            async with in_transaction():
+                await tournament.save()
+            assert tournament._saved_in_db
+            assert tournament.id is not None
+            raise SomeException("Some error")
+
+    assert tournament._saved_in_db is False
+    assert tournament.id is None
+    await tournament.save()
+    assert await Tournament.filter(id=tournament.id).count() == 1
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_save_after_explicit_rollback_reinserts(db_isolated):
+    """Test save() after an explicit rollback() inserts again."""
+    tournament = Tournament(name="Test")
+    async with in_transaction() as connection:
+        await tournament.save()
+        await connection.rollback()
+
+    assert tournament._saved_in_db is False
+    assert tournament.id is None
+    await tournament.save()
+    assert await Tournament.filter(id=tournament.id).count() == 1

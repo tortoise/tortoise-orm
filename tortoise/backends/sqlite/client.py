@@ -195,6 +195,7 @@ class SqliteTransactionContext(TransactionContext):
         await self.ensure_connection()
         self.token = get_connections().set(self.connection_name, self.connection)
         await self.connection.begin()
+        self.connection._inserted_frames = [[]]
         return self.connection
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
@@ -207,8 +208,11 @@ class SqliteTransactionContext(TransactionContext):
                 else:
                     await self.connection.commit()
         finally:
+            frames, self.connection._inserted_frames = self.connection._inserted_frames, None
             get_connections().reset(self.token)
             self._trxlock.release()
+        if frames and not self.connection._committed:
+            self.connection._rollback_inserted(frames[0])
 
 
 class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
@@ -251,6 +255,7 @@ class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
             raise TransactionManagementError("Transaction already finalised")
         await self._connection.commit()
         self._finalized = True
+        self._committed = True
 
     async def savepoint(self) -> None:
         self._savepoint = _gen_savepoint_name()
