@@ -553,6 +553,25 @@ async def test_time_create_native_str(db, enable_tz, value: str):
 
 @pytest.mark.asyncio
 @test.requireCapability(dialect=In("sqlite", "postgres"))
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Shanghai"])
+async def test_time_auto_now_keeps_utc_offset(db, enable_tz, zone: str):
+    """Test auto_now/auto_now_add TimeFields store the current UTC time with its offset."""
+    enable_tz(zone)
+    before = timezone.now()
+    obj = await testmodels.TimeAutoFields.create()
+    after = timezone.now()
+    fetched = await testmodels.TimeAutoFields.get(id=obj.id)
+    for value in (obj.time_auto, obj.time_add, fetched.time_auto, fetched.time_add):
+        assert value.utcoffset() == timedelta(0)
+        instant = datetime.combine(before.date(), value)
+        if before.date() == after.date():
+            assert before - timedelta(seconds=1) <= instant <= after + timedelta(seconds=1)
+    await obj.save()
+    assert await testmodels.TimeAutoFields.filter(time_add=obj.time_add).count() == 1
+
+
+@pytest.mark.asyncio
+@test.requireCapability(dialect=In("sqlite", "postgres"))
 async def test_time_values(db):
     """Test time field in values() query (sqlite/postgres)."""
     model = testmodels.TimeFields
