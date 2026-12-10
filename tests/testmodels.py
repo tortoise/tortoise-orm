@@ -355,6 +355,12 @@ class TimeFields(Model):
     time_null = fields.TimeField(null=True)
 
 
+class TimeAutoFields(Model):
+    id = fields.IntField(primary_key=True)
+    time_auto = fields.TimeField(auto_now=True)
+    time_add = fields.TimeField(auto_now_add=True)
+
+
 class FloatFields(Model):
     id = fields.IntField(primary_key=True)
     floatnum = fields.FloatField()

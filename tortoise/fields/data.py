@@ -685,7 +685,9 @@ class TimeField(Field[T_TIME], datetime.time):
             self.auto_now
             or (self.auto_now_add and getattr(instance, self.model_field_name) is None)
         ):
-            now = timezone.now().time()
+            # timetz() keeps the UTC offset when use_tz is on; time() would drop it
+            # and the database (or driver, e.g. asyncpg for TIMETZ) would get a naive time.
+            now = timezone.now().timetz()
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
             setattr(instance, self.model_field_name, now_python)
