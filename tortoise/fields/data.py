@@ -8,6 +8,7 @@ import warnings
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation, getcontext
 from enum import Enum, IntEnum
+from types import GenericAlias
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 from uuid import UUID, uuid4
 
@@ -21,15 +22,11 @@ from tortoise.fields.base import Field
 from tortoise.timezone import UTC, get_default_timezone, get_use_tz, parse_datetime
 from tortoise.validators import MaxLengthValidator
 
-try:
-    from pydantic import BaseModel as _PydanticBaseModel
-    from pydantic._internal._model_construction import ModelMetaclass as _PydanticModelMetaclass
-except ImportError:
-    _PydanticBaseModel = None  # type: ignore[assignment,misc]
-    _PydanticModelMetaclass = None  # type: ignore[assignment,misc]
-
 if TYPE_CHECKING:  # pragma: nocoverage
     import sys
+
+    from pydantic import BaseModel as _PydanticBaseModel
+    from pydantic import TypeAdapter as _PydanticTypeAdapter
 
     if sys.version_info >= (3, 11):
         from typing import Unpack
@@ -38,6 +35,13 @@ if TYPE_CHECKING:  # pragma: nocoverage
 
     from ..models import Model
     from .base import FieldKwargs, FieldKwargsCommon, FieldKwargsNoPk, JSONFieldKwargs
+else:
+    try:
+        from pydantic import BaseModel as _PydanticBaseModel
+        from pydantic import TypeAdapter as _PydanticTypeAdapter
+    except ImportError:
+        _PydanticBaseModel = None
+        _PydanticTypeAdapter = None
 
 __all__ = (
     "BigIntField",
@@ -788,13 +792,41 @@ class FloatField(Field[T_FLOAT], float):
         SQL_TYPE = "DOUBLE"
 
 
+class _JSONFieldAlias(GenericAlias):
+    """Pass the type argument to the field constructor while retaining a real generic alias."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> JSONField:
+        (field_type,) = self.__args__
+        explicit = kwargs.get("field_type")
+        if (
+            explicit is not None
+            and explicit != field_type
+            and not (kwargs.get("null") and field_type == (explicit | None))
+        ):
+            raise ConfigurationError(
+                f"JSONField[{field_type!r}] conflicts with field_type={explicit!r}"
+            )
+        kwargs["field_type"] = field_type
+        return super().__call__(*args, **kwargs)  # type: ignore[misc]
+
+
+@functools.cache
+def _json_input_adapter() -> _PydanticTypeAdapter:
+    # Dump existing model instances, including nested ones, without applying the
+    # target schema. In particular, don't drop unexpected TypedDict keys before validation.
+    return _PydanticTypeAdapter(Any)
+
+
 class JSONField(Field[T], dict, list):  # type: ignore[misc]
     """
     JSON field.
 
     This field can store dictionaries or lists of any JSON-compliant structure.
 
-    You can use generics to make static checking more friendly. Example: ``JSONField[dict[str, str]]``
+    ``JSONField[T]()`` uses ``T`` for static type checking and generated Pydantic schemas.
+    With Pydantic v2 installed, typed values are validated on read and write. Use
+    ``JSONField[Settings]()`` for a model or ``JSONField[list[Settings]]()`` for a list
+    of models. ``null=True`` makes the attribute optional for type checkers.
 
     You can specify your own custom JSON encoder/decoder, leaving at the default should work well.
     If you have ``orjson`` installed, we default to using that,
@@ -805,10 +837,8 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
     ``decoder``:
         The custom JSON decoder.
 
-    If you want to use Pydantic model as the field type for generating a better OpenAPI documentation, you can use ``field_type`` to specify the type of the field.
-
     ``field_type``:
-        The Pydantic model class.
+        An alternative to the generic argument. If both are given they must agree.
 
     """
 
@@ -824,24 +854,98 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
     class _db_oracle:
         SQL_TYPE = "NCLOB"
 
-    def __init__(
-        self,
-        encoder: JsonDumpsFunc = JSON_DUMPS,
-        decoder: JsonLoadsFunc = JSON_LOADS,
-        **kwargs: Unpack[JSONFieldKwargs[T]],
-    ) -> None:
-        super().__init__(**kwargs)
-        self.encoder = encoder
-        self.decoder = decoder
-        if field_type := kwargs.get("field_type"):
-            self.field_type = field_type
+    def __class_getitem__(cls, item: Any) -> GenericAlias:
+        return _JSONFieldAlias(cls, item)
+
+    if TYPE_CHECKING:
+        # __new__ can widen an explicitly supplied T when null=True.
+
+        @overload
+        def __new__(
+            cls,
+            encoder: JsonDumpsFunc = JSON_DUMPS,
+            decoder: JsonLoadsFunc = JSON_LOADS,
+            *,
+            null: Literal[False] = False,
+            **kwargs: Unpack[JSONFieldKwargs[T]],
+        ) -> JSONField[T]: ...
+
+        @overload
+        def __new__(
+            cls,
+            encoder: JsonDumpsFunc = JSON_DUMPS,
+            decoder: JsonLoadsFunc = JSON_LOADS,
+            *,
+            null: bool,
+            **kwargs: Unpack[JSONFieldKwargs[T]],
+        ) -> JSONField[T | None]: ...
+
+        def __new__(cls, *args: Any, **kwargs: Any) -> Any:
+            return super().__new__(cls)
+
+        encoder: JsonDumpsFunc
+        decoder: JsonLoadsFunc
+
+    else:
+
+        def __init__(
+            self,
+            encoder: JsonDumpsFunc = JSON_DUMPS,
+            decoder: JsonLoadsFunc = JSON_LOADS,
+            **kwargs: Any,
+        ) -> None:
+            super().__init__(**kwargs)
+            self.encoder = encoder
+            self.decoder = decoder
+            if field_type := kwargs.get("field_type"):
+                self.field_type = field_type
+
+    @functools.cached_property
+    def _pydantic_adapter(self) -> _PydanticTypeAdapter | None:
+        if _PydanticTypeAdapter is None or self.field_type is Any:
+            return None
+        # Untyped fields and custom codecs with the legacy dict | list type accept
+        # values outside the standard JSON types, e.g. a Decimal before encoding.
+        if "field_type" not in vars(self) or (
+            self.field_type == JSONField.field_type and self.encoder is not JSON_DUMPS
+        ):
+            return None
+        return _PydanticTypeAdapter(self.field_type)
 
     def to_db_value(
         self,
         value: T | dict | list | str | bytes | None,
-        instance: type[Model] | Model,
+        instance: type[Model] | Model | None,
     ) -> str | None:
+        adapter = self._pydantic_adapter
+        if value is not None and adapter is not None:
+            # A model may have been mutated since construction. Pydantic normally
+            # trusts existing instances, even when nested inside a collection.
+            if isinstance(value, (str, bytes)):
+                normalized = self.to_python_value(value)
+            else:
+                data = _json_input_adapter().dump_python(
+                    value, by_alias=True, round_trip=True, warnings=False
+                )
+                normalized = adapter.validate_python(data)
+            self.validate(normalized)
+            if normalized is None:
+                encoded = None
+            elif self.encoder is JSON_DUMPS:
+                encoded = adapter.dump_json(normalized, by_alias=True, round_trip=True).decode()
+            else:
+                encoded = self.encoder(
+                    adapter.dump_python(normalized, by_alias=True, round_trip=True)
+                )
+            if hasattr(instance, "_saved_in_db"):
+                setattr(instance, self.model_field_name, normalized)
+            return encoded
+
         self.validate(value)
+        return self._encode_json(value)
+
+    def _encode_json(self, value: Any) -> str | None:
+        """Encode untyped JSON or a fragment used in a containment filter."""
         if value is None:
             return None
 
@@ -859,12 +963,15 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
                 return value.model_dump_json()
             # self.encoder may be a custom json encoder
             value = value.model_dump()
-
+        elif self._pydantic_adapter is not None:
+            value = _json_input_adapter().dump_python(value, mode="json", by_alias=True)
         return self.encoder(value)
 
     def to_python_value(
         self, value: T | str | bytes | dict | list | None
     ) -> T | dict | list | None:
+        if value is None:
+            return None
         if isinstance(value, (str, bytes)):
             try:
                 data = self.decoder(value)
@@ -872,17 +979,13 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
                 raise FieldError(
                     f"Value {value if isinstance(value, str) else value.decode()} is invalid json value."
                 ) from e
-
-            if (
-                _PydanticModelMetaclass is not None
-                and isinstance(self.field_type, _PydanticModelMetaclass)
-                and not isinstance(data, list)
-            ):
-                return self.field_type(**data)
-
-            return data
-
-        return value
+        else:
+            data = value
+        if data is None and self.null:
+            return None
+        if self._pydantic_adapter is not None:
+            return self._pydantic_adapter.validate_python(data)
+        return data
 
 
 class UUIDField(Field[T_UUID], UUID):

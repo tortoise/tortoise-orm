@@ -110,6 +110,49 @@ And one could get the contents by using `regular Pydantic-object methods <https:
     }
 
 
+Typed JSON fields
+~~~~~~~~~~~~~~~~~
+
+Specify the JSON type once on the field. ``pydantic_model_creator`` uses it to
+generate nested schemas for both request and response models.
+
+.. code-block:: py3
+
+    from typing import Literal
+
+    from pydantic import BaseModel
+    from tortoise import Model, fields
+    from tortoise.contrib.pydantic import pydantic_model_creator
+
+    class Settings(BaseModel):
+        theme: Literal["light", "dark"]
+
+    class User(Model):
+        settings = fields.JSONField[Settings]()
+        history = fields.JSONField[list[Settings]]()
+        overrides = fields.JSONField[Settings](null=True)
+        counts = fields.JSONField[dict[str, int]]()
+
+    UserIn = pydantic_model_creator(User, name="UserIn", exclude_readonly=True)
+    UserOut = pydantic_model_creator(User, name="UserOut")
+
+FastAPI includes ``Settings`` and its allowed themes in OpenAPI when you use
+``UserIn`` as the request body and ``UserOut`` as the response model.
+When you load a user, ``user.settings`` and each item in ``user.history`` are
+``Settings`` instances. With ``null=True``, type checkers infer
+``Settings | None`` for ``user.overrides``.
+
+With Pydantic v2 installed, Tortoise validates typed JSON when reading and
+writing values, including ``update()``, ``bulk_create()`` and ``bulk_update()``.
+Pydantic applies its normal conversion rules. For example, ``{"visits": "2"}``
+becomes ``{"visits": 2}`` in ``counts``. A value such as ``{"visits": "many"}``
+raises ``pydantic.ValidationError`` before the row is written. Containment
+filters still accept partial documents.
+
+``JSONField()`` retains its existing behaviour without schema validation.
+If you also pass the older ``field_type`` argument, it must agree with the generic
+argument or Tortoise raises ``ConfigurationError`` when defining the field.
+
 .. rst-class:: html-toggle
 
 2: Querysets & Lists

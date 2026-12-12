@@ -1,9 +1,11 @@
 from decimal import Decimal
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
+from typing_extensions import TypedDict, assert_type
 
 from tests import testmodels
+from tortoise import Model
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import In
 from tortoise.exceptions import (
@@ -27,6 +29,118 @@ class MyPydanticModel(BaseModel):
     name: str
     idx: Index
     model_config = dict(arbitrary_types_allowed=True)
+
+
+@pytest.mark.asyncio
+async def test_generic_json_model(db):
+    user_data = {"foo": 2, "bar": "example"}
+    obj = await testmodels.JSONFields.create(data={}, data_pydantic=user_data)
+    expected = testmodels.TestSchemaForJSONField(**user_data)
+    assert obj.data_pydantic == expected
+    assert (await testmodels.JSONFields.get(pk=obj.pk)).data_pydantic == expected
+
+
+def test_generic_json_containers():
+    item = testmodels.TestSchemaForJSONField(foo=1, bar="a")
+    field = JSONField[dict[str, list[testmodels.TestSchemaForJSONField]] | None](null=True)
+    value = {"items": [item]}
+
+    encoded = field.to_db_value(value, testmodels.JSONFields)
+    assert field.to_python_value(encoded) == value
+    assert field.to_python_value({"items": [item.model_dump()]}) == value
+    assert field.to_python_value(None) is None
+
+
+def test_json_field_type_declarations() -> None:
+    class Document(Model):
+        payload = JSONField[testmodels.TestSchemaForJSONField]()
+        history = JSONField[list[int]](null=True)
+        legacy = JSONField(field_type=testmodels.TestSchemaForJSONField, null=True)
+
+    doc = Document()
+    assert_type(doc.payload, testmodels.TestSchemaForJSONField)
+    assert_type(doc.history, list[int] | None)
+    assert_type(doc.legacy, testmodels.TestSchemaForJSONField | None)
+    assert doc.history is None and doc.legacy is None
+
+    field = JSONField[testmodels.TestSchemaForJSONField](
+        field_type=testmodels.TestSchemaForJSONField
+    )
+    assert field.to_python_value('{"foo":1,"bar":"x"}') == testmodels.TestSchemaForJSONField(
+        foo=1, bar="x"
+    )
+    with pytest.raises(ConfigurationError, match="conflicts with field_type"):
+        JSONField[dict](field_type=testmodels.TestSchemaForJSONField)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["create", "save", "update", "bulk_create", "bulk_update"])
+async def test_invalid_json_write(db, method):
+    model = testmodels.JSONFields
+    invalid = {"foo": "not an integer", "bar": "x"}
+    obj = model(data={})
+    if method not in ("create", "bulk_create"):
+        await obj.save()
+    obj.data_pydantic = invalid
+    with pytest.raises(ValidationError):
+        if method == "create":
+            await model.create(data={}, data_pydantic=invalid)
+        elif method == "save":
+            await obj.save()
+        elif method == "update":
+            await model.filter(pk=obj.pk).update(data_pydantic=invalid)
+        elif method == "bulk_create":
+            await model.bulk_create([obj])
+        else:
+            await model.bulk_update([obj], fields=["data_pydantic"])
+
+    if method in ("create", "bulk_create"):
+        assert await model.all().count() == 0
+    else:
+        assert (await model.get(pk=obj.pk)).data_pydantic == testmodels.json_pydantic_default
+
+
+@pytest.mark.asyncio
+async def test_json_write_normalizes_and_revalidates(db):
+    obj = await testmodels.JSONFields.create(data={})
+    obj.data_pydantic = {"foo": "2", "bar": "x"}
+    await obj.save()
+    assert obj.data_pydantic == testmodels.TestSchemaForJSONField(foo=2, bar="x")
+
+    obj.data_pydantic.foo = "invalid"
+    with pytest.raises(ValidationError):
+        await obj.save()
+    with pytest.raises(ValidationError):
+        await testmodels.JSONFields.filter(pk=obj.pk).update(data_pydantic=b'{"foo":1}')
+    assert (await testmodels.JSONFields.get(pk=obj.pk)).data_pydantic.foo == 2
+
+
+def test_json_generic_validation() -> None:
+    class Entry(TypedDict):
+        count: int
+
+    Entry.__pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[attr-defined]
+    counts = JSONField[dict[str, int]]()
+    assert counts.to_python_value('{"x": "2"}') == {"x": 2}
+    with pytest.raises(ValidationError):
+        counts.to_db_value({"x": "invalid"}, None)
+    with pytest.raises(ValidationError):
+        counts.to_python_value(b'{"x":"invalid"}')
+
+    entries = JSONField[list[Entry] | dict[str, Entry]]()
+    assert entries.to_python_value('[{"count": "3"}]') == [{"count": 3}]
+    with pytest.raises(ValidationError):
+        entries.to_db_value({"first": {}}, None)
+    with pytest.raises(ValidationError):
+        entries.to_db_value([{"count": 2, "extra": 1}], None)
+
+
+@pytest.mark.parametrize("lookup", ["contains", "contained_by"])
+def test_typed_json_containment_fragment(db_simple, lookup):
+    model = testmodels.JSONFields
+    field = model._meta.fields_map["data_pydantic"]
+    encoder = model._meta.get_filter(f"data_pydantic__{lookup}")["value_encoder"]
+    assert encoder({"foo": 1}, model, field) == '{"foo":1}'
 
 
 @pytest.mark.asyncio

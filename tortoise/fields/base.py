@@ -72,14 +72,9 @@ if TYPE_CHECKING:  # pragma: nocoverage
         primary_key: bool | None
 
     class JSONFieldKwargs(FieldKwargs[VALUE], total=False):
-        """Constructor arguments for :class:`JSONField`.
+        """Constructor arguments for :class:`JSONField` other than ``null`` and the codecs."""
 
-        ``JSONField`` declares neither ``null`` nor ``primary_key`` explicitly, and also accepts
-        a custom ``field_type`` (e.g. a Pydantic model class).
-        """
-
-        null: bool
-        field_type: type[Any]
+        field_type: type[VALUE]
 
     class RelationalFieldKwargs(FieldKwargs[VALUE], total=False):
         """Constructor arguments for :func:`ForeignKeyField` and :func:`OneToOneField`.
