@@ -77,7 +77,7 @@ def enable_tz(tz_env) -> Callable[[str | None], str]:
     return _enable_tz
 
 
-def test_datetime_both_auto_bad(db):
+def test_datetime_both_auto_bad():
     """Test that setting both auto_now and auto_now_add raises ConfigurationError."""
     with pytest.raises(
         ConfigurationError, match="You can choose only 'auto_now' or 'auto_now_add'"

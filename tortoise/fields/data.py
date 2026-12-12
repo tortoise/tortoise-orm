@@ -517,7 +517,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
         self.auto_now = auto_now
         self.auto_now_add = auto_now_add
 
-    def to_python_value(self, value: Any) -> datetime.datetime | None:
+    def _to_python_value(self, value: Any, from_db: bool) -> datetime.datetime | None:
         if value is not None:
             if not isinstance(value, datetime.datetime):
                 value = (
@@ -531,7 +531,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
                 # values without tzinfo; make them UTC-aware before presenting them
                 # in the configured timezone.
                 if timezone.is_naive(value):
-                    value = timezone.make_aware(value, UTC)
+                    value = timezone.make_aware(value, UTC if from_db else None)
                 value = timezone.localtime(value)
             else:
                 # When use_tz=False, this method returns naive datetimes.
@@ -541,29 +541,11 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
                     value = timezone.localtime(value).replace(tzinfo=None)
         return value
 
-    def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
-        """Convert a value supplied to a model constructor using input semantics.
+    def to_python_value(self, value: Any) -> datetime.datetime | None:
+        return self._to_python_value(value, from_db=True)
 
-        Naive datetimes supplied by callers are interpreted in the configured
-        timezone. Values returned by timezone-naive database columns are handled
-        separately by to_python_value and are interpreted as UTC.
-        """
-        if value is None:
-            return None
-        if not isinstance(value, datetime.datetime):
-            value = (
-                datetime.datetime.fromtimestamp(value, tz=UTC)
-                if isinstance(value, (int, float))
-                else parse_datetime(value)
-            )
-        if timezone.is_naive(value):
-            if get_use_tz() or self.is_aware_db_type():
-                value = timezone.make_aware(value)
-        else:
-            value = timezone.localtime(value)
-            if not get_use_tz():
-                value = value.replace(tzinfo=None)
-        return value
+    def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
+        return self._to_python_value(value, from_db=False)
 
     def is_aware_db_type(self) -> bool:
         """Whether the configured SQL type stores timezone information.
