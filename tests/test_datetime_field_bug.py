@@ -6,6 +6,7 @@ import pytest
 
 from tortoise import Model, fields, timezone
 from tortoise.exceptions import ConfigurationError
+from tortoise.timezone import ZoneInfo, _get_or_parse_timezone
 
 
 def test_datetimefield_auto_now_only():
@@ -93,25 +94,46 @@ def test_timefield_both_flags_raises():
 
 
 @pytest.mark.parametrize("flag", ["auto_now", "auto_now_add"])
-def test_datetimefield_auto_value_stays_naive_without_use_tz(monkeypatch, flag: str):
-    """With use_tz=False the auto value is timezone.now() as is, not shifted to TIMEZONE."""
+def test_datetimefield_auto_value_without_use_tz(db, monkeypatch, flag: str):
+    # With use_tz=False:
+    #   - aware DB types: to_db_value() returns timezone.localtime() (aware);
+    #     to_python_value() then converts it back to naive local time on the instance.
+    #   - naive DB types: to_db_value() returns timezone.now() as-is (already naive).
     naive_now = datetime.datetime(2026, 10, 18, 20, 23, 13)
     monkeypatch.setenv("USE_TZ", "False")
     monkeypatch.setenv("TIMEZONE", "Asia/Tokyo")
     timezone._reset_timezone_cache()
-    monkeypatch.setattr("tortoise.fields.data.get_use_tz", lambda: False)
-    monkeypatch.setattr(timezone, "get_use_tz", lambda: False)
     monkeypatch.setattr(timezone, "now", lambda: naive_now)
+    monkeypatch.setattr(
+        timezone,
+        "localtime",
+        lambda x=None, tz=None: (
+            timezone.make_aware(naive_now)
+            if x is None
+            else x.astimezone(_get_or_parse_timezone(tz))
+        ),
+    )
 
-    field = fields.DatetimeField(**{flag: True})  # type:ignore
+    field = (
+        fields.DatetimeField(auto_now=True)
+        if flag == "auto_now"
+        else fields.DatetimeField(auto_now_add=True)
+    )
     field.model_field_name = "stamp"
+    dialect = db.db().schema_generator.DIALECT
+    if db_override := getattr(field, f"_db_{dialect}", None):
+        field.SQL_TYPE = db_override.SQL_TYPE
 
     class Instance(Model):
         _saved_in_db = False
         stamp = None
 
     instance = Instance()
-    assert field.to_db_value(None, instance) == naive_now
+    expected = (
+        naive_now.replace(tzinfo=ZoneInfo("Asia/Tokyo")) if field.is_aware_db_type() else naive_now
+    )
+
+    assert field.to_db_value(None, instance) == expected
     assert instance.stamp is not None
     assert instance.stamp == naive_now
     assert instance.stamp.tzinfo is None

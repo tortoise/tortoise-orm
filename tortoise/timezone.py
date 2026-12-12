@@ -4,6 +4,7 @@ import functools
 import os
 import sys
 from datetime import datetime, time, tzinfo
+from typing import Annotated, TypeAlias
 from zoneinfo import ZoneInfo as _ZoneInfo
 from zoneinfo import ZoneInfoNotFoundError
 
@@ -34,6 +35,10 @@ except ImportError:  # pragma: nocoverage
                 return _fallback_parse(datetime_string, default_timezone=None)
             except ImportError as err:
                 raise e from err
+
+
+AwareDateTime: TypeAlias = Annotated[datetime, "Aware datetime, e.g.: datetime.now(UTC)"]
+NaiveDateTime: TypeAlias = Annotated[datetime, "Naive datetime, e.g.: datetime.now(tz=None)"]
 
 
 class ZoneInfo(_ZoneInfo):
@@ -77,17 +82,16 @@ def get_timezone() -> str:
     return os.environ.get("TIMEZONE") or "UTC"
 
 
-def now() -> datetime:
+def now() -> AwareDateTime | NaiveDateTime:
     """
     Return a datetime.datetime, aware or naive depending on use_tz setting.
 
     When use_tz=True, returns an aware datetime in UTC.
-    When use_tz=False, returns a naive datetime.
+    When use_tz=False, returns a naive datetime in configured TIMEZONE.
     """
     if get_use_tz():
-        return datetime.now(tz=UTC)
-    else:
-        return datetime.now()
+        return datetime.now(UTC)
+    return datetime.now(get_default_timezone()).replace(tzinfo=None)
 
 
 @functools.cache
@@ -118,7 +122,7 @@ def _get_or_parse_timezone(timezone: tzinfo | str | None = None) -> tzinfo:
     return parse_timezone(timezone) if isinstance(timezone, str) else timezone
 
 
-def localtime(value: datetime | None = None, timezone: tzinfo | str | None = None) -> datetime:
+def localtime(value: datetime | None = None, timezone: tzinfo | str | None = None) -> AwareDateTime:
     """
     Convert an aware datetime.datetime to local time.
 
@@ -131,7 +135,7 @@ def localtime(value: datetime | None = None, timezone: tzinfo | str | None = Non
     :raises ValueError: when value is naive datetime
     """
     if value is None:
-        value = now()
+        value = datetime.now(UTC)
     elif is_naive(value):
         raise ValueError("localtime() cannot be applied to a naive datetime")
     tz = _get_or_parse_timezone(timezone)
@@ -166,7 +170,7 @@ def is_naive(value: datetime | time) -> bool:
 
 def make_aware(
     value: datetime, timezone: tzinfo | str | None = None, is_dst: bool | None = None
-) -> datetime:
+) -> AwareDateTime:
     """
     Make a naive datetime.datetime in a given time zone aware.
 
@@ -181,7 +185,7 @@ def make_aware(
     return value.replace(tzinfo=tz)
 
 
-def make_naive(value: datetime, timezone: tzinfo | str | None = None) -> datetime:
+def make_naive(value: datetime, timezone: tzinfo | str | None = None) -> NaiveDateTime:
     """
     Make an aware datetime.datetime naive in a given time zone.
 
