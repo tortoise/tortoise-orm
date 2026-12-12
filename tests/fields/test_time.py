@@ -327,11 +327,8 @@ async def test_datetime_from_timestamp(db, tz_env, use_tz, zone, ts):
     os.environ["TIMEZONE"] = zone
     timezone._reset_timezone_cache()
 
-    expected = (
-        datetime.fromtimestamp(ts, tz=timezone.UTC).astimezone(get_default_timezone())
-        if use_tz == "True"
-        else datetime.fromtimestamp(ts)
-    )
+    dt = datetime.fromtimestamp(ts, tz=timezone.UTC).astimezone(get_default_timezone())
+    expected = dt if use_tz == "True" else dt.replace(tzinfo=None)
 
     obj = await model.create(datetime=ts)
     assert obj.datetime == expected
@@ -1002,4 +999,5 @@ async def test_datetime_auto_now_with_custom_timezone_sqlite_filters(db, enable_
         # Fetch from DB and check instance matches
         obj_db = await model.get(id=obj.id)
         assert obj.datetime_add == obj_db.datetime_add
+        assert isinstance(obj.datetime_add.tzinfo, ZoneInfo)
         assert obj.datetime_add.tzinfo.key == tz_name or str(obj.datetime_add.tzinfo) == tz_name
