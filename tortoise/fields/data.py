@@ -844,6 +844,7 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
 
     SQL_TYPE = "JSON"
     indexable = False
+    _plain_container_type: type[dict] | type[list] | None = None
 
     class _db_postgres:
         SQL_TYPE = "JSONB"
@@ -899,6 +900,9 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
             self.decoder = decoder
             if field_type := kwargs.get("field_type"):
                 self.field_type = field_type
+                # Only bare dict and list have no constraints on their contents.
+                if type(self) is JSONField and (field_type is dict or field_type is list):
+                    self._plain_container_type = field_type
 
     @functools.cached_property
     def _pydantic_adapter(self) -> _PydanticTypeAdapter | None:
@@ -917,8 +921,24 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
         value: T | dict | list | str | bytes | None,
         instance: type[Model] | Model | None,
     ) -> str | None:
+        if value is None:
+            self.validate(value)
+            return None
+
+        if (
+            type(value) is self._plain_container_type
+            and self.encoder is JSON_DUMPS
+            and not self.validators
+        ):
+            try:
+                return self.encoder(value)
+            except TypeError:
+                # Nested values such as Pydantic models may need the adapter.
+                if _PydanticTypeAdapter is None:
+                    raise
+
         adapter = self._pydantic_adapter
-        if value is not None and adapter is not None:
+        if adapter is not None:
             # A model may have been mutated since construction. Pydantic normally
             # trusts existing instances, even when nested inside a collection.
             if isinstance(value, (str, bytes)):
@@ -981,8 +1001,8 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
                 ) from e
         else:
             data = value
-        if data is None and self.null:
-            return None
+        if type(data) is self._plain_container_type or (data is None and self.null):
+            return data
         if self._pydantic_adapter is not None:
             return self._pydantic_adapter.validate_python(data)
         return data

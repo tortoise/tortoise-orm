@@ -51,6 +51,44 @@ def test_generic_json_containers():
     assert field.to_python_value(None) is None
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "invalid"),
+    [
+        (JSONField[dict](), {"a": [1, True]}, []),
+        (JSONField[list](), [{"a": 1}, None], {}),
+    ],
+)
+def test_plain_json_containers(field, value, invalid):
+    assert field.to_python_value(field.to_db_value(value, None)) == value
+    with pytest.raises(ValidationError):
+        field.to_db_value(invalid, None)
+    with pytest.raises(ValidationError):
+        field.to_python_value(invalid)
+
+
+def test_plain_json_nested_model() -> None:
+    field = JSONField[dict]()
+    item = testmodels.TestSchemaForJSONField(foo=1, bar="a")
+    encoded = field.to_db_value({"items": [item]}, None)
+    assert field.to_python_value(encoded) == {"items": [{"foo": 1, "bar": "a"}]}
+
+
+def test_plain_json_validators() -> None:
+    validated: list[dict] = []
+    field = JSONField[dict](validators=[validated.append])
+    field.to_db_value({"count": 3}, None)
+    assert validated == [{"count": 3}]
+
+
+def test_plain_json_custom_codec() -> None:
+    field = JSONField[dict](
+        encoder=lambda obj: str(obj["count"]),
+        decoder=lambda raw: {"count": int(raw)},
+    )
+    assert field.to_db_value({"count": 3}, None) == "3"
+    assert field.to_python_value("3") == {"count": 3}
+
+
 def test_json_field_type_declarations() -> None:
     class Document(Model):
         payload = JSONField[testmodels.TestSchemaForJSONField]()
