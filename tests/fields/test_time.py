@@ -4,6 +4,7 @@ import time as stdlib_time
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
+from typing import cast
 from unittest.mock import patch
 from zoneinfo import ZoneInfoNotFoundError
 
@@ -1020,3 +1021,43 @@ async def test_datetime_auto_now_with_custom_timezone_sqlite_filters(db, enable_
         assert obj.datetime_add == obj_db.datetime_add
         assert isinstance(obj.datetime_add.tzinfo, ZoneInfo)
         assert obj.datetime_add.tzinfo.key == tz_name or str(obj.datetime_add.tzinfo) == tz_name
+
+
+class TestDatetimeSqlType:
+    model = testmodels.DatetimeFields
+    field_name = "datetime"
+
+    @property
+    def field(self) -> fields.DatetimeField:
+        field_object = self.model._meta.fields_map[self.field_name]
+        return cast(fields.DatetimeField, field_object)
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=NotIn("mssql", "mysql"))
+    async def test_is_aware(self, db_simple):
+        assert self.field.is_aware_db_type is True
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=In("mssql", "mysql"))
+    async def test_is_naive(self, db_simple):
+        assert self.field.is_aware_db_type is False
+
+
+class TestTimeFieldSqlType:
+    model = testmodels.TimeFields
+    field_name = "time"
+
+    @property
+    def field(self) -> fields.TimeField:
+        field_object = self.model._meta.fields_map[self.field_name]
+        return cast(fields.TimeField, field_object)
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=In("postgres", "sqlite"))
+    async def test_is_aware(self, db_simple):
+        assert self.field.is_aware_db_type is True
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=NotIn("postgres", "sqlite"))
+    async def test_is_naive(self, db_simple):
+        assert self.field.is_aware_db_type is False

@@ -8,6 +8,7 @@ import warnings
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation, getcontext
 from enum import Enum, IntEnum
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 from uuid import UUID, uuid4
 
@@ -462,6 +463,25 @@ DatetimeFieldQueryValueType = TypeVar(
 DateFieldQueryValueType = TypeVar("DateFieldQueryValueType", datetime.date, int, float, str)
 
 
+def _resolve_backend_sql_type(field: Field) -> tuple[str, bool | None]:
+    """Return the SQL type for the bound backend, plus its explicit IS_AWARE override.
+
+    ``is_aware`` is ``None`` when the backend's ``_db_<dialect>`` doesn't declare
+    one, in which case callers fall back to inferring from ``sql_type``.
+    """
+    sql_type = field.SQL_TYPE.upper()
+    is_aware = None
+    model = getattr(field, "model", None)
+    if model is not None:
+        db = getattr(model._meta, "db", None)
+        if db is not None:
+            dialect = db.capabilities.dialect
+            if db_override := getattr(field, f"_db_{dialect}", None):
+                sql_type = getattr(db_override, "SQL_TYPE", sql_type).upper()
+                is_aware = getattr(db_override, "IS_AWARE", None)
+    return sql_type, is_aware
+
+
 class DatetimeField(Field[T_DATETIME], datetime.datetime):
     """
     Datetime field.
@@ -547,6 +567,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
     def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
         return self._to_python_value(value, from_db=False)
 
+    @cached_property
     def is_aware_db_type(self) -> bool:
         """Whether the configured SQL type stores timezone information.
 
@@ -554,7 +575,9 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
                      ``TIMESTAMP`` (SQLite).
         Naive types: MySQL ``DATETIME(6)``, MSSQL ``DATETIME2``.
         """
-        sql_type = self.SQL_TYPE.upper()
+        sql_type, is_aware = _resolve_backend_sql_type(self)
+        if is_aware is not None:
+            return is_aware
         return sql_type != "DATETIME(6)" and not sql_type.startswith("DATETIME2")
 
     def to_db_value(
@@ -568,7 +591,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             now = (
                 timezone.now()
                 if get_use_tz()
-                else (timezone.localtime() if self.is_aware_db_type() else timezone.now())
+                else (timezone.localtime() if self.is_aware_db_type else timezone.now())
             )
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
@@ -599,10 +622,10 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             return value.astimezone(UTC)
 
         if timezone.is_naive(value):
-            return timezone.make_aware(value) if self.is_aware_db_type() else value
+            return timezone.make_aware(value) if self.is_aware_db_type else value
 
         value = timezone.localtime(value)
-        return value if self.is_aware_db_type() else value.replace(tzinfo=None)
+        return value if self.is_aware_db_type else value.replace(tzinfo=None)
 
     @property
     def constraints(self) -> dict:
@@ -677,6 +700,24 @@ class TimeField(Field[T_TIME], datetime.time):
     class _db_postgres:
         SQL_TYPE = "TIMETZ"
 
+    class _db_mssql:
+        IS_AWARE = False
+
+    @cached_property
+    def is_aware_db_type(self) -> bool:
+        """Whether the configured SQL type stores timezone information.
+
+        Aware types: PostgreSQL ``TIMETZ``, SQLite ``TIME`` (stored as ISO
+            strings that carry the offset when the value is aware).
+        Naive types: MySQL ``TIME(6)``, MSSQL ``TIME``, Oracle ``NVARCHAR2(8)``.
+        """
+        sql_type, is_aware = _resolve_backend_sql_type(self)
+        if is_aware is not None:
+            return is_aware
+        # "TIME" is aware on SQLite and naive on MSSQL; MSSQL declares
+        # IS_AWARE = False on _db_mssql, so reaching this branch means SQLite.
+        return sql_type in ("TIMETZ", "TIME")
+
     @overload
     def __init__(
         self: TimeField[datetime.time],
@@ -728,9 +769,10 @@ class TimeField(Field[T_TIME], datetime.time):
             self.auto_now
             or (self.auto_now_add and getattr(instance, self.model_field_name) is None)
         ):
+            dt_now = timezone.now() if get_use_tz() else timezone.localtime()
             # timetz() keeps the UTC offset when use_tz is on; time() would drop it
             # and the database (or driver, e.g. asyncpg for TIMETZ) would get a naive time.
-            now = timezone.now().timetz()
+            now = dt_now.timetz() if self.is_aware_db_type else dt_now.time()
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
             setattr(instance, self.model_field_name, now_python)
