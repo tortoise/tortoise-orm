@@ -1001,3 +1001,14 @@ async def test_datetime_auto_now_with_custom_timezone_sqlite_filters(db, enable_
         assert obj.datetime_add == obj_db.datetime_add
         assert isinstance(obj.datetime_add.tzinfo, ZoneInfo)
         assert obj.datetime_add.tzinfo.key == tz_name or str(obj.datetime_add.tzinfo) == tz_name
+
+
+@pytest.mark.asyncio
+async def test_date_create_normalizes_datetime(db):
+    """A datetime passed to a DateField is stored on the instance as a plain date."""
+    obj = await testmodels.DateFields.create(date=datetime(2026, 12, 13, 14, 30))
+    assert type(obj.date) is date
+    assert obj.date == date(2026, 12, 13)
+    assert obj.date < date(2026, 12, 14)
+    reloaded = await testmodels.DateFields.get(id=obj.id)
+    assert reloaded.date == obj.date
