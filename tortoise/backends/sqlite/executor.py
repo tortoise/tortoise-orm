@@ -18,7 +18,10 @@ from tortoise.filters import insensitive_posix_regex, posix_regex
 # related field, e.g. in raw queries, math or annotations.
 sqlite3.register_adapter(Decimal, str)
 sqlite3.register_adapter(datetime.date, lambda val: val.isoformat())
-sqlite3.register_adapter(datetime.datetime, lambda val: val.isoformat(" "))
+sqlite3.register_adapter(
+    datetime.datetime,
+    lambda val: val.isoformat(" ", "microseconds"),  # '2026-12-09 00:00:00.000000+00:00'
+)
 sqlite3.register_adapter(datetime.time, lambda val: val.isoformat())
 
 

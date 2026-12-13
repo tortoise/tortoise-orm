@@ -20,6 +20,9 @@ Added
 
 Changed
 ^^^^^
+- **Breaking changes**: Always store aware datetime values with six-digit microseconds on SQLite, in UTC when ``use_tz=True``, and in the configured ``TIMEZONE`` when ``use_tz=False``. (#2413)
+- Store aware datetimes in the configured ``TIMEZONE`` for PostgreSQL ``TIMESTAMPTZ`` and Oracle ``TIMESTAMP WITH TIME ZONE`` when ``use_tz=False``; differs from previous releases only when the configured ``TIMEZONE`` is not the host's local timezone. (#2413)
+- ``tortoise.timezone.now`` returns a naive datetime in the configured ``TIMEZONE`` instead of the host's local time when ``use_tz=False``; callers see no difference when the two match. (#2413)
 - ``MigrationRecorder.applied_migrations()`` now checks for the migrations table before querying history, allowing catalog lookup errors to propagate while retaining the empty-list fallback for history query errors. (#2382)
 - ``parse_datetime`` now prefers the C-accelerated ``datetime.fromisoformat``, only falling back to ``iso8601`` for formats it can't parse. (#2363)
 - ``URLValidator(allowed_schemes=[])`` now rejects every scheme instead of disabling the allowlist; omit ``allowed_schemes`` or pass ``None`` for the previous behavior. (#2394)
