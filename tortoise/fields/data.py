@@ -839,6 +839,10 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
 
     ``field_type``:
         An alternative to the generic argument. If both are given they must agree.
+    ``validate``:
+        Set to ``False`` to skip Pydantic validation and conversion on ORM reads and
+        writes. Type hints, generated schemas, JSON codecs and field validators still
+        apply. Use ``JSONField()`` for the original untyped behaviour.
 
     """
 
@@ -886,6 +890,7 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
 
         encoder: JsonDumpsFunc
         decoder: JsonLoadsFunc
+        _validate_schema: bool
 
     else:
 
@@ -895,6 +900,7 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
             decoder: JsonLoadsFunc = JSON_LOADS,
             **kwargs: Any,
         ) -> None:
+            self._validate_schema = kwargs.pop("validate", True)
             super().__init__(**kwargs)
             self.encoder = encoder
             self.decoder = decoder
@@ -906,7 +912,7 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
 
     @functools.cached_property
     def _pydantic_adapter(self) -> _PydanticTypeAdapter | None:
-        if _PydanticTypeAdapter is None or self.field_type is Any:
+        if not self._validate_schema or _PydanticTypeAdapter is None or self.field_type is Any:
             return None
         # Untyped fields and custom codecs with the legacy dict | list type accept
         # values outside the standard JSON types, e.g. a Decimal before encoding.
@@ -925,6 +931,8 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
             self.validate(value)
             return None
 
+        # An exact dict/list match satisfies a bare container's entire schema.
+        # dict[str, int] and list[Model] still need the adapter to check each item.
         if (
             type(value) is self._plain_container_type
             and self.encoder is JSON_DUMPS
@@ -1001,6 +1009,7 @@ class JSONField(Field[T], dict, list):  # type: ignore[misc]
                 ) from e
         else:
             data = value
+        # Only bare containers can be returned based on the decoded type alone.
         if type(data) is self._plain_container_type or (data is None and self.null):
             return data
         if self._pydantic_adapter is not None:

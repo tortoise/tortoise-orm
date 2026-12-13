@@ -52,6 +52,41 @@ def test_generic_json_containers():
 
 
 @pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        (JSONField[dict](validate=False), []),
+        (JSONField[list](validate=False), {}),
+        (JSONField[testmodels.TestSchemaForJSONField](validate=False), {"old": True}),
+        (JSONField[dict[str, int]](validate=False), {"x": "2", "y": "many"}),
+        (JSONField[list[testmodels.TestSchemaForJSONField]](validate=False), [{"foo": 1}]),
+    ],
+)
+def test_json_validation_opt_out(field, value):
+    encoded = field.to_db_value(value, None)
+    assert field.to_python_value(encoded) == value
+    assert field.to_python_value(value) == value
+
+
+def test_json_opt_out_keeps_codecs_and_validators() -> None:
+    validated: list[dict] = []
+    field = JSONField[dict[str, int]](
+        validate=False,
+        validators=[validated.append],
+        encoder=lambda obj: obj["count"],
+        decoder=lambda raw: {"count": raw},
+    )
+    assert field.to_db_value({"count": "many"}, None) == "many"
+    assert validated == [{"count": "many"}]
+    assert field.to_python_value("many") == {"count": "many"}
+
+    legacy = JSONField[dict](validate=False)
+    with pytest.raises(FieldError):
+        legacy.to_db_value('{"missing":', None)
+    with pytest.raises(FieldError):
+        legacy.to_python_value('{"missing":')
+
+
+@pytest.mark.parametrize(
     ("field", "value", "invalid"),
     [
         (JSONField[dict](), {"a": [1, True]}, []),
@@ -94,11 +129,13 @@ def test_json_field_type_declarations() -> None:
         payload = JSONField[testmodels.TestSchemaForJSONField]()
         history = JSONField[list[int]](null=True)
         legacy = JSONField(field_type=testmodels.TestSchemaForJSONField, null=True)
+        unchecked = JSONField[dict[str, int]](null=True, validate=False)
 
     doc = Document()
     assert_type(doc.payload, testmodels.TestSchemaForJSONField)
     assert_type(doc.history, list[int] | None)
     assert_type(doc.legacy, testmodels.TestSchemaForJSONField | None)
+    assert_type(doc.unchecked, dict[str, int] | None)
     assert doc.history is None and doc.legacy is None
 
     field = JSONField[testmodels.TestSchemaForJSONField](

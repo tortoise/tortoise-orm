@@ -1417,6 +1417,22 @@ def test_generic_json_field_schema() -> None:
     assert schema["$defs"]["Settings"]["properties"]["theme"]["enum"] == ["light", "dark"]
 
 
+def test_json_validation_opt_out_keeps_pydantic_schema() -> None:
+    class Settings(BaseModel):
+        count: int
+
+    class LegacyUser(Model):
+        settings = fields.JSONField[Settings](validate=False)
+
+    user = LegacyUser(settings={"count": "many"})
+    assert isinstance(user.settings, dict)
+    assert user.settings["count"] == "many"
+    user_in = pydantic_model_creator(LegacyUser, exclude_readonly=True)
+    assert user_in.model_json_schema()["properties"]["settings"]["$ref"] == "#/$defs/Settings"
+    with pytest.raises(ValidationError, match="settings.count"):
+        user_in.model_validate(user)
+
+
 @pytest.mark.asyncio
 async def test_json_field(db):
     json_field_0 = await JSONFields.create(data={"a": 1})

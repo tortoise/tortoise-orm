@@ -75,6 +75,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
         """Constructor arguments for :class:`JSONField` other than ``null`` and the codecs."""
 
         field_type: type[VALUE]
+        validate: bool
 
     class RelationalFieldKwargs(FieldKwargs[VALUE], total=False):
         """Constructor arguments for :func:`ForeignKeyField` and :func:`OneToOneField`.
