@@ -1023,7 +1023,7 @@ async def test_datetime_auto_now_with_custom_timezone_sqlite_filters(db, enable_
         assert obj.datetime_add.tzinfo.key == tz_name or str(obj.datetime_add.tzinfo) == tz_name
 
 
-class TestDatetimeSqlType:
+class TestDatetimeAwareness:
     model = testmodels.DatetimeFields
     field_name = "datetime"
 
@@ -1043,7 +1043,7 @@ class TestDatetimeSqlType:
         assert self.field.is_aware_db_type is False
 
 
-class TestTimeFieldSqlType:
+class TestTimeFieldAwareness:
     model = testmodels.TimeFields
     field_name = "time"
 
