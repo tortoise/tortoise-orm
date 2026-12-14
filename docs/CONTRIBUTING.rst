@@ -50,18 +50,27 @@ The code is structured in the following directories:
 ``examples/``:
     Example code
 ``tortoise/``:
-    Base Tortoise ORM
+    Base Tortoise ORM (models, querysets, expressions, connection & config management)
 ``tortoise/fields/``:
     The Fields are defined here.
 ``tortoise/backends/``:
-    DB Backends, such as ``sqlite``, ``asyncpg``, ``psycopg`` & ``mysql``
+    DB Backends, including ``sqlite``, ``asyncpg``, ``psycopg``, ``mysql``, ``mssql``, ``oracle`` & ``odbc``
 ``tortoise/backends/base/``:
-    Common DB Backend code
+    Common DB Backend code (with shared PostgreSQL logic in ``tortoise/backends/base_postgres/``)
+``tortoise/migrations/``:
+    Schema migration framework, autodetector, operations, and backend schema editors (``migrations/schema_editor/``)
+``tortoise/cli/``:
+    Command-line interface (``tortoise`` CLI for initializing, generating, and applying migrations)
 ``tortoise/contrib/``:
     Anything that helps people use the project, such as Testing framework and linter plugins
 ``tests/``:
     The Tortoise test code
 
+Architecture overview:
+
+* A DB URL scheme maps to an engine in ``DB_LOOKUP`` (``tortoise/backends/base/config_generator.py``); ``tortoise/connection.py`` imports it and reads ``client_class`` (``odbc`` serves as the base for ``mssql`` and ``oracle``).
+* Queries flow from ``QuerySet`` to the client's ``executor_class`` (``tortoise/backends/<db>/executor.py``).
+* Two DDL paths exist: ``Tortoise.generate_schemas()`` uses ``tortoise/backends/<db>/schema_generator.py``, while migrations use ``tortoise/migrations/schema_editor/<db>.py`` (selected in ``_schema_editor()`` inside ``tortoise/migrations/executor.py``). Adding or updating a backend touches both.
 
 Coding Guideline
 ================
