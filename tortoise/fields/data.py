@@ -714,9 +714,11 @@ class TimeField(Field[T_TIME], datetime.time):
         sql_type, is_aware = _resolve_backend_sql_type(self)
         if is_aware is not None:
             return is_aware
-        # "TIME" is aware on SQLite and naive on MSSQL; MSSQL declares
-        # IS_AWARE = False on _db_mssql, so reaching this branch means SQLite.
-        return sql_type in ("TIMETZ", "TIME")
+        elif sql_type == "TIMETZ":
+            return True
+        # sql_type == "TIME" is aware on SQLite and naive on MSSQL; MSSQL declares
+        # IS_AWARE = False on _db_mssql, so a TIME that reaches this branch is SQLite's.
+        return sql_type == "TIME"
 
     @overload
     def __init__(
@@ -770,8 +772,8 @@ class TimeField(Field[T_TIME], datetime.time):
             or (self.auto_now_add and getattr(instance, self.model_field_name) is None)
         ):
             dt_now = timezone.now() if get_use_tz() else timezone.localtime()
-            # timetz() keeps the UTC offset when use_tz is on; time() would drop it
-            # and the database (or driver, e.g. asyncpg for TIMETZ) would get a naive time.
+            # Use timetz() for aware columns so the offset survives (asyncpg rejects a naive
+            # time for TIMETZ); use time() for naive columns, which only store wall time.
             now = dt_now.timetz() if self.is_aware_db_type else dt_now.time()
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
