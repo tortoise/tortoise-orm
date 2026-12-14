@@ -646,19 +646,33 @@ class DateField(Field[T_DATE], datetime.date):
         super().__init__(**kwargs)
 
     def to_python_value(self, value: Any) -> datetime.date | None:
-        if value is not None:
-            if isinstance(value, datetime.datetime):
-                value = value.date()
-            elif not isinstance(value, datetime.date):
-                value = parse_datetime(value).date()
+        if value is None:
+            return None
+        result = self._parse_date(value)
+        if not isinstance(result, datetime.date):
+            if isinstance(value, str) and len(value) > 4:
+                raise ValueError(f"Invalid date value: {value!r}")
+            result = self._parse_date(parse_datetime(value))
+        return result
+
+    def _parse_date(self, value: Any) -> Any:
+        if isinstance(value, str) and len(value) > 4:
+            try:
+                return datetime.date.fromisoformat(value)
+            except ValueError:
+                with contextlib.suppress(ValueError):
+                    value = parse_datetime(value)
+        if isinstance(value, datetime.datetime):
+            if timezone.is_aware(value):
+                value = timezone.localtime(value)
+            value = value.date()
         return value
 
     def to_db_value(
         self, value: DateFieldQueryValueType | None, instance: type[Model] | Model
     ) -> DateFieldQueryValueType | None:
-        if value is not None and isinstance(value, str) and len(value) > 4:
-            with contextlib.suppress(ValueError):
-                value = parse_datetime(value).date()  # type: ignore
+        if value is not None:
+            value = self._parse_date(value)
         self.validate(value)
         return value
 
