@@ -8,7 +8,6 @@ import warnings
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation, getcontext
 from enum import Enum, IntEnum
-from functools import cached_property
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 from uuid import UUID, uuid4
 
@@ -469,17 +468,18 @@ def _resolve_backend_sql_type(field: Field) -> tuple[str, bool | None]:
     ``is_aware`` is ``None`` when the backend's ``_db_<dialect>`` doesn't declare
     one, in which case callers fall back to inferring from ``sql_type``.
     """
-    sql_type = field.SQL_TYPE.upper()
     is_aware = None
     model = getattr(field, "model", None)
-    if model is not None:
-        db = getattr(model._meta, "db", None)
-        if db is not None:
-            dialect = db.capabilities.dialect
-            if db_override := getattr(field, f"_db_{dialect}", None):
-                sql_type = getattr(db_override, "SQL_TYPE", sql_type).upper()
-                is_aware = getattr(db_override, "IS_AWARE", None)
-    return sql_type, is_aware
+    if (
+        model is not None
+        and (db := getattr(model._meta, "db", None)) is not None
+        and (dialect := db.capabilities.dialect) is not None
+        and (db_override := getattr(field, f"_db_{dialect}", None)) is not None
+    ):
+        is_aware = getattr(db_override, "IS_AWARE", None)
+        with contextlib.suppress(AttributeError):
+            return db_override.SQL_TYPE.upper(), is_aware
+    return field.SQL_TYPE.upper(), is_aware
 
 
 class DatetimeField(Field[T_DATETIME], datetime.datetime):
@@ -567,7 +567,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
     def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
         return self._to_python_value(value, from_db=False)
 
-    @cached_property
+    @property
     def is_aware_db_type(self) -> bool:
         """Whether the configured SQL type stores timezone information.
 
@@ -703,7 +703,7 @@ class TimeField(Field[T_TIME], datetime.time):
     class _db_mssql:
         IS_AWARE = False
 
-    @cached_property
+    @property
     def is_aware_db_type(self) -> bool:
         """Whether the configured SQL type stores timezone information.
 
