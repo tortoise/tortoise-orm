@@ -749,10 +749,10 @@ class TimeField(Field[T_TIME], datetime.time):
 
     def to_python_value(self, value: Any) -> datetime.time | datetime.timedelta | None:
         if value is not None:
-            if isinstance(value, str):
-                value = datetime.time.fromisoformat(value)
             if isinstance(value, datetime.timedelta):
                 return value
+            if isinstance(value, str):
+                value = datetime.time.fromisoformat(value)
             if get_use_tz():
                 if timezone.is_naive(value):
                     value = value.replace(tzinfo=get_default_timezone())
@@ -780,10 +780,10 @@ class TimeField(Field[T_TIME], datetime.time):
             setattr(instance, self.model_field_name, now_python)
             return now
         if value is not None:
-            if isinstance(value, str):
-                value = datetime.time.fromisoformat(value)
             if isinstance(value, datetime.timedelta):
                 return value
+            if isinstance(value, str):
+                value = datetime.time.fromisoformat(value)
             if (
                 isinstance(value, datetime.datetime | datetime.time)
                 and get_use_tz()
