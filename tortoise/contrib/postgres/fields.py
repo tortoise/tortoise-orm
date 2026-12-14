@@ -97,5 +97,5 @@ class ArrayField(Field, list):  # type:ignore[misc]
         self.element_type = element_type.upper()
 
     @property
-    def SQL_TYPE(self) -> str:  # type: ignore
+    def SQL_TYPE(self) -> str:  # type:ignore
         return f"{self.element_type}[]"

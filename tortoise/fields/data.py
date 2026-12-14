@@ -260,7 +260,7 @@ class CharField(Field[T_STR]):
         }
 
     @property
-    def SQL_TYPE(self) -> str:  # type: ignore[override]
+    def SQL_TYPE(self) -> str:  # type:ignore
         return f"VARCHAR({self.max_length})"
 
     class _db_oracle:
@@ -442,7 +442,7 @@ class DecimalField(Field[T_DECIMAL], Decimal):  # type: ignore
             return d.quantize(self.quant, context=context)
 
     @property
-    def SQL_TYPE(self) -> str:  # type: ignore[override]
+    def SQL_TYPE(self) -> str:  # type:ignore
         return f"DECIMAL({self.max_digits},{self.decimal_places})"
 
     class _db_sqlite:
@@ -603,7 +603,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             return None
 
         if isinstance(value, datetime.datetime):
-            value = self._prepare_datetime(value)
+            value = self._prepare_datetime(value)  # ty:ignore[invalid-assignment]
         self.validate(value)
         return value
 
@@ -894,7 +894,7 @@ class FloatField(Field[T_FLOAT], float):
         SQL_TYPE = "DOUBLE"
 
 
-class JSONField(Field[T], dict, list):  # type: ignore[misc]
+class JSONField(Field[T], dict, list):  # type:ignore
     """
     JSON field.
 
@@ -1000,7 +1000,7 @@ class UUIDField(Field[T_UUID], UUID):
     If used as a primary key, it will auto-generate a UUID4 by default.
     """
 
-    SQL_TYPE = "CHAR(36)"
+    SQL_TYPE = "CHAR(36)"  # ty:ignore[incompatible-mutable-override]
 
     class _db_postgres:
         SQL_TYPE = "UUID"
