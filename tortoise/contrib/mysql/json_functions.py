@@ -49,7 +49,7 @@ def mysql_json_contained_by(field: Term, value_str: str) -> JSONContains | None:
         if contained_by is None:
             contained_by = JSONContains(field, ValueWrapper(json.dumps([value])))
         else:
-            contained_by |= JSONContains(field, ValueWrapper(json.dumps([value])))  # type: ignore
+            contained_by |= JSONContains(field, ValueWrapper(json.dumps([value])))  # type:ignore[assignment]
     return contained_by
 
 

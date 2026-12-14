@@ -91,7 +91,7 @@ class TSVectorField(Field[str]):
             return self.field._get_generated_sql()
 
 
-class ArrayField(Field, list):  # type: ignore
+class ArrayField(Field, list):  # type:ignore[misc]
     def __init__(self, element_type: str = "int", **kwargs: Any):
         super().__init__(**kwargs)
         self.element_type = element_type.upper()
