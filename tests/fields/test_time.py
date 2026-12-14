@@ -1061,3 +1061,31 @@ class TestTimeFieldAwareness:
     @test.requireCapability(dialect=NotIn("postgres", "sqlite"))
     async def test_is_naive(self, db_simple):
         assert self.field.is_aware_db_type is False
+
+
+@pytest.mark.asyncio
+async def test_date_create_normalizes_datetime(db):
+    """A datetime passed to a DateField is stored on the instance as a plain date."""
+    obj = await testmodels.DateFields.create(date=datetime(2026, 12, 13, 14, 30))
+    assert type(obj.date) is date
+    assert obj.date == date(2026, 12, 13)
+    assert obj.date < date(2026, 12, 14)
+    reloaded = await testmodels.DateFields.get(id=obj.id)
+    assert reloaded.date == obj.date
+
+
+def test_date_to_db_value_normalizes_datetime():
+    """Writes and filters get a plain date when a datetime is passed to a DateField."""
+    field = fields.DateField()
+    value = field.to_db_value(datetime(2026, 12, 13, 14, 30), testmodels.DateFields)
+    assert type(value) is date
+    assert value == date(2026, 12, 13)
+
+
+def test_date_aware_datetime_uses_configured_timezone(enable_tz):
+    """An aware datetime is converted to the configured timezone before taking its date."""
+    enable_tz("Asia/Ho_Chi_Minh")
+    field = fields.DateField()
+    value = datetime(2026, 12, 13, 23, 30, tzinfo=dt_timezone.utc)
+    assert field.to_python_value(value) == date(2026, 12, 14)
+    assert field.to_db_value(value, testmodels.DateFields) == date(2026, 12, 14)
