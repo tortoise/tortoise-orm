@@ -134,7 +134,7 @@ async def test_application_name(db_isolated):
         )
 
         assert len(res) == 1
-        assert "mytest_application" == res[0]["application_name"]
+        assert res[0]["application_name"] == "mytest_application"
     finally:
         if Tortoise._inited:
             await Tortoise._drop_databases()
