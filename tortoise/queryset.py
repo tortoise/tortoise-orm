@@ -887,6 +887,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             use_indexes=self._use_indexes,
             limit=self._limit,
             offset=self._offset,
+            distinct=self._distinct,
         )
 
     def contains(self, obj: MODEL) -> ContainsQuery:
@@ -1537,6 +1538,7 @@ class DeleteQuery(AwaitableQuery):
 
 class ExistsQuery(AwaitableQuery):
     __slots__ = (
+        "_distinct",
         "_force_indexes",
         "_limit",
         "_offset",
@@ -1554,6 +1556,7 @@ class ExistsQuery(AwaitableQuery):
         use_indexes: set[str],
         limit: int | None = None,
         offset: int | None = None,
+        distinct: bool = False,
     ) -> None:
         super().__init__(model)
         self._q_objects = q_objects
@@ -1564,6 +1567,7 @@ class ExistsQuery(AwaitableQuery):
         self._use_indexes = use_indexes
         self._limit = limit
         self._offset = offset
+        self._distinct = distinct
 
     def _make_query(self) -> None:
         self.query = copy(self.model._meta.basequery)
@@ -1571,7 +1575,13 @@ class ExistsQuery(AwaitableQuery):
         self.query._limit = self.query._wrapper_cls(1)
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
-        self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
+        if self._distinct and self._offset:
+            # OFFSET must skip distinct objects. SELECT DISTINCT 1 would
+            # collapse even rows with different primary keys.
+            self.query._distinct = True
+            self.query._select_field(self.model._meta.basetable[self.model._meta.db_pk_column])
+        else:
+            self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
 
         if self._force_indexes:
             self.query._force_indexes = []
