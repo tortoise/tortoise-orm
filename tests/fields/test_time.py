@@ -4,6 +4,7 @@ import time as stdlib_time
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
+from typing import cast
 from unittest.mock import patch
 from zoneinfo import ZoneInfoNotFoundError
 
@@ -550,6 +551,25 @@ async def test_time_create_native_str(db, enable_tz, value: str):
 
 @pytest.mark.asyncio
 @test.requireCapability(dialect=In("sqlite", "postgres"))
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Shanghai"])
+async def test_time_auto_now_keeps_utc_offset(db, enable_tz, zone: str):
+    """Test auto_now/auto_now_add TimeFields store the current UTC time with its offset."""
+    enable_tz(zone)
+    before = timezone.now()
+    obj = await testmodels.TimeAutoFields.create()
+    after = timezone.now()
+    fetched = await testmodels.TimeAutoFields.get(id=obj.id)
+    for value in (obj.time_auto, obj.time_add, fetched.time_auto, fetched.time_add):
+        assert value.utcoffset() == timedelta(0)
+        instant = datetime.combine(before.date(), value)
+        if before.date() == after.date():
+            assert before - timedelta(seconds=1) <= instant <= after + timedelta(seconds=1)
+    await obj.save()
+    assert await testmodels.TimeAutoFields.filter(time_add=obj.time_add).count() == 1
+
+
+@pytest.mark.asyncio
+@test.requireCapability(dialect=In("sqlite", "postgres"))
 async def test_time_values(db):
     """Test time field in values() query (sqlite/postgres)."""
     model = testmodels.TimeFields
@@ -1003,6 +1023,46 @@ async def test_datetime_auto_now_with_custom_timezone_sqlite_filters(db, enable_
         assert obj.datetime_add.tzinfo.key == tz_name or str(obj.datetime_add.tzinfo) == tz_name
 
 
+class TestDatetimeAwareness:
+    model = testmodels.DatetimeFields
+    field_name = "datetime"
+
+    @property
+    def field(self) -> fields.DatetimeField:
+        field_object = self.model._meta.fields_map[self.field_name]
+        return cast(fields.DatetimeField, field_object)
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=NotIn("mssql", "mysql"))
+    async def test_is_aware(self, db_simple):
+        assert self.field.is_aware_db_type is True
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=In("mssql", "mysql"))
+    async def test_is_naive(self, db_simple):
+        assert self.field.is_aware_db_type is False
+
+
+class TestTimeFieldAwareness:
+    model = testmodels.TimeFields
+    field_name = "time"
+
+    @property
+    def field(self) -> fields.TimeField:
+        field_object = self.model._meta.fields_map[self.field_name]
+        return cast(fields.TimeField, field_object)
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=In("postgres", "sqlite"))
+    async def test_is_aware(self, db_simple):
+        assert self.field.is_aware_db_type is True
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=NotIn("postgres", "sqlite"))
+    async def test_is_naive(self, db_simple):
+        assert self.field.is_aware_db_type is False
+
+
 @pytest.mark.asyncio
 async def test_date_create_normalizes_datetime(db):
     """A datetime passed to a DateField is stored on the instance as a plain date."""
@@ -1017,7 +1077,7 @@ async def test_date_create_normalizes_datetime(db):
 def test_date_to_db_value_normalizes_datetime():
     """Writes and filters get a plain date when a datetime is passed to a DateField."""
     field = fields.DateField()
-    value = field.to_db_value(datetime(2026, 12, 13, 14, 30), None)
+    value = field.to_db_value(datetime(2026, 12, 13, 14, 30), testmodels.DateFields)
     assert type(value) is date
     assert value == date(2026, 12, 13)
 
@@ -1028,4 +1088,4 @@ def test_date_aware_datetime_uses_configured_timezone(enable_tz):
     field = fields.DateField()
     value = datetime(2026, 12, 13, 23, 30, tzinfo=dt_timezone.utc)
     assert field.to_python_value(value) == date(2026, 12, 14)
-    assert field.to_db_value(value, None) == date(2026, 12, 14)
+    assert field.to_db_value(value, testmodels.DateFields) == date(2026, 12, 14)

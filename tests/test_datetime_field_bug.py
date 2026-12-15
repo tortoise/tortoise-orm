@@ -120,9 +120,6 @@ def test_datetimefield_auto_value_without_use_tz(db, monkeypatch, flag: str):
         else fields.DatetimeField(auto_now_add=True)
     )
     field.model_field_name = "stamp"
-    dialect = db.db().schema_generator.DIALECT
-    if db_override := getattr(field, f"_db_{dialect}", None):
-        field.SQL_TYPE = db_override.SQL_TYPE
 
     class Instance(Model):
         _saved_in_db = False
@@ -130,7 +127,7 @@ def test_datetimefield_auto_value_without_use_tz(db, monkeypatch, flag: str):
 
     instance = Instance()
     expected = (
-        naive_now.replace(tzinfo=ZoneInfo("Asia/Tokyo")) if field.is_aware_db_type() else naive_now
+        naive_now.replace(tzinfo=ZoneInfo("Asia/Tokyo")) if field.is_aware_db_type else naive_now
     )
 
     assert field.to_db_value(None, instance) == expected

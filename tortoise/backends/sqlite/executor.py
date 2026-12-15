@@ -22,7 +22,7 @@ sqlite3.register_adapter(
     datetime.datetime,
     lambda val: val.isoformat(" ", "microseconds"),  # '2026-12-09 00:00:00.000000+00:00'
 )
-sqlite3.register_adapter(datetime.time, lambda val: val.isoformat())
+sqlite3.register_adapter(datetime.time, lambda val: val.isoformat("microseconds"))
 
 
 class SqliteExecutor(BaseExecutor):

@@ -178,9 +178,10 @@ class BaseExecutor:
                     model._meta.app == row[app_field]
                     and model._meta._model.__name__ == row[model_field]
                 ):
+                    fields = row.keys()  # row is sqlite3.Row or dict
                     row = {
                         field: row[field]
-                        for field in row.keys()
+                        for field in fields
                         if field not in (model_field, app_field)
                     }
                     instance_list.append(model._init_from_db(**row))
