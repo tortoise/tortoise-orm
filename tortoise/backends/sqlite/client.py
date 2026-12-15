@@ -41,9 +41,9 @@ def translate_exceptions(func: FuncType) -> FuncType:
         try:
             return await func(self, query, *args)
         except sqlite3.OperationalError as exc:
-            raise OperationalError(exc)
+            raise OperationalError(exc) from exc
         except sqlite3.IntegrityError as exc:
-            raise IntegrityError(exc)
+            raise IntegrityError(exc) from exc
 
     return translate_exceptions_
 
@@ -238,7 +238,7 @@ class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
             await self._connection.commit()
             await self._connection.execute("BEGIN")
         except sqlite3.OperationalError as exc:  # pragma: nocoverage
-            raise TransactionManagementError(exc)
+            raise TransactionManagementError(exc) from exc
 
     async def rollback(self) -> None:
         if self._finalized:
