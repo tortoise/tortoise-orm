@@ -68,7 +68,7 @@ The code is structured in the following directories:
 
 Architecture overview:
 
-* A DB URL scheme maps to an engine in ``DB_LOOKUP`` (``tortoise/backends/base/config_generator.py``); ``tortoise/connection.py`` imports it and reads ``client_class`` (``odbc`` serves as the base for ``mssql`` and ``oracle``).
+* A DB URL scheme maps to an engine in ``DB_LOOKUP`` (``tortoise/backends/base/config_generator.py``), which expands the URL into a connection config whose ``client_class`` is loaded by ``tortoise/connection.py`` (``odbc`` serves as the base for ``mssql`` and ``oracle``).
 * Queries flow from ``QuerySet`` to the client's ``executor_class`` (``tortoise/backends/<db>/executor.py``).
 * Two DDL paths exist: ``Tortoise.generate_schemas()`` uses ``tortoise/backends/<db>/schema_generator.py``, while migrations use ``tortoise/migrations/schema_editor/<db>.py`` (selected in ``_schema_editor()`` inside ``tortoise/migrations/executor.py``). Adding or updating a backend touches both.
 
