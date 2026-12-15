@@ -477,8 +477,12 @@ def _resolve_backend_sql_type(field: Field) -> tuple[str, bool | None]:
         and (db_override := getattr(field, f"_db_{dialect}", None)) is not None
     ):
         is_aware = getattr(db_override, "IS_AWARE", None)
-        with contextlib.suppress(AttributeError):
+        try:
             return db_override.SQL_TYPE.upper(), is_aware
+        except AttributeError:
+            # A dialect override may only declare IS_AWARE (e.g. _db_mssql on TimeField)
+            # and inherit SQL_TYPE from the field; fall back to it in that case.
+            ...
     return field.SQL_TYPE.upper(), is_aware
 
 
