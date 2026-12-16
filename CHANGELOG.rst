@@ -20,14 +20,17 @@ Added
 
 Changed
 ^^^^^
+- **Breaking changes**: Always store aware datetime values with six-digit microseconds on SQLite, in UTC when ``use_tz=True``, and in the configured ``TIMEZONE`` when ``use_tz=False``. (#2413)
+- Store aware datetimes in the configured ``TIMEZONE`` for PostgreSQL ``TIMESTAMPTZ`` and Oracle ``TIMESTAMP WITH TIME ZONE`` when ``use_tz=False``; differs from previous releases only when the configured ``TIMEZONE`` is not the host's local timezone. (#2413)
+- ``tortoise.timezone.now`` returns a naive datetime in the configured ``TIMEZONE`` instead of the host's local time when ``use_tz=False``; callers see no difference when the two match. (#2413)
 - ``MigrationRecorder.applied_migrations()`` now checks for the migrations table before querying history, allowing catalog lookup errors to propagate while retaining the empty-list fallback for history query errors. (#2382)
 - ``parse_datetime`` now prefers the C-accelerated ``datetime.fromisoformat``, only falling back to ``iso8601`` for formats it can't parse. (#2363)
 - ``URLValidator(allowed_schemes=[])`` now rejects every scheme instead of disabling the allowlist; omit ``allowed_schemes`` or pass ``None`` for the previous behavior. (#2394)
 - ``EmailValidator([])`` now rejects every domain instead of disabling the allowlist; omit ``allowed_domains`` or pass ``None`` for the previous behavior. (#2422)
+- The SQLite ``time`` adapter now writes six-digit microseconds, matching the ``datetime`` adapter. Values previously stored as ``'09:00:00'`` will now serialise as ``'09:00:00.000000'``; string comparisons stay consistent across the two formats. (#2446)
 
 Fixed
 ^^^^^
-- docs: refresh the Project structure list in CONTRIBUTING to cover ``cli``, ``migrations``, and the ``mssql``/``oracle``/``odbc`` backends. (#2428)
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
@@ -52,12 +55,20 @@ Fixed
 - ``TextField(null=True)`` now narrows to ``TextField[str | None]`` instead of staying ``TextField[str]``. (#2218)
 - docs: fix relation accessors in model and query examples. (#2411)
 - docs: point the PydanticMeta options reference to ``PydanticMetaData``. (#2430)
+- docs: import ``RunSQL`` from ``tortoise.migrations.operations`` in the migration guide. (#2431)
 - Match email domain allowlists without regard to case. (#2403)
 - Allow ``sql_mode=`` in MySQL database URLs to clear the default SQL mode, including connection setup with aiomysql and asyncmy. (#2326)
 - ``migrate``/``plan``/``sqlmigrate`` on a subset of apps now load dependency apps' migrations, so cross-app ``ForeignKeyField`` columns and constraints are no longer silently omitted. (#2278)
 - ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
 - Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
 - With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
+- ``tzdata`` is now installed on Windows, where ``zoneinfo`` has no system time zone database; a plain install raised ``ZoneInfoNotFoundError: No time zone found with key UTC`` when handling datetimes. (#2433)
+- The ``accel`` extra now installs ``ciso8601`` on Windows; the platform guard was there because earlier releases had no Windows wheels, and 2.4.1 ships them for Python 3.10–3.15. (#2433)
+- Assigning ``Model | None`` (or ``None``) to a ``ForeignKeyNullableRelation`` or ``OneToOneNullableRelation`` attribute no longer fails type checking with pyright (This only affects type-hint checking results without affecting runtime behavior). (#2426)
+- ``QuerySet.last()`` now respects ``Meta.ordering`` when the query has no explicit ordering or annotations. (#2440)
+- ``DateField`` now converts ``datetime.datetime`` inputs to ``date``, so instances created with a ``datetime`` no longer keep that type while database reads return ``date``. (#2451)
+- Fields inherited from a mixin or abstract model are now copied per subclass, so a ``ForeignKeyField`` ``source_field`` no longer leaks into other models sharing it. (#2444)
+- ``TimeField(auto_now=True)`` / ``auto_now_add=True`` with ``use_tz=True`` now stores an aware UTC time on aware columns (PostgreSQL ``TIMETZ``, SQLite ``TIME``) instead of dropping the offset, which made asyncpg reject writes and SQLite / psycopg shift naive wall time by the configured ``TIMEZONE``. (#2446)
 
 1.1.9
 -----
