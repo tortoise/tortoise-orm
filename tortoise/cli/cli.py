@@ -442,10 +442,11 @@ async def makemigrations(
     config_dict = tortoise_config.to_dict()
     config_dict["apps"] = apps_dict
 
-    async with tortoise_cli_context(config_dict) as ctx:
-        if not ctx.apps:
+    async with tortoise_cli_context(config_dict) as tortoise_ctx:
+        apps = tortoise_ctx.apps
+        if not apps:
             raise utils.CLIError("Tortoise apps are not initialized")
-        autodetector = MigrationAutodetector(ctx.apps, apps_dict)
+        autodetector = MigrationAutodetector(apps, apps_dict)
         if empty:
             await autodetector.loader.build_graph()
             old_state = await autodetector._project_state()
