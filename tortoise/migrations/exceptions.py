@@ -7,4 +7,7 @@ class IncompatibleStateError(TortoiseMigrationError):
 
 
 class CircularDependencyError(TortoiseMigrationError, ValueError):
-    """Raised when migration dependencies form a cycle."""
+    """A cycle was found in the migration dependency graph."""
+
+    # Inherits ``ValueError`` so existing ``except ValueError`` handlers continue
+    # to work; ``TortoiseMigrationError`` is the broader migration error base.
