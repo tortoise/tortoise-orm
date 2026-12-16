@@ -3,7 +3,9 @@ from __future__ import annotations
 import functools
 import os
 import sys
+from collections.abc import Callable
 from datetime import datetime, time, tzinfo
+from typing import Annotated, TypeAlias
 from zoneinfo import ZoneInfo as _ZoneInfo
 from zoneinfo import ZoneInfoNotFoundError
 
@@ -15,17 +17,39 @@ else:
     UTC = timezone.utc
 
 try:
-    from ciso8601 import parse_datetime as parse_datetime
+    from ciso8601 import parse_datetime
 except ImportError:  # pragma: nocoverage
-    from ._iso8601 import parse_date as _fallback_parse
+    try:
+        # Use `iso8601` as fallback parser for compatible.
+        from iso8601 import parse_date as _iso8601_parse
+
+        _fallback_parse: Callable[[str], datetime] | None = functools.partial(
+            _iso8601_parse, default_timezone=None
+        )
+    except ImportError:
+        try:
+            # When missing iso8601, fallback to `python-dateutil`, which is more popular.
+            from dateutil.parser import isoparse as _fallback_parse
+        except ImportError:
+            _fallback_parse = None
 
     def parse_datetime(datetime_string: str) -> datetime:
         try:
             return datetime.fromisoformat(datetime_string)
         except ValueError:
-            if (v := _fallback_parse(datetime_string, default_timezone=None)) is not None:
-                return v
-            raise
+            # Fallback chain (fastest first):
+            #   1. ciso8601                (C, fastest)             — used above if available
+            #   2. fromisoformat           (C-accelerated on 3.11+) — used here
+            #   3. iso8601/python-dateutil (pure Python, slow)      — last resort only
+            # iso8601/python-dateutil is optional: it is unnecessary when all datetime strings
+            # are already ISO-formatted, or when ciso8601 is installed.
+            if _fallback_parse is None:
+                raise
+            return _fallback_parse(datetime_string)
+
+
+AwareDateTime: TypeAlias = Annotated[datetime, "Aware datetime, e.g.: datetime.now(UTC)"]
+NaiveDateTime: TypeAlias = Annotated[datetime, "Naive datetime, e.g.: datetime.now(tz=None)"]
 
 
 class ZoneInfo(_ZoneInfo):
@@ -41,7 +65,7 @@ def parse_timezone(zone: str) -> tzinfo:
         return ZoneInfo("UTC")
     try:
         return ZoneInfo(zone)
-    except ZoneInfoNotFoundError as e:
+    except ZoneInfoNotFoundError:
         words = zone.split("/")
         # Compatible with `pytz.timezone`:
         #   US/central -> US/Central
@@ -50,7 +74,7 @@ def parse_timezone(zone: str) -> tzinfo:
         styled = "/".join([i if i.isupper() else i.title() for i in words])
         if styled != zone:
             return ZoneInfo(styled)
-        raise e
+        raise
 
 
 @functools.cache
@@ -69,17 +93,16 @@ def get_timezone() -> str:
     return os.environ.get("TIMEZONE") or "UTC"
 
 
-def now() -> datetime:
+def now() -> AwareDateTime | NaiveDateTime:
     """
     Return a datetime.datetime, aware or naive depending on use_tz setting.
 
     When use_tz=True, returns an aware datetime in UTC.
-    When use_tz=False, returns a naive datetime.
+    When use_tz=False, returns a naive datetime in configured TIMEZONE.
     """
     if get_use_tz():
-        return datetime.now(tz=UTC)
-    else:
-        return datetime.now()
+        return datetime.now(UTC)
+    return datetime.now(get_default_timezone()).replace(tzinfo=None)
 
 
 @functools.cache
@@ -110,7 +133,7 @@ def _get_or_parse_timezone(timezone: tzinfo | str | None = None) -> tzinfo:
     return parse_timezone(timezone) if isinstance(timezone, str) else timezone
 
 
-def localtime(value: datetime | None = None, timezone: tzinfo | str | None = None) -> datetime:
+def localtime(value: datetime | None = None, timezone: tzinfo | str | None = None) -> AwareDateTime:
     """
     Convert an aware datetime.datetime to local time.
 
@@ -123,7 +146,7 @@ def localtime(value: datetime | None = None, timezone: tzinfo | str | None = Non
     :raises ValueError: when value is naive datetime
     """
     if value is None:
-        value = now()
+        value = datetime.now(UTC)
     elif is_naive(value):
         raise ValueError("localtime() cannot be applied to a naive datetime")
     tz = _get_or_parse_timezone(timezone)
@@ -158,7 +181,7 @@ def is_naive(value: datetime | time) -> bool:
 
 def make_aware(
     value: datetime, timezone: tzinfo | str | None = None, is_dst: bool | None = None
-) -> datetime:
+) -> AwareDateTime:
     """
     Make a naive datetime.datetime in a given time zone aware.
 
@@ -166,14 +189,14 @@ def make_aware(
     """
     tz = _get_or_parse_timezone(timezone)
     if hasattr(tz, "localize"):
-        return tz.localize(value, is_dst=is_dst)  # ty:ignore[call-non-callable]
+        return tz.localize(value, is_dst=is_dst)  # ty:ignore[not-callable]
     if is_aware(value):
         raise ValueError(f"make_aware expects a naive datetime, got {value}")
     # This may be wrong around DST changes!
     return value.replace(tzinfo=tz)
 
 
-def make_naive(value: datetime, timezone: tzinfo | str | None = None) -> datetime:
+def make_naive(value: datetime, timezone: tzinfo | str | None = None) -> NaiveDateTime:
     """
     Make an aware datetime.datetime naive in a given time zone.
 

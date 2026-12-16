@@ -355,6 +355,12 @@ class TimeFields(Model):
     time_null = fields.TimeField(null=True)
 
 
+class TimeAutoFields(Model):
+    id = fields.IntField(primary_key=True)
+    time_auto = fields.TimeField(auto_now=True)
+    time_add = fields.TimeField(auto_now_add=True)
+
+
 class FloatFields(Model):
     id = fields.IntField(primary_key=True)
     floatnum = fields.FloatField()
@@ -390,7 +396,7 @@ class JSONFields(Model):
     """
 
     id = fields.IntField(primary_key=True)
-    data = fields.JSONField()  # type: ignore # Test cases where generics are not provided
+    data = fields.JSONField()  # type:ignore[var-annotated] # Test cases where generics are not provided
     data_null = fields.JSONField[dict | list](null=True)
     data_default = fields.JSONField[dict](default={"a": 1})
 
@@ -439,6 +445,10 @@ class M2MTwo(Model):
 class NoID(Model):
     name = fields.CharField(max_length=255, null=True)
     desc = fields.TextField(null=True)
+
+    # Tortoise adds an implicit primary key at runtime; this annotation only
+    # tells type checkers the attribute exists.
+    id: int | None
 
 
 class UniqueName(Model):

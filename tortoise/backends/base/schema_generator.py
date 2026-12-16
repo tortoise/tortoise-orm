@@ -563,7 +563,9 @@ class BaseSchemaGenerator(SchemaQuotingMixin):
                     if t["references"].issubset(created_tables | {t["table"]})
                 )
             except StopIteration:
-                raise ConfigurationError("Can't create schema due to cyclic fk references")
+                raise ConfigurationError(
+                    "Can't create schema due to cyclic fk references"
+                ) from None
             tables_to_create.remove(next_table_for_create)
             created_tables.add(next_table_for_create["table"])
             ordered_tables_for_create.append(next_table_for_create["table_creation_string"])
