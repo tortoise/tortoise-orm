@@ -14,6 +14,7 @@ Each test:
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
 
 import pytest
@@ -120,13 +121,11 @@ async def test_create_model_and_delete_model(db_isolated):
         await delete_op.run("models", state, dry_run=False, state_editor=editor)
 
         # Verify table no longer exists
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # NOQA:B017
             await conn.execute_query_dict(f"SELECT * FROM {tbl}")
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_widget', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -166,10 +165,8 @@ async def test_add_field_with_db_default(db_isolated):
         assert len(rows) == 1
         assert rows[0]["stock"] == 42
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_product', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -229,10 +226,8 @@ async def test_add_field_with_now_default(db_isolated):
         assert (ts - before).total_seconds() >= -3
         assert (after - ts).total_seconds() >= -3
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_event', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -307,10 +302,8 @@ async def test_alter_field_set_and_drop_db_default(db_isolated):
         )
         assert rows[0]["value"] is None
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_setting', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -350,7 +343,7 @@ async def test_remove_field(db_isolated):
         await remove_op.run("models", state, dry_run=False, state_editor=editor)
 
         # Verify column is gone — querying it should fail
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # NOQA:B017
             await conn.execute_query_dict(f"SELECT {q('subtitle', dialect)} FROM {tbl}")
 
         # But the table and other columns still work
@@ -358,10 +351,8 @@ async def test_remove_field(db_isolated):
         assert len(rows) == 1
         assert rows[0]["title"] == "Hello"
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_article', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -405,14 +396,12 @@ async def test_rename_model(db_isolated):
         assert rows[0]["value"] == 42
 
         # Old table name should not exist
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # NOQA:B017
             await conn.execute_query_dict(f"SELECT * FROM {old_tbl}")
     finally:
         for tbl_name in ("oldname", "newname"):
-            try:
+            with contextlib.suppress(Exception):
                 await conn.execute_script(f"DROP TABLE IF EXISTS {q(tbl_name, dialect)}")
-            except Exception:
-                pass
 
 
 @pytest.mark.asyncio
@@ -469,10 +458,8 @@ async def test_add_and_remove_unique_constraint(db_isolated):
         )
         assert len(rows) == 2
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_employee', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -515,10 +502,8 @@ async def test_add_check_constraint(db_isolated):
         with pytest.raises((IntegrityError, OperationalError)):
             await conn.execute_script(f"INSERT INTO {tbl} ({q('price', dialect)}) VALUES (-5)")
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_product_ck', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -548,7 +533,7 @@ async def test_alter_field_null_change(db_isolated):
         tbl = q("test_config", dialect)
 
         # Currently NOT NULL — inserting NULL should fail
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # NOQA:B017
             await conn.execute_script(f"INSERT INTO {tbl} ({q('value', dialect)}) VALUES (NULL)")
 
         # AlterField: make nullable
@@ -580,13 +565,11 @@ async def test_alter_field_null_change(db_isolated):
         await alter_back_op.run("models", state, dry_run=False, state_editor=editor)
 
         # NULL should be rejected again
-        with pytest.raises(Exception):
+        with pytest.raises(Exception):  # NOQA:B017
             await conn.execute_script(f"INSERT INTO {tbl} ({q('value', dialect)}) VALUES (NULL)")
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_config', dialect)}")
-        except Exception:
-            pass
 
 
 # ---------------------------------------------------------------------------
@@ -653,10 +636,8 @@ async def test_alter_field_max_length_preserves_db_default(db_isolated):
         )
         assert rows[0]["name"] == "", "db_default='' was lost after AlterField changed max_length"
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_profile_2141', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -713,10 +694,8 @@ async def test_alter_field_null_change_preserves_db_default(db_isolated):
         )
         assert rows[0]["value"] == 99, "db_default=99 was lost after AlterField changed nullability"
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_score_2141', dialect)}")
-        except Exception:
-            pass
 
 
 @pytest.mark.asyncio
@@ -786,7 +765,5 @@ async def test_alter_field_description_change_applied(db_isolated):
         else:
             pytest.skip(f"Comment introspection not implemented for {dialect}")
     finally:
-        try:
+        with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_item_2141', dialect)}")
-        except Exception:
-            pass

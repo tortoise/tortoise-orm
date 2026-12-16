@@ -32,10 +32,10 @@ def client():
 
 
 def test_basic_test_client(client):
-    request, response = client.get("/")
+    _request, response = client.get("/")
     assert response.status == 200
     assert b'{"users":[' in response.body
 
-    request, response = client.post("/user")
+    _request, response = client.post("/user")
     assert response.status == 200
     assert re.match(rb'{"user":"User \d+: New User"}$', response.body)

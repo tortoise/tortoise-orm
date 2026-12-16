@@ -45,7 +45,7 @@ class ConnectionHandler:
         # Use ContextVar for task isolation within this handler instance.
         # This ensures transactions (which use .set()) are isolated to the task.
         self._storage_var: contextvars.ContextVar[dict[str, BaseDBAsyncClient]] = (
-            contextvars.ContextVar(f"storage_{id(self)}", default={})
+            contextvars.ContextVar(f"storage_{id(self)}", default={})  # NOQA:B039
         )
 
     @property

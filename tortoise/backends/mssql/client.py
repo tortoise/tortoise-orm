@@ -84,7 +84,7 @@ class MSSQLClient(ODBCClient):
         await self.close()
 
 
-def _gen_savepoint_name(_c=count()) -> str:
+def _gen_savepoint_name(_c=count()) -> str:  # NOQA:B008
     return f"tortoise_savepoint_{next(_c)}"
 
 

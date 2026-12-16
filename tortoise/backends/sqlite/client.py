@@ -116,7 +116,7 @@ class SqliteClient(BaseDBAsyncClient):
             pass
         except OSError as e:
             if e.errno != 22:  # fix: "sqlite://:memory:" in Windows
-                raise e
+                raise
 
     def acquire_connection(self) -> ConnectionWrapper:
         return ConnectionWrapper(self._lock, self)
@@ -272,7 +272,7 @@ class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
         await self._connection.execute(f"RELEASE {self._savepoint}")
 
 
-def _gen_savepoint_name(_c=count()) -> str:
+def _gen_savepoint_name(_c=count()) -> str:  # NOQA:B008
     return f"tortoise_savepoint_{next(_c)}"
 
 

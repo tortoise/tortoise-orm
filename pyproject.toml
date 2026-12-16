@@ -230,6 +230,11 @@ exclude = ["docs/type_globals.py"]
 [tool.ruff.lint]
 ignore = [
     "BLE001",  # https://docs.astral.sh/ruff/rules/blind-except/
+    "TRY004",  # Prefer `TypeError` exception for invalid type
+    "RUF012",  # Mutable default value for class attribute
+    "TRY203",  # Remove exception handler; error is immediately re-raised
+    "PYI036",  # The first argument in `__aexit__` should be annotated with `object` or `type[BaseException] | None`
+    "TRY002",  # Create your own exception
 ]
 extend-select = [
     "I", # https://docs.astral.sh/ruff/rules/#isort-i

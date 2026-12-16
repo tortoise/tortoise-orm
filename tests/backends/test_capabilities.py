@@ -40,7 +40,7 @@ async def test_connection_name(db):
 @pytest.mark.asyncio
 async def test_actually_runs(db):
     """Test that xfail actually runs."""
-    assert False
+    raise AssertionError()
 
 
 @pytest.mark.asyncio

@@ -134,12 +134,12 @@ class BasePostgresExecutor(BaseExecutor):
 
         options = options or {"verbose": True}
 
-        required_options = set(option.upper() for option, required in options.items() if required)
+        required_options = {option.upper() for option, required in options.items() if required}
         if unsupported_options := (required_options - self.EXPLAIN_SUPPORTED_OPTIONS):
             raise UnSupportedError(f"Unsupported options: {unsupported_options}")
 
         required_options.add("FORMAT " + output_fmt.upper())
         postgres_options = ", ".join(required_options)
         explain_statement = self.EXPLAIN_PREFIX.format(postgres_options)
-        sql = " ".join((explain_statement, sql))
+        sql = f"{explain_statement} {sql}"
         return (await self.db.execute_query(sql))[1]

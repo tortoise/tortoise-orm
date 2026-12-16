@@ -37,6 +37,7 @@ from tortoise.exceptions import (
     OperationalError,
     TransactionManagementError,
 )
+from tortoise.log import logger
 from tortoise.timezone import get_default_timezone, get_use_tz
 
 T = TypeVar("T")
@@ -181,8 +182,8 @@ class MySQLClient(BaseDBAsyncClient):
         await self.create_connection(with_db=False)
         try:
             await self.execute_script(f"DROP DATABASE {self.database}")
-        except errors.DatabaseError:  # pragma: nocoverage
-            pass
+        except errors.DatabaseError as e:  # pragma: nocoverage
+            logger.debug(str(e))
         await self.close()
 
     def acquire_connection(self) -> ConnectionWrapper | PoolConnectionWrapper:
@@ -225,7 +226,7 @@ class MySQLClient(BaseDBAsyncClient):
                 rows = await cursor.fetchall()
                 if rows:
                     fields = [f.name for f in cursor._result.fields]
-                    return cursor.rowcount, [dict(zip(fields, row)) for row in rows]
+                    return cursor.rowcount, [dict(zip(fields, row, strict=False)) for row in rows]
                 return cursor.rowcount, []
 
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:
@@ -311,5 +312,5 @@ class TransactionWrapper(MySQLClient, TransactionalDBClient):
         self._finalized = True
 
 
-def _gen_savepoint_name(_c=count()) -> str:
+def _gen_savepoint_name(_c=count()) -> str:  # NOQA:B008
     return f"tortoise_savepoint_{next(_c)}"

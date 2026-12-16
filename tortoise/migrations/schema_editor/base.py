@@ -808,7 +808,7 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 )
                 if introspected:
                     return introspected[0]
-            except Exception:  # nosec B110
+            except Exception:  # NOQA:S110 # nosec B110
                 # Introspection unavailable (FakeClient, no connection, etc.)
                 # Fall back to deterministic name
                 pass

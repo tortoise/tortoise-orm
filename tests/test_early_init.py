@@ -166,7 +166,7 @@ async def test_early_init():
     Event_Pydantic = pydantic_model_creator(Event)
     schema = Event_Pydantic.model_json_schema()
     # Extract the dynamic hash from $defs key
-    tournament_def_key = [k for k in schema.get("$defs", {}) if k.startswith("Tournament_")][0]
+    tournament_def_key = next(k for k in schema.get("$defs", {}) if k.startswith("Tournament_"))
     assert schema == {
         "$defs": {
             tournament_def_key: {

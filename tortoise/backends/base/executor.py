@@ -104,7 +104,7 @@ class BaseExecutor:
         if options:
             raise UnSupportedError("This database does not support explain options")
 
-        sql = " ".join((self.EXPLAIN_PREFIX, sql))
+        sql = f"{self.EXPLAIN_PREFIX} {sql}"
         return (await self.db.execute_query(sql))[1]
 
     async def execute_select(

@@ -28,7 +28,7 @@ def test_tzdata_required_on_windows() -> None:
 
 
 def _run_shell(cmd: str, **kw) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(shlex.split(cmd), **kw)  # nosec
+    return subprocess.run(shlex.split(cmd), check=False, **kw)  # nosec
 
 
 def _capture_output(cmd: str) -> str:
