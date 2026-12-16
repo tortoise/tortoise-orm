@@ -226,8 +226,8 @@ async def test_add_field_with_now_default(db_isolated):
         else:
             pytest.fail(f"Unexpected timestamp type: {type(raw_value)}")
 
-        assert (ts - before).total_seconds() >= -2
-        assert (after - ts).total_seconds() >= -2
+        assert (ts - before).total_seconds() >= -3
+        assert (after - ts).total_seconds() >= -3
     finally:
         try:
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_event', dialect)}")

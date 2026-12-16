@@ -597,8 +597,9 @@ class ModelMeta(type):
             cls._search_for_field_attributes(parent, attrs)
         if meta := getattr(base, "_meta", None):
             # For abstract classes
+            # Copy so concrete subclasses do not share (and mutate) the same Field
             for key, value in meta.fields_map.items():
-                attrs[key] = value
+                attrs[key] = copy(value)
             # For abstract classes manager
             for key, value in base.__dict__.items():
                 if isinstance(value, Manager) and key not in attrs:
@@ -607,7 +608,7 @@ class ModelMeta(type):
             # For mixin classes
             for key, value in base.__dict__.items():
                 if isinstance(value, Field) and key not in attrs:
-                    attrs[key] = value
+                    attrs[key] = copy(value)
 
     @staticmethod
     def _parse_custom_pk(attrs: dict, pk_attr: str, name: str, is_abstract) -> tuple[dict, str]:
@@ -1460,10 +1461,10 @@ class Model(metaclass=ModelMeta):
         using_db: BaseDBAsyncClient | None = None,
     ) -> dict[PRIMARY_KEY, Self]:
         """
-        Return a dictionary mapping each of the given IDs to the object with
-        that ID. If `id_list` isn't provided, evaluate the entire QuerySet.
+        Return a dictionary mapping matching field values to their objects.
+        Values with no match are omitted. An empty iterable returns an empty dictionary.
 
-        :param id_list: A list of field values
+        :param id_list: An iterable of field values to look up
         :param field_name: Must be a unique field
         :param using_db: Specific DB connection to use instead of default bound
         """

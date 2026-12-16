@@ -38,11 +38,13 @@ async def test_values_list(db):
 
 def test_unique_fail():
     msg = "TextField can't be indexed, consider CharField"
-    with pytest.raises(ConfigurationError, match=msg):
-        with pytest.warns(
+    with (
+        pytest.raises(ConfigurationError, match=msg),
+        pytest.warns(
             DeprecationWarning, match="`index` is deprecated, please use `db_index` instead"
-        ):
-            TextField(index=True)
+        ),
+    ):
+        TextField(index=True)
     with pytest.raises(ConfigurationError, match=msg):
         TextField(db_index=True)
 
