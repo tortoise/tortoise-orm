@@ -9,6 +9,7 @@ import pytest
 from tests.utils.purge import purge_app_modules
 from tortoise.backends.base.client import BaseDBAsyncClient, Capabilities
 from tortoise.context import TortoiseContext
+from tortoise.migrations.exceptions import CircularDependencyError, TortoiseMigrationError
 from tortoise.migrations.executor import MigrationExecutor, MigrationTarget
 from tortoise.migrations.graph import MigrationGraph, MigrationKey
 from tortoise.migrations.loader import MigrationLoader
@@ -568,3 +569,111 @@ async def test_loader_cyclic_dependencies(tmp_path: Path, monkeypatch: pytest.Mo
     key_b = MigrationKey(app_label="app_b", name="0001_initial")
     assert key_a in loader.graph.nodes
     assert key_b in loader.graph.nodes
+
+
+def test_graph_circular_dependency_raises() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="a")
+    b = MigrationKey(app_label="x", name="b")
+    graph.add_node(a, Migration(a.name, a.app_label))
+    graph.add_node(b, Migration(b.name, b.app_label))
+    graph.add_dependency(a, a, b)
+    graph.add_dependency(b, b, a)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.b -> x\.a") as exc_info:
+        graph.forwards_plan(a)
+    assert isinstance(exc_info.value, TortoiseMigrationError)
+    assert isinstance(exc_info.value, ValueError)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.b -> x\.a"):
+        graph.backwards_plan(a)
+
+
+def test_graph_self_dependency_raises() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="a")
+    graph.add_node(a, Migration(a.name, a.app_label))
+    graph.add_dependency(a, a, a)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.a"):
+        graph.forwards_plan(a)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.a"):
+        graph.backwards_plan(a)
+
+
+def test_graph_cycle_with_stem_reports_cycle_only() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="a")
+    b = MigrationKey(app_label="x", name="b")
+    c = MigrationKey(app_label="x", name="c")
+    for key in (a, b, c):
+        graph.add_node(key, Migration(key.name, key.app_label))
+    graph.add_dependency(c, c, b)
+    graph.add_dependency(b, b, a)
+    graph.add_dependency(a, a, b)
+
+    with pytest.raises(CircularDependencyError) as exc_info:
+        graph.forwards_plan(c)
+    message = str(exc_info.value)
+    assert "x.b -> x.a -> x.b" in message
+    assert "x.c" not in message
+
+
+def test_graph_diamond_dag_succeeds() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="0001_a")
+    b = MigrationKey(app_label="x", name="0002_b")
+    c = MigrationKey(app_label="x", name="0003_c")
+    d = MigrationKey(app_label="x", name="0004_d")
+    for key in (a, b, c, d):
+        graph.add_node(key, Migration(key.name, key.app_label))
+    graph.add_dependency(b, b, a)
+    graph.add_dependency(c, c, a)
+    graph.add_dependency(d, d, b)
+    graph.add_dependency(d, d, c)
+    # Also add a direct shortcut edge d -> a to ensure shared ancestors already on stack don't false-trigger.
+    graph.add_dependency(d, d, a)
+
+    forward = graph.forwards_plan(d)
+    assert set(forward) == {a, b, c, d}
+    assert forward.index(a) < forward.index(b) < forward.index(d)
+    assert forward.index(a) < forward.index(c) < forward.index(d)
+
+    backward = graph.backwards_plan(a)
+    assert set(backward) == {a, b, c, d}
+    assert backward.index(d) < backward.index(b) < backward.index(a)
+    assert backward.index(d) < backward.index(c) < backward.index(a)
+
+
+@pytest.mark.asyncio
+async def test_executor_plan_circular_dependency_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_a_module = _write_migrations(
+        tmp_path,
+        "cycle_a",
+        [("0001_initial", [("cycle_b", "0001_initial")])],
+    )
+    app_b_module = _write_migrations(
+        tmp_path,
+        "cycle_b",
+        [("0001_initial", [("cycle_a", "0001_initial")])],
+    )
+    app_c_module = _write_migrations(
+        tmp_path,
+        "cycle_c",
+        [("0001_initial", [("cycle_b", "0001_initial")])],
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    apps_config = {
+        "cycle_a": {"models": [], "default_connection": "default", "migrations": app_a_module},
+        "cycle_b": {"models": [], "default_connection": "default", "migrations": app_b_module},
+        "cycle_c": {"models": [], "default_connection": "default", "migrations": app_c_module},
+    }
+    connection = cast(BaseDBAsyncClient, FakeConnection())
+    executor = MigrationExecutor(connection, apps_config)
+
+    with pytest.raises(CircularDependencyError):
+        await executor.plan()
