@@ -302,7 +302,7 @@ async def test_decimal_field_sorting(db, decimal_fields_data):
         Decimal("1.2345"),
         Decimal("2.3"),
         Decimal("2.3457"),
-        Decimal("23"),
+        Decimal(23),
     ]
 
 
@@ -310,7 +310,7 @@ async def test_decimal_field_sorting(db, decimal_fields_data):
 async def test_decimal_field_gt(db, decimal_fields_data):
     assert await DecimalFields.filter(decimal__gt=Decimal("1.2345")).order_by(
         "decimal"
-    ).values_list("decimal", flat=True) == [Decimal("2.3"), Decimal("2.3457"), Decimal("23")]
+    ).values_list("decimal", flat=True) == [Decimal("2.3"), Decimal("2.3457"), Decimal(23)]
 
 
 @pytest.mark.asyncio
@@ -322,7 +322,7 @@ async def test_decimal_field_between_and(db, decimal_fields_data):
 
 @pytest.mark.asyncio
 async def test_decimal_field_in(db, decimal_fields_data):
-    assert await DecimalFields.filter(decimal__in=[Decimal("1.2345"), Decimal("1000")]).values_list(
+    assert await DecimalFields.filter(decimal__in=[Decimal("1.2345"), Decimal(1000)]).values_list(
         "decimal", flat=True
     ) == [Decimal("1.2345")]
 

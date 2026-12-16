@@ -178,7 +178,7 @@ class SqliteTransactionContext(TransactionContext):
     on the connection object itself.
     """
 
-    __slots__ = ("connection", "connection_name", "token", "_trxlock")
+    __slots__ = ("_trxlock", "connection", "connection_name", "token")
 
     def __init__(self, connection: Any, trxlock: asyncio.Lock) -> None:
         self.connection = connection

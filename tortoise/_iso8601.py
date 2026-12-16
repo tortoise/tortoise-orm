@@ -45,7 +45,7 @@ if sys.version_info >= (3, 11):
 else:
     UTC = datetime.timezone.utc
 
-__all__ = ["parse_date", "ParseError", "UTC", "FixedOffset"]
+__all__ = ["UTC", "FixedOffset", "ParseError", "parse_date"]
 
 # Adapted from http://delete.me.uk/2005/03/iso8601.html
 ISO8601_REGEX = re.compile(

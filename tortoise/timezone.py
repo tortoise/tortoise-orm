@@ -29,7 +29,9 @@ except ImportError:  # pragma: nocoverage
     except ImportError:
         try:
             # When missing iso8601, fallback to `python-dateutil`, which is more popular.
-            from dateutil.parser import isoparse as _fallback_parse
+            import dateutil.parser as dateutil_parser
+
+            _fallback_parse = dateutil_parser.isoparse
         except ImportError:
             _fallback_parse = None
 

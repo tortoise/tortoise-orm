@@ -240,7 +240,7 @@ class Prefetch:
     :param to_attr: Sets the result of the prefetch operation to a custom attribute.
     """
 
-    __slots__ = ("relation", "queryset", "to_attr")
+    __slots__ = ("queryset", "relation", "to_attr")
 
     def __init__(self, relation: str, queryset: QuerySet, to_attr: str | None = None) -> None:
         self.to_attr = to_attr

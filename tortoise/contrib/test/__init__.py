@@ -47,16 +47,16 @@ MEMORY_SQLITE = "sqlite://:memory:"
 
 __all__ = (
     "MEMORY_SQLITE",
-    "TortoiseContext",
-    "tortoise_test_context",
-    "requireCapability",
-    "truncate_all_models",
-    "init_memory_sqlite",
     "SkipTest",
+    "TortoiseContext",
     "expectedFailure",
+    "init_memory_sqlite",
+    "requireCapability",
     "skip",
     "skipIf",
     "skipUnless",
+    "tortoise_test_context",
+    "truncate_all_models",
 )
 
 expectedFailure.__doc__ = """
