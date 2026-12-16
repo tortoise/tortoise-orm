@@ -125,6 +125,7 @@ async def test_list_contains(db):
     """Test JSON contains filter on list."""
     await testmodels.JSONFields.create(data=["text", 3, {"msg": "msg2"}])
     obj = await testmodels.JSONFields.filter(data__contains=[{"msg": "msg2"}]).first()
+    assert obj is not None
     assert obj.data == ["text", 3, {"msg": "msg2"}]
     await obj.save()
     obj2 = await testmodels.JSONFields.get(id=obj.id)
@@ -334,11 +335,13 @@ def test_unique_fail():
 
 def test_index_fail():
     """Test that JSONField cannot be indexed."""
-    with pytest.raises(ConfigurationError, match="can't be indexed"):
-        with pytest.warns(
+    with (
+        pytest.raises(ConfigurationError, match="can't be indexed"),
+        pytest.warns(
             DeprecationWarning, match="`index` is deprecated, please use `db_index` instead"
-        ):
-            JSONField(index=True)
+        ),
+    ):
+        JSONField(index=True)
     with pytest.raises(ConfigurationError, match="can't be indexed"):
         JSONField(db_index=True)
 
