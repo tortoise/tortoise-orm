@@ -4,6 +4,7 @@ import time as stdlib_time
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
 from zoneinfo import ZoneInfoNotFoundError
@@ -16,7 +17,12 @@ from tests import testmodels
 from tortoise import fields, timezone
 from tortoise.contrib import test
 from tortoise.contrib.test.condition import In, NotIn
-from tortoise.exceptions import ConfigurationError, IntegrityError, OperationalError
+from tortoise.exceptions import (
+    ConfigurationError,
+    IntegrityError,
+    OperationalError,
+    ValidationError,
+)
 from tortoise.expressions import F, Q
 from tortoise.timezone import UTC, ZoneInfo, get_default_timezone, parse_timezone
 
@@ -84,6 +90,20 @@ def test_datetime_both_auto_bad():
         ConfigurationError, match="You can choose only 'auto_now' or 'auto_now_add'"
     ):
         fields.DatetimeField(auto_now=True, auto_now_add=True)
+
+@pytest.mark.parametrize("kwargs", [{"auto_now": True}, {"auto_now_add": True}])
+def test_time_auto_value_runs_validators(kwargs):
+    """Generated TimeField values go through the configured validators."""
+
+    def reject(value):
+        raise ValidationError("rejected")
+
+    field = fields.TimeField(validators=[reject], **kwargs)
+    field.model_field_name = "t"
+    instance = SimpleNamespace(_saved_in_db=False, t=None)
+    with pytest.raises(ValidationError, match="rejected"):
+        field.to_db_value(None, instance)
+    assert instance.t is None
 
 
 @pytest.mark.asyncio

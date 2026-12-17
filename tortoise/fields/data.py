@@ -798,6 +798,7 @@ class TimeField(Field[T_TIME], datetime.time):
             now = dt_now.timetz() if self.is_aware_db_type else dt_now.time()
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
+            self.validate(now_python)
             setattr(instance, self.model_field_name, now_python)
             return now
         if value is not None:
