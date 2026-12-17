@@ -4,6 +4,7 @@ import time as stdlib_time
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
+from typing import cast
 from unittest.mock import patch
 from zoneinfo import ZoneInfoNotFoundError
 
@@ -77,7 +78,7 @@ def enable_tz(tz_env) -> Callable[[str | None], str]:
     return _enable_tz
 
 
-def test_datetime_both_auto_bad(db):
+def test_datetime_both_auto_bad():
     """Test that setting both auto_now and auto_now_add raises ConfigurationError."""
     with pytest.raises(
         ConfigurationError, match="You can choose only 'auto_now' or 'auto_now_add'"
@@ -327,11 +328,8 @@ async def test_datetime_from_timestamp(db, tz_env, use_tz, zone, ts):
     os.environ["TIMEZONE"] = zone
     timezone._reset_timezone_cache()
 
-    expected = (
-        datetime.fromtimestamp(ts, tz=timezone.UTC).astimezone(get_default_timezone())
-        if use_tz == "True"
-        else datetime.fromtimestamp(ts)
-    )
+    dt = datetime.fromtimestamp(ts, tz=timezone.UTC).astimezone(get_default_timezone())
+    expected = dt if use_tz == "True" else dt.replace(tzinfo=None)
 
     obj = await model.create(datetime=ts)
     assert obj.datetime == expected
@@ -549,6 +547,25 @@ async def test_time_create_native_str(db, enable_tz, value: str):
     with pytest.warns(RuntimeWarning, match="TimeField time received a naive time"):
         obj2 = await model.filter(time=value).first()
     assert obj2 == obj1
+
+
+@pytest.mark.asyncio
+@test.requireCapability(dialect=In("sqlite", "postgres"))
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Shanghai"])
+async def test_time_auto_now_keeps_utc_offset(db, enable_tz, zone: str):
+    """Test auto_now/auto_now_add TimeFields store the current UTC time with its offset."""
+    enable_tz(zone)
+    before = timezone.now()
+    obj = await testmodels.TimeAutoFields.create()
+    after = timezone.now()
+    fetched = await testmodels.TimeAutoFields.get(id=obj.id)
+    for value in (obj.time_auto, obj.time_add, fetched.time_auto, fetched.time_add):
+        assert value.utcoffset() == timedelta(0)
+        instant = datetime.combine(before.date(), value)
+        if before.date() == after.date():
+            assert before - timedelta(seconds=1) <= instant <= after + timedelta(seconds=1)
+    await obj.save()
+    assert await testmodels.TimeAutoFields.filter(time_add=obj.time_add).count() == 1
 
 
 @pytest.mark.asyncio
@@ -970,9 +987,11 @@ async def test_datetime_naive_input_with_custom_timezone_update(db, enable_tz):
     )
 
     started_at = timezone.localtime()
+    await sleep(0.01)
     obj.datetime = started_at.replace(tzinfo=None)
     with pytest.warns(RuntimeWarning, match="received a naive datetime"):
         await obj.save()
+    await sleep(0.01)
     now = timezone.localtime()
     obj = await model.get(id=obj.id)
     assert obj.datetime == started_at, f"Expected {started_at}, got {obj.datetime}"
@@ -980,3 +999,93 @@ async def test_datetime_naive_input_with_custom_timezone_update(db, enable_tz):
     assert now > obj.datetime_auto > started_at, (
         f"Expected: {now} > {obj.datetime_auto} > {started_at}"
     )
+
+
+@pytest.mark.asyncio
+async def test_datetime_auto_now_with_custom_timezone_sqlite_filters(db, enable_tz):
+    """Test auto_now/auto_now_add with custom timezone allows correct SQLite time filters (#2412)."""
+    model = testmodels.DatetimeFields
+    for tz_name in ("UTC", "Asia/Kolkata", "America/New_York", "Asia/Shanghai"):
+        enable_tz(tz_name)
+        obj = await model.create(datetime=datetime(2021, 1, 1, tzinfo=get_default_timezone()))
+        now = timezone.now()
+
+        # The row was just created, so created <= now and created > now - 1h
+        count_lte = await model.filter(id=obj.id, datetime_add__lte=now).count()
+        count_gt = await model.filter(id=obj.id, datetime_add__gt=now - timedelta(hours=1)).count()
+        assert count_lte == 1, f"Expected datetime_add__lte=now for {tz_name}, got {count_lte}"
+        assert count_gt == 1, f"Expected datetime_add__gt=now-1h for {tz_name}, got {count_gt}"
+
+        # Fetch from DB and check instance matches
+        obj_db = await model.get(id=obj.id)
+        assert obj.datetime_add == obj_db.datetime_add
+        assert isinstance(obj.datetime_add.tzinfo, ZoneInfo)
+        assert obj.datetime_add.tzinfo.key == tz_name or str(obj.datetime_add.tzinfo) == tz_name
+
+
+class TestDatetimeAwareness:
+    model = testmodels.DatetimeFields
+    field_name = "datetime"
+
+    @property
+    def field(self) -> fields.DatetimeField:
+        field_object = self.model._meta.fields_map[self.field_name]
+        return cast(fields.DatetimeField, field_object)
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=NotIn("mssql", "mysql"))
+    async def test_is_aware(self, db_simple):
+        assert self.field.is_aware_db_type is True
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=In("mssql", "mysql"))
+    async def test_is_naive(self, db_simple):
+        assert self.field.is_aware_db_type is False
+
+
+class TestTimeFieldAwareness:
+    model = testmodels.TimeFields
+    field_name = "time"
+
+    @property
+    def field(self) -> fields.TimeField:
+        field_object = self.model._meta.fields_map[self.field_name]
+        return cast(fields.TimeField, field_object)
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=In("postgres", "sqlite"))
+    async def test_is_aware(self, db_simple):
+        assert self.field.is_aware_db_type is True
+
+    @pytest.mark.asyncio
+    @test.requireCapability(dialect=NotIn("postgres", "sqlite"))
+    async def test_is_naive(self, db_simple):
+        assert self.field.is_aware_db_type is False
+
+
+@pytest.mark.asyncio
+async def test_date_create_normalizes_datetime(db):
+    """A datetime passed to a DateField is stored on the instance as a plain date."""
+    obj = await testmodels.DateFields.create(date=datetime(2026, 12, 13, 14, 30))
+    assert type(obj.date) is date
+    assert obj.date == date(2026, 12, 13)
+    assert obj.date < date(2026, 12, 14)
+    reloaded = await testmodels.DateFields.get(id=obj.id)
+    assert reloaded.date == obj.date
+
+
+def test_date_to_db_value_normalizes_datetime():
+    """Writes and filters get a plain date when a datetime is passed to a DateField."""
+    field = fields.DateField()
+    value = field.to_db_value(datetime(2026, 12, 13, 14, 30), testmodels.DateFields)
+    assert type(value) is date
+    assert value == date(2026, 12, 13)
+
+
+def test_date_aware_datetime_uses_configured_timezone(enable_tz):
+    """An aware datetime is converted to the configured timezone before taking its date."""
+    enable_tz("Asia/Ho_Chi_Minh")
+    field = fields.DateField()
+    value = datetime(2026, 12, 13, 23, 30, tzinfo=dt_timezone.utc)
+    assert field.to_python_value(value) == date(2026, 12, 14)
+    assert field.to_db_value(value, testmodels.DateFields) == date(2026, 12, 14)

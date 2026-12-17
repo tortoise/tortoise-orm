@@ -972,10 +972,10 @@ class QuerySet(AwaitableQuery[MODEL]):
         self, id_list: Iterable[PRIMARY_KEY], field_name: str
     ) -> dict[PRIMARY_KEY, MODEL]:
         """
-        Return a dictionary mapping each of the given IDs to the object with
-        that ID. If `id_list` isn't provided, evaluate the entire QuerySet.
+        Return a dictionary mapping matching field values to their objects.
+        Values with no match are omitted. An empty iterable returns an empty dictionary.
 
-        :param id_list: A list of field values
+        :param id_list: An iterable of field values to look up
         :param field_name: Must be a unique field
         """
         objs = await self.filter(**{f"{field_name}__in": id_list})

@@ -48,8 +48,8 @@ class Apps:
         else:
             try:
                 module = importlib.import_module(models_path)
-            except ImportError:
-                raise ConfigurationError(f'Module "{models_path}" not found')
+            except ImportError as e:
+                raise ConfigurationError(f'Module "{models_path}" not found') from e
         discovered_models: list[type[Model]] = []
         if possible_models := getattr(module, "__models__", None):
             try:
@@ -93,10 +93,10 @@ class Apps:
             if self._validate_connections:
                 try:
                     self._connections.get(default_connection)
-                except KeyError:
+                except KeyError as e:
                     raise ConfigurationError(
                         f'Unknown connection "{default_connection}" for app "{name}"'
-                    )
+                    ) from e
             else:
                 if default_connection not in self._connections.db_config:
                     raise ConfigurationError(
@@ -133,17 +133,17 @@ class Apps:
             """
             try:
                 return self.apps[related_app_name][related_model_name]
-            except KeyError:
+            except KeyError as e:
                 if related_app_name not in self.apps:
                     raise ConfigurationError(
                         f"No app with name '{related_app_name}' registered."
                         f" Please check your model names in ForeignKeyFields"
                         f" and configurations."
-                    )
+                    ) from e
                 raise ConfigurationError(
                     f"No model with name '{related_model_name}' registered in"
                     f" app '{related_app_name}'."
-                )
+                ) from e
 
         def split_reference(reference: str) -> tuple[str, str]:
             """
@@ -310,12 +310,12 @@ class Apps:
     def get_model(self, app_label: str, model_name: str) -> type[Model]:
         try:
             return self.apps[app_label][model_name]
-        except KeyError:
+        except KeyError as e:
             if app_label not in self.apps:
-                raise ConfigurationError(f"No app with name '{app_label}' registered.")
+                raise ConfigurationError(f"No app with name '{app_label}' registered.") from e
             raise ConfigurationError(
                 f"No model with name '{model_name}' registered in app '{app_label}'."
-            )
+            ) from e
 
     def get_models_iterable(self) -> Iterable[type[Model]]:
         model_list_generator = (
