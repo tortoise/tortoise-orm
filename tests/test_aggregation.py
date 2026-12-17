@@ -306,6 +306,8 @@ async def test_count_without_matching(db) -> None:
     query = Tournament.annotate(events_count=Count("events")).filter(events_count__gt=0).count()
     result = await query
     assert result == 0
+    # Rebuilding the count must still join the empty events table.
+    assert await query == 0
 
 
 @pytest.mark.asyncio

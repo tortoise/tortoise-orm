@@ -1418,6 +1418,7 @@ class UpdateQuery(AwaitableQuery):
         self._orderings = orderings
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         table = self.model._meta.basetable
         # Resolve filters on a SELECT-shaped query first: filters on related fields add
         # JOINs, which are not valid in UPDATE statements on most backends, so the target
@@ -1509,6 +1510,7 @@ class DeleteQuery(AwaitableQuery):
         self._orderings = orderings
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         table = self.model._meta.basetable
         self.query = copy(self.model._meta.basequery)
         if self.capabilities.support_update_limit_order_by and self._limit:
@@ -1643,6 +1645,7 @@ class CountQuery(AwaitableQuery):
         self._distinct = distinct
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         count_term: Function
@@ -2141,18 +2144,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         if not self._objects or not self.fields:
             return []
         self._queries = []
-        table = self.model._meta.basetable
-        self.query = self._db.query_class.update(table)
-        if self.capabilities.support_update_limit_order_by and self._limit:
-            self.query._limit = self.query._wrapper_cls(self._limit)
-            self.resolve_ordering(
-                model=self.model,
-                table=table,
-                orderings=self._orderings,
-                annotations=self._annotations,
-            )
-
-        self.resolve_filters()
+        # Reuse the filtered UPDATE, including the primary key subquery for joins.
+        super()._make_query()
         pk_attr = self.model._meta.pk_attr
         model_pk_field = self.model._meta.fields_map[pk_attr]
         source_pk_attr = model_pk_field.source_field or pk_attr

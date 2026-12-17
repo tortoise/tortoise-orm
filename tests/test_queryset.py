@@ -114,6 +114,34 @@ async def test_joined_membership_after_sql_preview(db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["update", "bulk_update", "delete"])
+async def test_joined_write_after_sql_preview(db, operation):
+    author = await Author.create(name="Alice")
+    other = await Author.create(name="First")
+    await Book.create(name="First", author=author, rating=4)
+
+    # Without the join, the filter would match the other author's name.
+    authors = Author.filter(books__name="First")
+    if operation == "update":
+        query = authors.update(name="Edited")
+    elif operation == "bulk_update":
+        author.name = other.name = "Edited"
+        query = authors.bulk_update([author, other], fields=["name"], batch_size=1)
+    else:
+        query = authors.delete()
+
+    sql = query.sql()
+    affected = await query
+    assert (await Author.get(pk=other.pk)).name == "First"
+    if operation == "delete":
+        assert not await Author.filter(pk=author.pk).exists()
+    else:
+        assert affected == 1
+        assert (await Author.get(pk=author.pk)).name == "Edited"
+    assert query.sql() == sql
+
+
+@pytest.mark.asyncio
 async def test_contains_when_no_pk(db, intfields_data):
     with pytest.raises(ParamsError, match="The given object does not have a primary key."):
         await IntFields.all().contains(IntFields(intnum=99))
