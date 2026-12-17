@@ -76,3 +76,9 @@ class UUIDM2MRelatedSourceModel(Model):
 
     class Meta:
         table = "umrsm"
+
+
+class UUIDNullableFields(Model):
+    id = mysql_fields.UUIDField(primary_key=True)
+    data = mysql_fields.UUIDField(binary_compression=True)
+    data_null = mysql_fields.UUIDField(binary_compression=True, null=True)
