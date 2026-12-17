@@ -150,7 +150,8 @@ class BaseExecutor:
                     if target is not None:
                         object.__setattr__(target, f"_{attr}", obj)
                     if obj is not None:
-                        instances[(*path, attr)] = obj
+                        full_path_tuple = (*path, attr)
+                        instances[full_path_tuple] = obj
                     current_idx += index
             else:
                 instance = self.model._init_from_db(**row)
