@@ -1579,7 +1579,11 @@ class ExistsQuery(AwaitableQuery):
             # OFFSET must skip distinct objects. SELECT DISTINCT 1 would
             # collapse even rows with different primary keys.
             self.query._distinct = True
-            self.query._select_field(self.model._meta.basetable[self.model._meta.db_pk_column])
+            pk = self.model._meta.basetable[self.model._meta.db_pk_column]
+            self.query._select_field(pk)
+            if self.capabilities.dialect == "mssql":
+                # SQL Server requires ORDER BY expressions in the DISTINCT select list.
+                self.query = self.query.orderby(pk)
         else:
             self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
 
