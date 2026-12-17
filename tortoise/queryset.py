@@ -638,7 +638,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._distinct = True
         return queryset
 
-    def union(self, *other_qs: QuerySet[MODEL], all: bool = False) -> UnionQuery[MODEL]:
+    def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
         """
         Return the union of QuerySets.
 
@@ -2569,7 +2569,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             new_ordering.append(QuerySet._resolve_ordering_string(ordering))
         return new_ordering
 
-    def union(self, *other_qs: QuerySet[Model], all: bool = False) -> UnionQuery[MODEL]:
+    def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
         """
         Return the union of QuerySets.
 

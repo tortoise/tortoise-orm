@@ -78,6 +78,7 @@ async def test_exists_with_limit_and_offset(db, intfields_data):
 @pytest.mark.asyncio
 async def test_contains(db, intfields_data):
     obj = await IntFields.filter(intnum=10).first()
+    assert obj is not None
     assert await IntFields.all().contains(obj)
 
     assert await IntFields.filter(intnum__lt=50).contains(obj)
@@ -152,7 +153,7 @@ async def test_contains_with_wrong_model(db, intfields_data):
     with pytest.raises(
         ParamsError, match="The given object is not an instance of the queryset's model."
     ):
-        await IntFields.all().contains(Tournament(name="test"))
+        await IntFields.all().contains(Tournament(name="test"))  # ty:ignore[invalid-argument-type]
 
 
 @pytest.mark.asyncio
@@ -430,7 +431,9 @@ async def test_in_bulk(db, intfields_data):
 @pytest.mark.asyncio
 async def test_first(db, intfields_data):
     # Test first
-    assert (await IntFields.all().order_by("intnum").filter(intnum__gte=40).first()).intnum == 40
+    obj = await IntFields.all().order_by("intnum").filter(intnum__gte=40).first()
+    assert obj is not None
+    assert obj.intnum == 40
     assert (await IntFields.all().order_by("intnum").filter(intnum__gte=40).first().values())[
         "intnum"
     ] == 40
@@ -448,10 +451,13 @@ async def test_first(db, intfields_data):
 
 @pytest.mark.asyncio
 async def test_last(db, intfields_data):
-    assert (await IntFields.all().order_by("intnum").filter(intnum__gte=40).last()).intnum == 97
-    assert (await IntFields.all().order_by("intnum").filter(intnum__gte=40).last().values())[
-        "intnum"
-    ] == 97
+    obj = await IntFields.all().order_by("intnum").filter(intnum__gte=40).last()
+    assert obj is not None
+    assert obj.intnum == 97
+
+    obj_dict = await IntFields.all().order_by("intnum").filter(intnum__gte=40).last().values()
+    assert obj_dict is not None
+    assert obj_dict["intnum"] == 97
     assert (await IntFields.all().order_by("intnum").filter(intnum__gte=40).last().values_list())[
         1
     ] == 97
@@ -467,11 +473,19 @@ async def test_last(db, intfields_data):
 
 @pytest.mark.asyncio
 async def test_latest(db, intfields_data):
-    assert (await IntFields.all().latest("intnum")).intnum == 97
-    assert (await IntFields.all().order_by("-intnum").first()).intnum == (
-        await IntFields.all().latest("intnum")
-    ).intnum
-    assert (await IntFields.all().filter(intnum__gte=40).latest("intnum")).intnum == 97
+    obj = await IntFields.all().latest("intnum")
+    assert obj is not None
+    assert obj.intnum == 97
+
+    obj = await IntFields.all().order_by("-intnum").first()
+    obj2 = await IntFields.all().latest("intnum")
+    assert obj is not None
+    assert obj2 is not None
+    assert obj.intnum == obj2.intnum
+
+    obj = await IntFields.all().filter(intnum__gte=40).latest("intnum")
+    assert obj is not None
+    assert obj.intnum == 97
     assert (await IntFields.all().filter(intnum__gte=40).latest("intnum").values())["intnum"] == 97
     assert (await IntFields.all().filter(intnum__gte=40).latest("intnum").values_list())[1] == 97
 
@@ -488,11 +502,19 @@ async def test_latest(db, intfields_data):
 
 @pytest.mark.asyncio
 async def test_earliest(db, intfields_data):
-    assert (await IntFields.all().earliest("intnum")).intnum == 10
-    assert (await IntFields.all().order_by("intnum").first()).intnum == (
-        await IntFields.all().earliest("intnum")
-    ).intnum
-    assert (await IntFields.all().filter(intnum__gte=40).earliest("intnum")).intnum == 40
+    obj = await IntFields.all().earliest("intnum")
+    assert obj is not None
+    assert obj.intnum == 10
+
+    obj = await IntFields.all().order_by("intnum").first()
+    assert obj is not None
+    obj2 = await IntFields.all().earliest("intnum")
+    assert obj2 is not None
+    assert obj.intnum == obj2.intnum
+
+    obj = await IntFields.all().filter(intnum__gte=40).earliest("intnum")
+    assert obj is not None
+    assert obj.intnum == 40
     assert (await IntFields.all().filter(intnum__gte=40).earliest("intnum").values())[
         "intnum"
     ] == 40
@@ -511,7 +533,9 @@ async def test_earliest(db, intfields_data):
 
 @pytest.mark.asyncio
 async def test_get_or_none(db, intfields_data):
-    assert (await IntFields.all().get_or_none(intnum=40)).intnum == 40
+    obj = await IntFields.all().get_or_none(intnum=40)
+    assert obj is not None
+    assert obj.intnum == 40
     assert (await IntFields.all().get_or_none(intnum=40).values())["intnum"] == 40
     assert (await IntFields.all().get_or_none(intnum=40).values_list())[1] == 40
 
@@ -885,6 +909,7 @@ async def test_select_related(db):
     event = await Event.create(name="1", tournament=tournament, reporter=reporter)
     event = await Event.all().select_related("tournament", "reporter").get(pk=event.pk)
     assert event.tournament.pk == tournament.pk
+    assert event.reporter is not None
     assert event.reporter.pk == reporter.pk
 
 
@@ -906,6 +931,7 @@ async def test_postgres_search(db):
     name = "hello world"
     await Tournament.create(name=name)
     ret = await Tournament.filter(name__search="hello").first()
+    assert ret is not None
     assert ret.name == name
 
 

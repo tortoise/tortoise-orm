@@ -50,6 +50,7 @@ json_pydantic_default = TestSchemaForJSONField(foo=1, bar="baz")
 
 class Author(Model):
     name = fields.CharField(max_length=255)
+    id: int
 
 
 class Book(Model):
