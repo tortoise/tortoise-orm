@@ -80,7 +80,9 @@ class PrefixJoinHolder(Model):
     ] = fields.ForeignKeyField("models.PrefixJoinTarget", related_name="holders_one")
     shared_long_association_prefix_exceeding_limit_two: fields.ForeignKeyRelation[
         PrefixJoinTarget
-    ] = fields.ForeignKeyField("models.PrefixJoinTarget", related_name="holders_two")
+    ] = fields.ForeignKeyField(
+        "models.PrefixJoinTarget", related_name="holders_two", on_delete=fields.NO_ACTION
+    )
 
     class Meta:
         table = "long_prefix_holder"
@@ -249,7 +251,7 @@ async def test_select_related_branching_no_duplicate_selects(long_alias_db):
         "book_model_relation_with_long_name",
         "book_model_relation_with_long_name__author_model_relation_with_long_name",
     )
-    sql = qs.sql()
+    sql = qs.sql().replace("`", '"')
     # book_model_relation_with_long_name should only be selected once even though
     # it appears as both a direct select_related and a prefix of a nested one.
     assert sql.count('"long_alias_chapter__book_model_relation_with_long_name"."title"') == 1
