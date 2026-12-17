@@ -41,6 +41,8 @@ class UUIDField(UUIDFieldBase):
         self._binary_compression = binary_compression
 
     def to_db_value(self, value: Any, instance: type[Model] | Model) -> str | bytes | None:  # type: ignore
+        if value is None:
+            return None
         # Make sure that value is a UUIDv4
         # If not, raise an error
         # This is to prevent UUIDv1 or any other version from being stored in the database
