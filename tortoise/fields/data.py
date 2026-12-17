@@ -1016,7 +1016,8 @@ class JSONField(Field[T], dict, list):  # type:ignore
             self.decoder = decoder
             if field_type := kwargs.get("field_type"):
                 self.field_type = field_type
-                # Only bare dict and list have no constraints on their contents.
+                # Direct encoding skips validate(). Subclasses can override it
+                # even when the validators list is empty.
                 if type(self) is JSONField and (field_type is dict or field_type is list):
                     self._plain_container_type = field_type
 
@@ -1037,6 +1038,11 @@ class JSONField(Field[T], dict, list):  # type:ignore
         value: T | dict | list | str | bytes | None,
         instance: type[Model] | Model | None,
     ) -> str | None:
+        """Encode a JSON value for the database.
+
+        ``QuerySet.update()`` passes ``instance=None`` because it updates rows
+        without loading model instances.
+        """
         if value is None:
             self.validate(value)
             return None

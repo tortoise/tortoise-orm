@@ -115,6 +115,18 @@ def test_plain_json_validators() -> None:
     assert validated == [{"count": 3}]
 
 
+def test_plain_json_subclass_validation() -> None:
+    class NonEmptyJSONField(JSONField):
+        def validate(self, value: object) -> None:
+            super().validate(value)
+            if not value:
+                raise ValueError("Expected a non-empty object")
+
+    field = NonEmptyJSONField(field_type=dict)
+    with pytest.raises(ValueError, match="Expected a non-empty object"):
+        field.to_db_value({}, None)
+
+
 def test_plain_json_custom_codec() -> None:
     field = JSONField[dict](
         encoder=lambda obj: str(obj["count"]),
@@ -263,11 +275,14 @@ async def test_error(db):
 
 @pytest.mark.asyncio
 async def test_update(db):
-    """Test JSON field update."""
+    """Update both untyped and typed JSON without a model instance."""
     obj0 = await testmodels.JSONFields.create(data={"some": ["text", 3]})
-    await testmodels.JSONFields.filter(id=obj0.id).update(data={"other": ["text", 5]})
+    await testmodels.JSONFields.filter(id=obj0.id).update(
+        data={"other": ["text", 5]}, data_pydantic={"foo": "2", "bar": "updated"}
+    )
     obj = await testmodels.JSONFields.get(id=obj0.id)
     assert obj.data == {"other": ["text", 5]}
+    assert obj.data_pydantic == testmodels.TestSchemaForJSONField(foo=2, bar="updated")
     assert obj.data_null is None
 
 
