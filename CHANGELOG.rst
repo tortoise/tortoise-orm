@@ -69,6 +69,7 @@ Fixed
 - ``DateField`` now converts ``datetime.datetime`` inputs to ``date``, so instances created with a ``datetime`` no longer keep that type while database reads return ``date``. (#2451)
 - Fields inherited from a mixin or abstract model are now copied per subclass, so a ``ForeignKeyField`` ``source_field`` no longer leaks into other models sharing it. (#2444)
 - ``TimeField(auto_now=True)`` / ``auto_now_add=True`` with ``use_tz=True`` now stores an aware UTC time on aware columns (PostgreSQL ``TIMETZ``, SQLite ``TIME``) instead of dropping the offset, which made asyncpg reject writes and SQLite / psycopg shift naive wall time by the configured ``TIMEZONE``. (#2446)
+- Fix ambiguous primary keys in ``QuerySet.contains()`` with related filters. Preserve joins when rebuilding queries after ``sql()`` or repeated execution, including filtered bulk updates. (#2456)
 
 1.1.9
 -----
