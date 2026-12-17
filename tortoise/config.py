@@ -12,6 +12,7 @@ from tortoise.exceptions import ConfigurationError
 if TYPE_CHECKING:
     import sys
     from collections.abc import Iterable
+    from pathlib import Path
     from types import ModuleType
 
     if sys.version_info >= (3, 11):
@@ -217,12 +218,12 @@ class TortoiseConfig:
         )
 
     @classmethod
-    def from_config_file(cls, config_file: str) -> Self:
+    def from_config_file(cls, config_file: Path | str) -> Self:
         """
         Load configuration from a YAML or JSON file.
 
         Args:
-            config_file (str): Path to the configuration file. Supported extensions: .yml, .yaml, .json.
+            config_file: Path to the configuration file. Supported extensions: .yml, .yaml, .json.
 
         Returns:
             Self: The constructed TortoiseConfig.
@@ -274,7 +275,7 @@ class TortoiseConfig:
     def resolve_args(
         cls,
         config: dict[str, Any] | Self | None = None,
-        config_file: str | None = None,
+        config_file: Path | str | None = None,
         db_url: str | None = None,
         modules: dict[str, Iterable[str | ModuleType]] | None = None,
     ) -> Self:
@@ -287,13 +288,8 @@ class TortoiseConfig:
             - or both `db_url` and `modules`.
 
         Args:
-            config (dict[str, Any] | TortoiseConfig | None):
-            config_file (str | None): Path to a config YAML or JSON file.
-            db_url (str | None): Database URL for config generation.
-            modules (dict[str, Iterable[str | ModuleType]] | None): App modules for config generation.
-        Args:
             config: A configuration dict or TortoiseConfig instance.
-            config_file: Path to config file.
+            config_file: Path to a config YAML or JSON file.
             db_url: Database URL for config generation.
             modules: App modules for config generation.
 
