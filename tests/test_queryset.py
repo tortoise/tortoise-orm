@@ -86,6 +86,34 @@ async def test_contains(db, intfields_data):
 
 
 @pytest.mark.asyncio
+async def test_contains_with_related_filter(db):
+    alice = await Author.create(name="Alice")
+    bob = await Author.create(name="Bob")
+    first = await Book.create(name="First", author=bob, rating=4)
+    second = await Book.create(name="Second", author=alice, rating=5)
+
+    books = Book.filter(author__name="Alice")
+    assert await books.contains(second)
+    assert not await books.contains(first)
+
+    authors = Author.filter(books__name="First")
+    assert await authors.contains(bob)
+    assert not await authors.contains(alice)
+
+
+@pytest.mark.asyncio
+async def test_joined_membership_after_sql_preview(db):
+    author = await Author.create(name="Alice")
+    book = await Book.create(name="First", author=author, rating=4)
+    books = Book.filter(author__name="Alice")
+
+    for query in (books.exists(), books.contains(book)):
+        sql = query.sql()
+        assert await query
+        assert query.sql() == sql
+
+
+@pytest.mark.asyncio
 async def test_contains_when_no_pk(db, intfields_data):
     with pytest.raises(ParamsError, match="The given object does not have a primary key."):
         await IntFields.all().contains(IntFields(intnum=99))

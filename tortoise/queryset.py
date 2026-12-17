@@ -1566,6 +1566,7 @@ class ExistsQuery(AwaitableQuery):
         self._offset = offset
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         self.query._limit = self.query._wrapper_cls(1)
@@ -1603,7 +1604,7 @@ class ContainsQuery(ExistsQuery):
 
     def _make_query(self) -> None:
         super()._make_query()
-        pk_field = Field(self.model._meta.db_pk_column)
+        pk_field: Field = self.model._meta.basetable[self.model._meta.db_pk_column]
         pk_value = self.model._meta.pk.to_db_value(self._obj.pk, self._obj)
         self.query = self.query.where(pk_field.eq(pk_value))
 
