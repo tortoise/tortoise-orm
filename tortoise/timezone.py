@@ -20,18 +20,16 @@ try:
     from ciso8601 import parse_datetime
 except ImportError:  # pragma: nocoverage
     try:
-        # Use `iso8601` as fallback parser for compatible.
-        from iso8601 import parse_date as _iso8601_parse
+        # Keep `iso8601` for compatibility, falling back to `python-dateutil`, which is far more popular.
+        # Both are optional: unnecessary when all datetime strings are already ISO-formatted or `ciso8601` is installed.
+        from iso8601 import parse_date as _iso8601_parse  # ty:ignore[import-not-found]
 
         _fallback_parse: Callable[[str], datetime] | None = functools.partial(
             _iso8601_parse, default_timezone=None
         )
     except ImportError:
         try:
-            # When missing iso8601, fallback to `python-dateutil`, which is more popular.
-            import dateutil.parser as dateutil_parser
-
-            _fallback_parse = dateutil_parser.isoparse
+            from dateutil.parser import isoparse as _fallback_parse
         except ImportError:
             _fallback_parse = None
 
@@ -43,8 +41,6 @@ except ImportError:  # pragma: nocoverage
             #   1. ciso8601                (C, fastest)             — used above if available
             #   2. fromisoformat           (C-accelerated on 3.11+) — used here
             #   3. iso8601/python-dateutil (pure Python, slow)      — last resort only
-            # iso8601/python-dateutil is optional: it is unnecessary when all datetime strings
-            # are already ISO-formatted, or when ciso8601 is installed.
             if _fallback_parse is None:
                 raise
             return _fallback_parse(datetime_string)
