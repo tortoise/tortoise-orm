@@ -224,7 +224,7 @@ class MySQLClient(BaseDBAsyncClient):
                 await cursor.execute(query, values)
                 rows = await cursor.fetchall()
                 if rows:
-                    fields = [f.name for f in cursor._result.fields]
+                    fields = [column[0] for column in cursor.description]
                     return cursor.rowcount, [dict(zip(fields, row)) for row in rows]
                 return cursor.rowcount, []
 

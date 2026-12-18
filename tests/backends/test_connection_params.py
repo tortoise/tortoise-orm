@@ -365,3 +365,40 @@ def test_postgres_client_keeps_single_host_types() -> None:
     assert (client.host, client.port) == ("h1", 5433)
     client = AsyncpgDBClient(connection_name="models", host=("h1", "h2"), port=(5433, "5434"))  # type:ignore
     assert (client.host, client.port) == (["h1", "h2"], [5433, 5434])
+
+
+@pytest.mark.asyncio
+async def test_mysql_execute_query_uses_cursor_description():
+    """Column names come from the DB-API ``cursor.description``; asyncmy 0.3 may
+    return rows with ``cursor._result`` set to ``None`` (cached result path)."""
+    from tortoise.backends.mysql.client import MySQLClient
+
+    cursor = MagicMock()
+    cursor.execute = AsyncMock()
+    cursor.fetchall = AsyncMock(return_value=((1, None),))
+    cursor.description = (
+        ("answer", None, None, None, None, None, None),
+        ("missing", None, None, None, None, None, None),
+    )
+    cursor.rowcount = 1
+    cursor._result = None
+
+    connection = MagicMock()
+    connection.cursor.return_value.__aenter__ = AsyncMock(return_value=cursor)
+    connection.cursor.return_value.__aexit__ = AsyncMock(return_value=None)
+
+    client = MySQLClient(
+        user="root",
+        password="",
+        database="test",
+        host="127.0.0.1",
+        port=3306,
+        connection_name="default",
+    )
+    acquire = MagicMock()
+    acquire.__aenter__ = AsyncMock(return_value=connection)
+    acquire.__aexit__ = AsyncMock(return_value=None)
+    with patch.object(client, "acquire_connection", return_value=acquire):
+        assert await client.execute_query_dict("SELECT 1 AS answer, NULL AS missing") == [
+            {"answer": 1, "missing": None}
+        ]
