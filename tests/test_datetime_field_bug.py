@@ -127,7 +127,7 @@ def test_datetimefield_auto_value_without_use_tz(db, monkeypatch, flag: str):
 
     instance = Instance()
     expected = (
-        naive_now.replace(tzinfo=ZoneInfo("Asia/Tokyo")) if field.is_aware_db_type else naive_now
+        naive_now.replace(tzinfo=ZoneInfo("Asia/Tokyo")) if field.is_aware_db_type() else naive_now
     )
 
     assert field.to_db_value(None, instance) == expected
