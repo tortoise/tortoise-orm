@@ -554,7 +554,7 @@ async def test_sqlite_transaction_releases_lock_when_begin_interrupted(db_isolat
     assert connections.get("models") is conn
 
     # A subsequent transaction must not deadlock on _trxlock.
-    async with asyncio.timeout(2):
+    with anyio.fail_after(2):
         async with conn._in_transaction():
             await Tournament.create(name="After Cancel")
 
