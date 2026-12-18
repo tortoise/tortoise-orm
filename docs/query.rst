@@ -355,6 +355,9 @@ With PostgreSQL, ``ArrayField`` can be used with the following lookup types:
 - ``overlap`` - will use the ``&&`` operator
 - ``len`` - will use the ``array_length`` function, e.g. ``await ArrayFields.filter(array__len=3).first()``
 
+The same lookups are available for ``EnumArrayField``, and accept enum members or their raw values,
+e.g. ``await Palette.filter(colors__overlap=[Color.RED, "blue"])``.
+
 
 Complex prefetch
 ================

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from tortoise import fields
+from tortoise.contrib.postgres.fields import ArrayField, EnumArrayField
 from tortoise.indexes import Index, PartialIndex
 from tortoise.migrations.constraints import UniqueConstraint
 from tortoise.migrations.operations import (
@@ -519,6 +520,57 @@ def test_writer_handles_enum_fields(tmp_path: Path, monkeypatch) -> None:
         """
     )
     _write_migration(tmp_path, monkeypatch, "0010_enum_fields", operations, expected)
+
+
+def test_writer_handles_array_fields(tmp_path: Path, monkeypatch) -> None:
+    """Test that ArrayField and EnumArrayField are rendered with their import and enum kwargs."""
+    operations = [
+        CreateModel(
+            name="Entity",
+            fields=[
+                ("id", fields.IntField(pk=True)),
+                ("tags", ArrayField(element_type="text", null=True)),
+                ("statuses", EnumArrayField(Status, default=[Status.ACTIVE])),
+                ("roles", EnumArrayField(Role, null=True)),
+            ],
+        ),
+    ]
+    expected = textwrap.dedent(
+        """\
+        from tortoise import migrations
+        from tortoise.migrations import operations as ops
+        from tests.migrations.test_writer import Role, Status
+        from tortoise.contrib.postgres.fields import ArrayField, EnumArrayField
+        from tortoise import fields
+
+        class Migration(migrations.Migration):
+            operations = [
+                ops.CreateModel(
+                    name='Entity',
+                    fields=[
+                        ('id', fields.IntField(generated=True, primary_key=True, unique=True, db_index=True)),
+                        ('tags', ArrayField(null=True, element_type='TEXT')),
+                        ('statuses', EnumArrayField(default=[Status.ACTIVE], description='ACTIVE: 1\\nINACTIVE: 2', enum_type=Status)),
+                        ('roles', EnumArrayField(null=True, description='ADMIN: admin\\nUSER: user', enum_type=Role, max_length=5)),
+                    ],
+                ),
+            ]
+        """
+    )
+    _write_migration(tmp_path, monkeypatch, "0011_array_fields", operations, expected)
+
+    # The rendered migration must recreate equivalent fields.
+    import importlib
+
+    module = importlib.import_module("app.migrations.0011_array_fields")
+    rendered_fields = dict(module.Migration.operations[0].fields)
+    original_fields = dict(operations[0].fields)
+    for name in ("tags", "statuses", "roles"):
+        rendered, original = rendered_fields[name], original_fields[name]
+        assert isinstance(rendered, ArrayField)
+        assert isinstance(original, ArrayField)
+        assert rendered.deconstruct() == original.deconstruct()
+        assert rendered.SQL_TYPE == original.SQL_TYPE
 
 
 def _runpython_forward(apps, schema_editor) -> None:

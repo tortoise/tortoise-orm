@@ -15,9 +15,11 @@ Each test:
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from enum import Enum, IntEnum
 
 import pytest
 
+from tortoise.contrib.postgres.fields import EnumArrayField
 from tortoise.fields.data import CharField, DatetimeField, IntField
 from tortoise.fields.db_defaults import Now
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
@@ -788,5 +790,77 @@ async def test_alter_field_description_change_applied(db_isolated):
     finally:
         try:
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_item_2141', dialect)}")
+        except Exception:
+            pass
+
+
+class _Perm(IntEnum):
+    READ = 1
+    WRITE = 2
+
+
+class _Color(str, Enum):
+    RED = "red"
+    BLUE = "blue"
+
+
+class _ColorExtended(str, Enum):
+    RED = "red"
+    BLUE = "blue"
+    ULTRAMARINE = "ultramarine"
+
+
+@pytest.mark.asyncio
+async def test_enum_array_field_operations(db_isolated):
+    """CreateModel/AddField/AlterField with EnumArrayField produce working array columns."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "postgres":
+        pytest.skip("EnumArrayField requires PostgreSQL")
+
+    editor = _get_schema_editor(conn)
+    create_op = CreateModel(
+        name="Palette",
+        fields=[
+            ("id", IntField(primary_key=True)),
+            ("perms", EnumArrayField(_Perm)),
+        ],
+        options={"table": "test_palette_enum_array"},
+    )
+    state = State(models={}, apps=StateApps())
+    tbl = '"test_palette_enum_array"'
+
+    try:
+        await create_op.run("models", state, dry_run=False, state_editor=editor)
+        await AddField(
+            model_name="Palette", name="colors", field=EnumArrayField(_Color, null=True)
+        ).run("models", state, dry_run=False, state_editor=editor)
+
+        await conn.execute_script(
+            f"INSERT INTO {tbl} (\"perms\", \"colors\") VALUES ('{{1,2}}', '{{red,blue}}')"
+        )
+        # VARCHAR(4)[] cannot hold the longer value yet
+        with pytest.raises(Exception):
+            await conn.execute_script(
+                f"INSERT INTO {tbl} (\"perms\", \"colors\") VALUES ('{{1}}', '{{ultramarine}}')"
+            )
+
+        await AlterField(
+            model_name="Palette", name="colors", field=EnumArrayField(_ColorExtended, null=True)
+        ).run("models", state, dry_run=False, state_editor=editor)
+
+        await conn.execute_script(
+            f"INSERT INTO {tbl} (\"perms\", \"colors\") VALUES ('{{1}}', '{{ultramarine}}')"
+        )
+        rows = await conn.execute_query_dict(
+            "SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute "
+            "WHERE attrelid = 'test_palette_enum_array'::regclass AND attname = 'colors'"
+        )
+        assert rows[0]["type"] == "character varying(11)[]"
+        rows = await conn.execute_query_dict(f'SELECT "perms", "colors" FROM {tbl} ORDER BY "id"')
+        assert [list(r["perms"]) for r in rows] == [[1, 2], [1]]
+        assert [list(r["colors"]) for r in rows] == [["red", "blue"], ["ultramarine"]]
+    finally:
+        try:
+            await conn.execute_script(f"DROP TABLE IF EXISTS {tbl}")
         except Exception:
             pass
