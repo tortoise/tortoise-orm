@@ -456,7 +456,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._select_for_update_no_key = self._select_for_update_no_key
         queryset._select_related = self._select_related
         queryset._select_related_idx = self._select_related_idx
-        queryset._related_alias_map = self._related_alias_map
+        queryset._related_alias_map = copy(self._related_alias_map)
         queryset._force_indexes = self._force_indexes
         queryset._use_indexes = self._use_indexes
         return queryset

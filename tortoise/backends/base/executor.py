@@ -117,10 +117,9 @@ class BaseExecutor:
     ) -> list:
         _, raw_results = await self.db.execute_query(sql, values)
         instance_list = []
-        if self.select_related_idx:
-            _split_cache: dict[str, str] = (
-                dict(self.related_alias_map) if self.related_alias_map else {}
-            )
+        _split_cache: dict[str, str] = {}
+        if self.select_related_idx and self.related_alias_map:
+            _split_cache = dict(self.related_alias_map)
         for row_idx, row in enumerate(raw_results):
             if row_idx != 0 and row_idx % CHUNK_SIZE == 0:
                 # Forcibly yield to the event loop to avoid blocking the event loop

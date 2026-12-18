@@ -34,11 +34,16 @@ MAX_IDENTIFIER_BYTES = 63
 def truncate_identifier(
     identifier: str, max_bytes: int = MAX_IDENTIFIER_BYTES, separator: str = "_"
 ) -> str:
-    """Shorten an SQL identifier alias so its UTF-8 encoding fits within ``max_bytes``."""
+    """Shorten an SQL identifier alias so its UTF-8 encoding fits within ``max_bytes``.
+
+    The result is deterministic, but uniqueness is not guaranteed: two different identifiers
+    sharing a prefix could in theory get the same 8-hex-digit digest, so callers that need
+    unique aliases must check for collisions themselves.
+    """
     encoded = identifier.encode("utf-8")
     if len(encoded) <= max_bytes:
         return identifier
-    digest = hashlib.sha256(encoded).hexdigest()[:8]
+    digest = hashlib.sha256(encoded, usedforsecurity=False).hexdigest()[:8]
     # Reserve bytes for separator + 8-char hex digest.
     prefix_limit = max(max_bytes - len(separator.encode("utf-8")) - 8, 0)
     prefix = encoded[:prefix_limit].decode("utf-8", errors="ignore")

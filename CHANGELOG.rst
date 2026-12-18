@@ -69,6 +69,7 @@ Fixed
 - ``DateField`` now converts ``datetime.datetime`` inputs to ``date``, so instances created with a ``datetime`` no longer keep that type while database reads return ``date``. (#2451)
 - Fields inherited from a mixin or abstract model are now copied per subclass, so a ``ForeignKeyField`` ``source_field`` no longer leaks into other models sharing it. (#2444)
 - ``TimeField(auto_now=True)`` / ``auto_now_add=True`` with ``use_tz=True`` now stores an aware UTC time on aware columns (PostgreSQL ``TIMETZ``, SQLite ``TIME``) instead of dropping the offset, which made asyncpg reject writes and SQLite / psycopg shift naive wall time by the configured ``TIMEZONE``. (#2446)
+- Long ``select_related()`` / ``only()`` aliases on PostgreSQL are now truncated to the 63-byte identifier limit with a deterministic hash suffix, and mapped back to the original field names on read, preventing ``IndexError`` / ``AttributeError`` / column-key collisions. (#2459)
 
 1.1.9
 -----
