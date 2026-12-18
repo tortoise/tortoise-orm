@@ -1216,6 +1216,35 @@ async def test_union_offset_negative_raises(db):
         await qs1.union(qs2).offset(-1)
 
 
+@requireCapability(dialect=NotEQ("mssql"))
+@pytest.mark.asyncio
+async def test_union_offset_without_limit(db):
+    await Tournament.create(name="T1")
+    await Tournament.create(name="T2")
+    t3 = await Tournament.create(name="T3")
+    t4 = await Tournament.create(name="T4")
+
+    qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+    qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+
+    result = await qs1.union(qs2).order_by("name").offset(2)
+    assert list(result) == [t3, t4]
+
+
+@requireCapability(dialect=NotEQ("mssql"))
+@pytest.mark.asyncio
+async def test_union_offset_without_limit_count(db):
+    await Tournament.create(name="T1")
+    await Tournament.create(name="T2")
+    await Tournament.create(name="T3")
+    await Tournament.create(name="T4")
+
+    qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+    qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+
+    assert await qs1.union(qs2).offset(1).count() == 3
+
+
 @pytest.mark.asyncio
 async def test_union_chained(db):
     t1 = await Tournament.create(name="T1")
