@@ -638,7 +638,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._distinct = True
         return queryset
 
-    def union(self, *other_qs: QuerySet[MODEL], all: bool = False) -> UnionQuery[MODEL]:
+    def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
         """
         Return the union of QuerySets.
 
@@ -1418,6 +1418,7 @@ class UpdateQuery(AwaitableQuery):
         self._orderings = orderings
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         table = self.model._meta.basetable
         # Resolve filters on a SELECT-shaped query first: filters on related fields add
         # JOINs, which are not valid in UPDATE statements on most backends, so the target
@@ -1509,6 +1510,7 @@ class DeleteQuery(AwaitableQuery):
         self._orderings = orderings
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         table = self.model._meta.basetable
         self.query = copy(self.model._meta.basequery)
         if self.capabilities.support_update_limit_order_by and self._limit:
@@ -1566,6 +1568,7 @@ class ExistsQuery(AwaitableQuery):
         self._offset = offset
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         self.query._limit = self.query._wrapper_cls(1)
@@ -1603,7 +1606,7 @@ class ContainsQuery(ExistsQuery):
 
     def _make_query(self) -> None:
         super()._make_query()
-        pk_field = Field(self.model._meta.db_pk_column)
+        pk_field: Field = self.model._meta.basetable[self.model._meta.db_pk_column]
         pk_value = self.model._meta.pk.to_db_value(self._obj.pk, self._obj)
         self.query = self.query.where(pk_field.eq(pk_value))
 
@@ -1642,6 +1645,7 @@ class CountQuery(AwaitableQuery):
         self._distinct = distinct
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         count_term: Function
@@ -2140,18 +2144,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         if not self._objects or not self.fields:
             return []
         self._queries = []
-        table = self.model._meta.basetable
-        self.query = self._db.query_class.update(table)
-        if self.capabilities.support_update_limit_order_by and self._limit:
-            self.query._limit = self.query._wrapper_cls(self._limit)
-            self.resolve_ordering(
-                model=self.model,
-                table=table,
-                orderings=self._orderings,
-                annotations=self._annotations,
-            )
-
-        self.resolve_filters()
+        # Reuse the filtered UPDATE, including the primary key subquery for joins.
+        super()._make_query()
         pk_attr = self.model._meta.pk_attr
         model_pk_field = self.model._meta.fields_map[pk_attr]
         source_pk_attr = model_pk_field.source_field or pk_attr
@@ -2575,7 +2569,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             new_ordering.append(QuerySet._resolve_ordering_string(ordering))
         return new_ordering
 
-    def union(self, *other_qs: QuerySet[Model], all: bool = False) -> UnionQuery[MODEL]:
+    def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
         """
         Return the union of QuerySets.
 

@@ -565,7 +565,6 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
     def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
         return self._to_python_value(value, from_db=False)
 
-    @property
     def is_aware_db_type(self) -> bool:
         """Whether the configured SQL type stores timezone information.
 
@@ -589,7 +588,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             now = (
                 timezone.now()
                 if get_use_tz()
-                else (timezone.localtime() if self.is_aware_db_type else timezone.now())
+                else (timezone.localtime() if self.is_aware_db_type() else timezone.now())
             )
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
@@ -620,10 +619,10 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             return value.astimezone(UTC)
 
         if timezone.is_naive(value):
-            return timezone.make_aware(value) if self.is_aware_db_type else value
+            return timezone.make_aware(value) if self.is_aware_db_type() else value
 
         value = timezone.localtime(value)
-        return value if self.is_aware_db_type else value.replace(tzinfo=None)
+        return value if self.is_aware_db_type() else value.replace(tzinfo=None)
 
     @property
     def constraints(self) -> dict:
@@ -718,7 +717,6 @@ class TimeField(Field[T_TIME], datetime.time):
     class _db_mssql:
         IS_AWARE = False
 
-    @property
     def is_aware_db_type(self) -> bool:
         """Whether the configured SQL type stores timezone information.
 
@@ -789,9 +787,10 @@ class TimeField(Field[T_TIME], datetime.time):
             dt_now = timezone.now() if get_use_tz() else timezone.localtime()
             # Use timetz() for aware columns so the offset survives (asyncpg rejects a naive
             # time for TIMETZ); use time() for naive columns, which only store wall time.
-            now = dt_now.timetz() if self.is_aware_db_type else dt_now.time()
+            now = dt_now.timetz() if self.is_aware_db_type() else dt_now.time()
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
+            self.validate(now_python)
             setattr(instance, self.model_field_name, now_python)
             return now
         if value is not None:

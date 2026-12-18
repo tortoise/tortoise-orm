@@ -183,7 +183,7 @@ class MySQLClient(BaseDBAsyncClient):
         try:
             await self.execute_script(f"DROP DATABASE {self.database}")
         except errors.DatabaseError as e:  # pragma: nocoverage
-            logger.debug(str(e))
+            logger.debug("Failed to drop database %s: %s", self.database, e)
         await self.close()
 
     def acquire_connection(self) -> ConnectionWrapper | PoolConnectionWrapper:
