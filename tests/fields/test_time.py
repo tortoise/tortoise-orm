@@ -1098,7 +1098,7 @@ def test_date_aware_datetime_uses_configured_timezone(enable_tz):
 
 
 class TestDatetimeFieldValidateAutoValue:
-    field_cls = fields.DatetimeField
+    field_cls: type[fields.DatetimeField | fields.TimeField] = fields.DatetimeField
 
     @pytest.mark.parametrize("kwargs", [{"auto_now": True}, {"auto_now_add": True}])
     def test_auto_now_validators_run_before_assignment(self, kwargs):
