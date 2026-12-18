@@ -12,6 +12,7 @@ except ImportError:
 
 from tortoise import timezone
 from tortoise.backends.base.config_generator import expand_db_url
+from tortoise.backends.mysql.client import MySQLClient
 from tortoise.context import TortoiseContext
 
 
@@ -369,10 +370,8 @@ def test_postgres_client_keeps_single_host_types() -> None:
 
 @pytest.mark.asyncio
 async def test_mysql_execute_query_uses_cursor_description():
-    """Column names come from the DB-API ``cursor.description``; asyncmy 0.3 may
-    return rows with ``cursor._result`` set to ``None`` (cached result path)."""
-    from tortoise.backends.mysql.client import MySQLClient
-
+    # Column names come from the DB-API ``cursor.description``; asyncmy 0.3 may
+    # return rows with ``cursor._result`` set to ``None`` (cached result path).
     cursor = MagicMock()
     cursor.execute = AsyncMock()
     cursor.fetchall = AsyncMock(return_value=((1, None),))
