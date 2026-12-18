@@ -1089,3 +1089,36 @@ def test_date_aware_datetime_uses_configured_timezone(enable_tz):
     value = datetime(2026, 12, 13, 23, 30, tzinfo=dt_timezone.utc)
     assert field.to_python_value(value) == date(2026, 12, 14)
     assert field.to_db_value(value, testmodels.DateFields) == date(2026, 12, 14)
+
+
+def test_auto_now_datetime_validators_run_before_assignment():
+    from types import SimpleNamespace
+
+    from tortoise.exceptions import ValidationError
+
+    def reject(value):
+        raise ValidationError("timestamp rejected")
+
+    for kwargs in ({"auto_now": True}, {"auto_now_add": True}):
+        field = fields.DatetimeField(validators=[reject], **kwargs)
+        field.model_field_name = "created"
+        instance = SimpleNamespace(_saved_in_db=False, created=None)
+        with pytest.raises(ValidationError, match="timestamp rejected"):
+            field.to_db_value(None, instance)
+        assert instance.created is None
+
+
+def test_auto_now_time_validators_run_before_assignment():
+    from types import SimpleNamespace
+
+    from tortoise.exceptions import ValidationError
+
+    def reject(value):
+        raise ValidationError("time rejected")
+
+    field = fields.TimeField(auto_now=True, validators=[reject])
+    field.model_field_name = "created"
+    instance = SimpleNamespace(_saved_in_db=False, created=None)
+    with pytest.raises(ValidationError, match="time rejected"):
+        field.to_db_value(None, instance)
+    assert instance.created is None
