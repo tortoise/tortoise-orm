@@ -91,6 +91,7 @@ def test_datetime_both_auto_bad():
     ):
         fields.DatetimeField(auto_now=True, auto_now_add=True)
 
+
 @pytest.mark.parametrize("kwargs", [{"auto_now": True}, {"auto_now_add": True}])
 def test_time_auto_value_runs_validators(kwargs):
     """Generated TimeField values go through the configured validators."""
@@ -102,7 +103,7 @@ def test_time_auto_value_runs_validators(kwargs):
     field.model_field_name = "t"
     instance = SimpleNamespace(_saved_in_db=False, t=None)
     with pytest.raises(ValidationError, match="rejected"):
-        field.to_db_value(None, instance)
+        field.to_db_value(None, instance)  # ty:ignore[invalid-argument-type]
     assert instance.t is None
 
 
@@ -1055,12 +1056,12 @@ class TestDatetimeAwareness:
     @pytest.mark.asyncio
     @test.requireCapability(dialect=NotIn("mssql", "mysql"))
     async def test_is_aware(self, db_simple):
-        assert self.field.is_aware_db_type is True
+        assert self.field.is_aware_db_type() is True
 
     @pytest.mark.asyncio
     @test.requireCapability(dialect=In("mssql", "mysql"))
     async def test_is_naive(self, db_simple):
-        assert self.field.is_aware_db_type is False
+        assert self.field.is_aware_db_type() is False
 
 
 class TestTimeFieldAwareness:
@@ -1075,12 +1076,12 @@ class TestTimeFieldAwareness:
     @pytest.mark.asyncio
     @test.requireCapability(dialect=In("postgres", "sqlite"))
     async def test_is_aware(self, db_simple):
-        assert self.field.is_aware_db_type is True
+        assert self.field.is_aware_db_type() is True
 
     @pytest.mark.asyncio
     @test.requireCapability(dialect=NotIn("postgres", "sqlite"))
     async def test_is_naive(self, db_simple):
-        assert self.field.is_aware_db_type is False
+        assert self.field.is_aware_db_type() is False
 
 
 @pytest.mark.asyncio
