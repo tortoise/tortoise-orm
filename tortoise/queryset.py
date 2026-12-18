@@ -1573,9 +1573,10 @@ class ExistsQuery(AwaitableQuery):
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         self.query._limit = self.query._wrapper_cls(1)
-        if self._offset:
+        has_offset = bool(self._offset)
+        if has_offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
-        if self._distinct and self._offset:
+        if has_offset and self._distinct:
             # OFFSET must skip distinct objects. SELECT DISTINCT 1 would
             # collapse even rows with different primary keys.
             self.query._distinct = True
