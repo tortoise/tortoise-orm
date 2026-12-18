@@ -224,10 +224,11 @@ class MySQLClient(BaseDBAsyncClient):
             async with connection.cursor() as cursor:
                 await cursor.execute(query, values)
                 rows = await cursor.fetchall()
-                if rows:
-                    fields = [f.name for f in cursor._result.fields]
-                    return cursor.rowcount, [dict(zip(fields, row, strict=False)) for row in rows]
-                return cursor.rowcount, []
+                result: list[dict] = []
+                if rows and cursor.description:
+                    fields = [f[0] for f in cursor.description]
+                    result = [dict(zip(fields, row, strict=False)) for row in rows]
+                return cursor.rowcount, result
 
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:
         return (await self.execute_query(query, values))[1]
