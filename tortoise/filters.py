@@ -6,9 +6,9 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from pypika_tortoise import SqlContext, Table
-from pypika_tortoise.enums import DatePart, Matching, SqlTypes
+from pypika_tortoise.enums import DatePart, Dialects, Matching, SqlTypes
 from pypika_tortoise.functions import Cast, Extract, Upper
-from pypika_tortoise.terms import Array, BasicCriterion, Equality, ValueWrapper
+from pypika_tortoise.terms import Array, BasicCriterion, Equality, Function, Term, ValueWrapper
 
 from tortoise.contrib.postgres.fields import ArrayField, TSVectorField
 from tortoise.fields import Field, JSONField
@@ -160,16 +160,49 @@ def not_null(field: Term, value: Any) -> Criterion:
     return field.isnull()
 
 
-def _like(field: Term, pattern: str) -> Criterion:
+class _ConcatStrings(Function):
+    """Concatenate strings using syntax supported by each database dialect."""
+
+    def __init__(self, *terms: Any) -> None:
+        super().__init__("CONCAT", *terms)
+
+    def get_function_sql(self, ctx: SqlContext) -> str:
+        args = [self.get_arg_sql(arg, ctx) for arg in self.args]
+        dialect = ctx.dialect
+        if dialect == Dialects.MYSQL:
+            return f"CONCAT({','.join(args)})"
+        if dialect == Dialects.MSSQL:
+            return "(" + "+".join(args) + ")"
+        if dialect == Dialects.POSTGRESQL:
+            # Cast so that bound parameters have a known text type
+            args = [f"{arg}::text" for arg in args]
+        return "(" + "||".join(args) + ")"
+
+
+def _like_pattern(value: Any, prefix: str = "", suffix: str = "") -> Any:
+    if isinstance(value, Term):
+        # Comparing against another column/expression, build the pattern in SQL.
+        # Wildcards inside the referenced value are not escaped here.
+        parts: list[Any] = []
+        if prefix:
+            parts.append(prefix)
+        parts.append(Cast(value, SqlTypes.VARCHAR))
+        if suffix:
+            parts.append(suffix)
+        return _ConcatStrings(*parts)
+    return f"{prefix}{escape_like(value)}{suffix}"
+
+
+def _like(field: Term, pattern: Any) -> Criterion:
     return Like(Cast(field, SqlTypes.VARCHAR), field.wrap_constant(pattern))
 
 
-def _upper_like(field: Term, pattern: str) -> Criterion:
+def _upper_like(field: Term, pattern: Any) -> Criterion:
     return Like(Upper(Cast(field, SqlTypes.VARCHAR)), field.wrap_constant(Upper(pattern)))
 
 
 def contains(field: Term, value: str) -> Criterion:
-    return _like(field, f"%{escape_like(value)}%")
+    return _like(field, _like_pattern(value, "%", "%"))
 
 
 def search(field: Term, value: str) -> Any:
@@ -192,11 +225,11 @@ def insensitive_posix_regex(field: Term, value: str) -> Criterion:
 
 
 def starts_with(field: Term, value: str) -> Criterion:
-    return _like(field, f"{escape_like(value)}%")
+    return _like(field, _like_pattern(value, suffix="%"))
 
 
 def ends_with(field: Term, value: str) -> Criterion:
-    return _like(field, f"%{escape_like(value)}")
+    return _like(field, _like_pattern(value, prefix="%"))
 
 
 def insensitive_exact(field: Term, value: str) -> Criterion:
@@ -204,15 +237,15 @@ def insensitive_exact(field: Term, value: str) -> Criterion:
 
 
 def insensitive_contains(field: Term, value: str) -> Criterion:
-    return _upper_like(field, f"%{escape_like(value)}%")
+    return _upper_like(field, _like_pattern(value, "%", "%"))
 
 
 def insensitive_starts_with(field: Term, value: str) -> Criterion:
-    return _upper_like(field, f"{escape_like(value)}%")
+    return _upper_like(field, _like_pattern(value, suffix="%"))
 
 
 def insensitive_ends_with(field: Term, value: str) -> Criterion:
-    return _upper_like(field, f"%{escape_like(value)}")
+    return _upper_like(field, _like_pattern(value, prefix="%"))
 
 
 def extract_year_equal(field: Term, value: int) -> Criterion:
