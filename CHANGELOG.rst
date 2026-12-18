@@ -32,7 +32,6 @@ Changed
 Fixed
 ^^^^^
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
-- Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2409)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
 - Migrations now honor ``db_constraint=False`` on ``ForeignKeyField``/``ManyToManyField`` and emit the column (and through table) without a ``FOREIGN KEY`` constraint, matching the runtime schema generator. (#2226)
@@ -72,6 +71,7 @@ Fixed
 - ``TimeField(auto_now=True)`` / ``auto_now_add=True`` with ``use_tz=True`` now stores an aware UTC time on aware columns (PostgreSQL ``TIMETZ``, SQLite ``TIME``) instead of dropping the offset, which made asyncpg reject writes and SQLite / psycopg shift naive wall time by the configured ``TIMEZONE``. (#2446)
 - Fix ambiguous primary keys in ``QuerySet.contains()`` with related filters. Preserve joins when rebuilding queries after ``sql()`` or repeated execution, including filtered bulk updates. (#2456)
 - MySQL ``execute_query`` reads column names from ``cursor.description`` instead of the private ``cursor._result``, which asyncmy 0.3 may leave as ``None`` for buffered results. (#2461)
+- Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457)
 
 1.1.9
 -----
