@@ -27,6 +27,8 @@ class GroupedUser(Model):
 
     all_objects = Manager()
 
+    controls: fields.ReverseRelation[Control]
+
     class Meta:
         manager = GroupOneManager()
 
@@ -51,6 +53,7 @@ async def test_fetch_related_uses_default_manager(fetch_db) -> None:
     await Control.create(user=user)
 
     control = await Control.first()
+    assert control is not None
     await control.fetch_related("user")
     assert control.user is None
 
@@ -61,6 +64,7 @@ async def test_fetch_related_prefetch_with_other_manager(fetch_db) -> None:
     await Control.create(user=user)
 
     control = await Control.first()
+    assert control is not None
     await control.fetch_related(Prefetch("user", queryset=GroupedUser.all_objects.all()))
     assert control.user is not None
     assert control.user.pk == user.pk
@@ -72,10 +76,11 @@ async def test_fetch_related_prefetch_to_attr(fetch_db) -> None:
     await Control.create(user=user)
 
     control = await Control.first()
+    assert control is not None
     await control.fetch_related(
         Prefetch("user", queryset=GroupedUser.all_objects.all(), to_attr="any_user")
     )
-    assert control.any_user.pk == user.pk
+    assert getattr(control, "any_user").pk == user.pk
 
 
 @pytest.mark.asyncio
@@ -125,6 +130,7 @@ async def test_prefetch_related_with_other_manager(fetch_db) -> None:
     await Control.create(user=user)
 
     control = await Control.all().prefetch_related("user").first()
+    assert control is not None
     assert control.user is None
 
     control = (
@@ -132,4 +138,5 @@ async def test_prefetch_related_with_other_manager(fetch_db) -> None:
         .prefetch_related(Prefetch("user", queryset=GroupedUser.all_objects.all()))
         .first()
     )
+    assert control is not None
     assert control.user.pk == user.pk
