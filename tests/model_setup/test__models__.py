@@ -61,7 +61,7 @@ async def _init_for(module: str, safe: bool = False) -> list[str]:
 
 def _get_sql(sqls: list[str], text: str) -> str:
     """Get SQL statement containing the given text."""
-    return str(re.sub(r"[ \t\n\r]+", " ", [sql for sql in sqls if text in sql][0]))
+    return str(re.sub(r"[ \t\n\r]+", " ", next(sql for sql in sqls if text in sql)))
 
 
 @pytest.mark.asyncio

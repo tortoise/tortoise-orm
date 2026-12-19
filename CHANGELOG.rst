@@ -4,12 +4,11 @@
 Changelog
 =========
 
-
-1.1
+1.2
 ===
 
-Unreleased
-----------
+1.2.0
+-----
 
 Added
 ^^^^^
@@ -28,6 +27,10 @@ Changed
 - ``URLValidator(allowed_schemes=[])`` now rejects every scheme instead of disabling the allowlist; omit ``allowed_schemes`` or pass ``None`` for the previous behavior. (#2394)
 - ``EmailValidator([])`` now rejects every domain instead of disabling the allowlist; omit ``allowed_domains`` or pass ``None`` for the previous behavior. (#2422)
 - The SQLite ``time`` adapter now writes six-digit microseconds, matching the ``datetime`` adapter. Values previously stored as ``'09:00:00'`` will now serialise as ``'09:00:00.000000'``; string comparisons stay consistent across the two formats. (#2446)
+
+Changed
+^^^^^^^
+- Removed the mandatory ``iso8601`` runtime dependency. Datetime parsing now prefers ``ciso8601`` when available and falls back to an internal parser for common ISO 8601 forms; ``ciso8601`` is also available via the ``accel`` extra on Windows CPython. (#2213)
 
 Fixed
 ^^^^^
@@ -72,6 +75,10 @@ Fixed
 - Fix ambiguous primary keys in ``QuerySet.contains()`` with related filters. Preserve joins when rebuilding queries after ``sql()`` or repeated execution, including filtered bulk updates. (#2456)
 - MySQL ``execute_query`` reads column names from ``cursor.description`` instead of the private ``cursor._result``, which asyncmy 0.3 may leave as ``None`` for buffered results. (#2461)
 - Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457,#2410)
+
+
+1.1
+===
 
 1.1.9
 -----

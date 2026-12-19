@@ -410,7 +410,7 @@ class ManyToManyFieldInstance(RelationalField[MODEL]):
         backward_key: str = "",
         related_name: str = "",
         on_delete: OnDelete = CASCADE,
-        field_type: type[MODEL] = None,  # type: ignore
+        field_type: type[MODEL] | None = None,
         unique: bool = True,
         **kwargs: Any,
     ) -> None:
@@ -423,7 +423,7 @@ class ManyToManyFieldInstance(RelationalField[MODEL]):
                 stacklevel=2,
             )
             unique = kwargs.pop("create_unique_index")
-        super().__init__(field_type, unique=unique, **kwargs)
+        super().__init__(field_type, unique=unique, **kwargs)  # type:ignore
         self.validate_model_name(model_name)
         self.model_name = model_name
         self.related_name: str = related_name

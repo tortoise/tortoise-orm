@@ -28,7 +28,7 @@ def m2m_uuid_models(request):
 
 @pytest.mark.asyncio
 async def test_empty(db, m2m_uuid_models):
-    UUIDPkModel, UUIDM2MRelatedModel = m2m_uuid_models
+    _UUIDPkModel, UUIDM2MRelatedModel = m2m_uuid_models
     await UUIDM2MRelatedModel.create()
 
 
@@ -44,7 +44,7 @@ async def test__add(db, m2m_uuid_models):
 
 @pytest.mark.asyncio
 async def test__add__nothing(db, m2m_uuid_models):
-    UUIDPkModel, UUIDM2MRelatedModel = m2m_uuid_models
+    UUIDPkModel, _UUIDM2MRelatedModel = m2m_uuid_models
     one = await UUIDPkModel.create()
     await one.peers.add()
 
@@ -128,7 +128,7 @@ async def test__remove__many(db, m2m_uuid_models):
 
 @pytest.mark.asyncio
 async def test__remove__blank(db, m2m_uuid_models):
-    UUIDPkModel, UUIDM2MRelatedModel = m2m_uuid_models
+    UUIDPkModel, _UUIDM2MRelatedModel = m2m_uuid_models
     one = await UUIDPkModel.create()
     with pytest.raises(OperationalError, match=r"remove\(\) called on no instances"):
         await one.peers.remove()

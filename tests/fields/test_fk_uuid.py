@@ -43,20 +43,20 @@ def uuid_models(request):
 
 @pytest.mark.asyncio
 async def test_empty(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    _UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     with pytest.raises(IntegrityError):
         await UUIDFkRelatedModel.create()
 
 
 @pytest.mark.asyncio
 async def test_empty_null(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    _UUIDPkModel, _UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
     await UUIDFkRelatedNullModel.create()
 
 
 @pytest.mark.asyncio
 async def test_create_by_id(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model_id=tour.id)
     assert rel.model_id == tour.id
@@ -65,7 +65,7 @@ async def test_create_by_id(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_create_by_name(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     await rel.fetch_related("model")
@@ -75,7 +75,7 @@ async def test_create_by_name(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_by_name__created_prefetched(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     assert rel.model == tour
@@ -84,7 +84,7 @@ async def test_by_name__created_prefetched(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_by_name__unfetched(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     rel = await UUIDFkRelatedModel.get(id=rel.id)
@@ -93,7 +93,7 @@ async def test_by_name__unfetched(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_by_name__re_awaited(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     await rel.fetch_related("model")
@@ -103,7 +103,7 @@ async def test_by_name__re_awaited(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_by_name__awaited(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     rel = await UUIDFkRelatedModel.get(id=rel.id)
@@ -113,7 +113,7 @@ async def test_by_name__awaited(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_update_by_name(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     tour2 = await UUIDPkModel.create()
     rel0 = await UUIDFkRelatedModel.create(model=tour)
@@ -129,7 +129,7 @@ async def test_update_by_name(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_update_by_id(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     tour2 = await UUIDPkModel.create()
     rel0 = await UUIDFkRelatedModel.create(model_id=tour.id)
@@ -144,7 +144,7 @@ async def test_update_by_id(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_uninstantiated_create(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = UUIDPkModel()
     with pytest.raises(OperationalError, match="You should first call .save()"):
         await UUIDFkRelatedModel.create(model=tour)
@@ -152,7 +152,7 @@ async def test_uninstantiated_create(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_uninstantiated_iterate(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = UUIDPkModel()
     with pytest.raises(OperationalError, match="This objects hasn't been instanced, call .save()"):
         async for _ in tour.children:
@@ -161,7 +161,7 @@ async def test_uninstantiated_iterate(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_uninstantiated_await(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = UUIDPkModel()
     with pytest.raises(OperationalError, match="This objects hasn't been instanced, call .save()"):
         await tour.children
@@ -169,18 +169,18 @@ async def test_uninstantiated_await(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_unfetched_contains(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     with pytest.raises(
         NoValuesFetched,
         match="No values were fetched for this relation, first use .fetch_related()",
     ):
-        "a" in tour.children  # pylint: disable=W0104
+        _ = "a" in tour.children  # pylint: disable=W0104
 
 
 @pytest.mark.asyncio
 async def test_unfetched_iter(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     with pytest.raises(
         NoValuesFetched,
@@ -192,7 +192,7 @@ async def test_unfetched_iter(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_unfetched_len(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     with pytest.raises(
         NoValuesFetched,
@@ -203,7 +203,7 @@ async def test_unfetched_len(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_unfetched_bool(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     with pytest.raises(
         NoValuesFetched,
@@ -214,7 +214,7 @@ async def test_unfetched_bool(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_unfetched_getitem(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     with pytest.raises(
         NoValuesFetched,
@@ -225,14 +225,14 @@ async def test_unfetched_getitem(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_instantiated_create(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     await UUIDFkRelatedModel.create(model=tour)
 
 
 @pytest.mark.asyncio
 async def test_instantiated_iterate(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     async for _ in tour.children:
         pass
@@ -240,14 +240,14 @@ async def test_instantiated_iterate(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_instantiated_await(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     await tour.children
 
 
 @pytest.mark.asyncio
 async def test_minimal__fetched_contains(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     await tour.fetch_related("children")
@@ -256,7 +256,7 @@ async def test_minimal__fetched_contains(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_minimal__fetched_iter(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     await tour.fetch_related("children")
@@ -265,7 +265,7 @@ async def test_minimal__fetched_iter(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_minimal__fetched_len(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     await UUIDFkRelatedModel.create(model=tour)
     await tour.fetch_related("children")
@@ -274,7 +274,7 @@ async def test_minimal__fetched_len(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_minimal__fetched_bool(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     await tour.fetch_related("children")
     assert not bool(tour.children)
@@ -285,7 +285,7 @@ async def test_minimal__fetched_bool(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_minimal__fetched_getitem(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     rel = await UUIDFkRelatedModel.create(model=tour)
     await tour.fetch_related("children")
@@ -297,7 +297,7 @@ async def test_minimal__fetched_getitem(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_event__filter(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event1 = await UUIDFkRelatedModel.create(name="Event1", model=tour)
     event2 = await UUIDFkRelatedModel.create(name="Event2", model=tour)
@@ -308,7 +308,7 @@ async def test_event__filter(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_event__all(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event1 = await UUIDFkRelatedModel.create(name="Event1", model=tour)
     event2 = await UUIDFkRelatedModel.create(name="Event2", model=tour)
@@ -317,7 +317,7 @@ async def test_event__all(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_event__order_by(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event1 = await UUIDFkRelatedModel.create(name="Event1", model=tour)
     event2 = await UUIDFkRelatedModel.create(name="Event2", model=tour)
@@ -327,7 +327,7 @@ async def test_event__order_by(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_event__limit(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event1 = await UUIDFkRelatedModel.create(name="Event1", model=tour)
     event2 = await UUIDFkRelatedModel.create(name="Event2", model=tour)
@@ -337,7 +337,7 @@ async def test_event__limit(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_event__offset(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     await UUIDFkRelatedModel.create(name="Event1", model=tour)
     event2 = await UUIDFkRelatedModel.create(name="Event2", model=tour)
@@ -347,7 +347,7 @@ async def test_event__offset(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_assign_by_id(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedNullModel.create(model=None)
     event.model_id = tour.id
@@ -360,7 +360,7 @@ async def test_assign_by_id(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_assign_by_name(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedNullModel.create(model=None)
     event.model = tour
@@ -373,7 +373,7 @@ async def test_assign_by_name(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_assign_none_by_id(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedNullModel.create(model=tour)
     event.model_id = None
@@ -386,7 +386,7 @@ async def test_assign_none_by_id(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_assign_none_by_name(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, _UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedNullModel.create(model=tour)
     event.model = None
@@ -399,7 +399,7 @@ async def test_assign_none_by_name(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_assign_none_by_id_fails(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedModel.create(model=tour)
     event.model_id = None
@@ -409,7 +409,7 @@ async def test_assign_none_by_id_fails(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_assign_none_by_name_fails(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedModel.create(model=tour)
     event.model = None
@@ -419,7 +419,7 @@ async def test_assign_none_by_name_fails(db, uuid_models):
 
 @pytest.mark.asyncio
 async def test_delete_by_name(db, uuid_models):
-    UUIDPkModel, UUIDFkRelatedModel, UUIDFkRelatedNullModel = uuid_models
+    UUIDPkModel, UUIDFkRelatedModel, _UUIDFkRelatedNullModel = uuid_models
     tour = await UUIDPkModel.create()
     event = await UUIDFkRelatedModel.create(model=tour)
     del event.model

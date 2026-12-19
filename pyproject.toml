@@ -9,7 +9,6 @@ dynamic = ["version"]
 requires-python = ">=3.10"
 dependencies = [
     "pypika-tortoise (>=0.6.5,<1.0.0)",
-    "iso8601 (>=2.1.0,<3.0.0); python_version < '4.0'",
     "aiosqlite (>=0.16.0,<1.0.0)",
     "anyio",
     "tzdata; sys_platform == 'win32'",
@@ -53,7 +52,10 @@ accel = [
     "orjson",
 ]
 asyncpg = ["asyncpg"]
-aiomysql = ["aiomysql"]
+aiomysql = [
+    "aiomysql",
+    "pymysql<1.2",  # Remove this https://github.com/aio-libs/aiomysql/issues/1080 fixed.
+]
 asyncmy = ["asyncmy (>=0.2.12,<1.0.0)"]
 psycopg = ["psycopg[pool,binary] (>=3.0.12,<4.0.0)"]
 asyncodbc = ["asyncodbc (>=0.1.1,<1.0.0); python_version < '4.0'"]
@@ -80,6 +82,7 @@ dev = [
     "types-PyYAML",
     "types-pytz",
     "types-PyMySQL",
+    "types-python-dateutil",
 ]
 contrib = [
     # Sample integration - Quart
@@ -111,6 +114,7 @@ test = [
     "cryptography>=46.0.3",
     "aiomysql>=0.3.2",
     "pytz>=2025.2",
+    "hypothesis>=6.168.5",
 ]
 docs = [
     # Documentation tools
@@ -229,6 +233,11 @@ exclude = ["docs/type_globals.py"]
 [tool.ruff.lint]
 ignore = [
     "BLE001",  # https://docs.astral.sh/ruff/rules/blind-except/
+    "TRY004",  # Prefer `TypeError` exception for invalid type
+    "RUF012",  # Mutable default value for class attribute
+    "TRY203",  # Remove exception handler; error is immediately re-raised
+    "PYI036",  # The first argument in `__aexit__` should be annotated with `object` or `type[BaseException] | None`
+    "TRY002",  # Create your own exception
 ]
 extend-select = [
     "I", # https://docs.astral.sh/ruff/rules/#isort-i

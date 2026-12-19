@@ -224,10 +224,11 @@ class MySQLClient(BaseDBAsyncClient):
             async with connection.cursor() as cursor:
                 await cursor.execute(query, values)
                 rows = await cursor.fetchall()
-                if rows:
-                    fields = [column[0] for column in cursor.description]
-                    return cursor.rowcount, [dict(zip(fields, row, strict=False)) for row in rows]
-                return cursor.rowcount, []
+                result: list[dict] = []
+                if rows and cursor.description:
+                    fields = [f[0] for f in cursor.description]
+                    result = [dict(zip(fields, row, strict=False)) for row in rows]
+                return cursor.rowcount, result
 
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:
         return (await self.execute_query(query, values))[1]
@@ -312,5 +313,5 @@ class TransactionWrapper(MySQLClient, TransactionalDBClient):
         self._finalized = True
 
 
-def _gen_savepoint_name(_c=count()) -> str:
+def _gen_savepoint_name(_c=count()) -> str:  # NOQA:B008
     return f"tortoise_savepoint_{next(_c)}"

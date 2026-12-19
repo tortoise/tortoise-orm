@@ -18,14 +18,7 @@ from pypika_tortoise.terms import Term
 from tortoise import timezone
 from tortoise.exceptions import ConfigurationError, FieldError
 from tortoise.fields.base import Field
-from tortoise.timezone import (
-    UTC,
-    AwareDateTime,
-    NaiveDateTime,
-    get_default_timezone,
-    get_use_tz,
-    parse_datetime,
-)
+from tortoise.timezone import UTC, get_default_timezone, get_use_tz, parse_datetime
 from tortoise.validators import MaxLengthValidator
 
 try:
@@ -44,6 +37,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
         from typing_extensions import Unpack
 
     from ..models import Model
+    from ..timezone import AwareDateTime, NaiveDateTime
     from .base import FieldKwargs, FieldKwargsCommon, FieldKwargsNoPk, JSONFieldKwargs
 
 __all__ = (

@@ -1,8 +1,8 @@
 import os
-import subprocess  # nosec
 import sys
 from unittest.mock import AsyncMock, patch
 
+import anyio
 import pytest
 
 from tortoise.contrib.test import init_memory_sqlite, requireCapability
@@ -15,11 +15,11 @@ async def test_basic_example_script(db) -> None:
     # Set PYTHONPATH to use local source instead of installed package
     env = os.environ.copy()
     env["PYTHONPATH"] = os.getcwd()
-    r = subprocess.run(  # nosec
-        [sys.executable, "examples/basic.py"], capture_output=True, text=True, env=env
+    r = await anyio.run_process(  # nosec
+        [sys.executable, "examples/basic.py"], env=env
     )
-    assert r.returncode == 0, f"Script failed (rc={r.returncode}): {r.stderr}"
-    output = r.stdout
+    assert r.returncode == 0, f"Script failed (rc={r.returncode}): {r.stderr.decode()}"
+    output = r.stdout.decode()
     s = "[{'id': 1, 'name': 'Updated name'}, {'id': 2, 'name': 'Test 2'}]"
     assert s in output
 

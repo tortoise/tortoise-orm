@@ -145,7 +145,7 @@ class ODBCClient(BaseDBAsyncClient, ABC):
                     await cursor.execute(query, values)
                 else:
                     await cursor.execute(query)
-                if query.startswith("UPDATE") or query.startswith("DELETE"):
+                if query.startswith(("UPDATE", "DELETE")):
                     return cursor.rowcount, []
                 try:
                     rows = await cursor.fetchall()
@@ -153,7 +153,7 @@ class ODBCClient(BaseDBAsyncClient, ABC):
                     return cursor.rowcount, []
                 if rows:
                     fields = [c[0] for c in cursor.description]
-                    return cursor.rowcount, [dict(zip(fields, row)) for row in rows]
+                    return cursor.rowcount, [dict(zip(fields, row, strict=False)) for row in rows]
                 return cursor.rowcount, []
 
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:

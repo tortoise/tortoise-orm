@@ -46,11 +46,12 @@ def mysql_json_contained_by(field: Term, value_str: str) -> JSONContains | None:
     values = json.loads(value_str)
     contained_by = None
     for value in values:
+        c = JSONContains(field, ValueWrapper(json.dumps([value])))
         if contained_by is None:
-            contained_by = JSONContains(field, ValueWrapper(json.dumps([value])))
+            contained_by = c
         else:
-            contained_by |= JSONContains(field, ValueWrapper(json.dumps([value])))  # type:ignore[assignment]
-    return contained_by
+            contained_by |= c
+    return contained_by  # type:ignore[return-value]
 
 
 def _mysql_json_is_null(left: Term, is_null: bool) -> Criterion:
