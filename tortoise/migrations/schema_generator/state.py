@@ -47,10 +47,11 @@ class ModelState(BaseEntityState):
     def render(self, apps: StateApps, *, deepcopy_fields: bool = True) -> type[Model]:
         meta_class = type("Meta", (), self.options)
 
-        if deepcopy_fields:
-            attrs: dict[str, Any] = {name: copy(field) for name, field in self.fields.items()}
-        else:
-            attrs = dict(self.fields)
+        attrs: dict[str, Any] = (
+            {name: copy(field) for name, field in self.fields.items()}
+            if deepcopy_fields
+            else dict(self.fields)
+        )
         attrs["Meta"] = meta_class
         attrs["_no_comments"] = True
 

@@ -303,10 +303,11 @@ class MySQLSchemaEditor(MySQLQuotingMixin, BaseSchemaEditor):
         nullable = "NULL" if field.null else "NOT NULL"
         default = ""
         if field.has_db_default():
-            if hasattr(field.db_default, "get_sql"):
-                default_sql = field.db_default.get_sql(dialect=self.DIALECT)
+            db_default = field.db_default
+            if hasattr(db_default, "get_sql"):
+                default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
             else:
-                db_val = field.to_db_value(field.db_default, model)
+                db_val = field.to_db_value(db_default, model)
                 default_sql = self._escape_default_value(db_val)
             default = f" DEFAULT {default_sql}"
         comment = ""

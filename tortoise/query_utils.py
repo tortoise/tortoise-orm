@@ -98,8 +98,8 @@ def expand_lookup_expression(root_model: type[Model], lookup_expression: str) ->
     # the last field is not necessarily a RelationalField, so threting it differently
     try:
         fields.append(model._meta.fields_map[field_names[-1]])
-    except KeyError:
-        raise FieldError(f"{lookup_expression} not resolvable")
+    except KeyError as e:
+        raise FieldError(f"{lookup_expression} not resolvable") from e
     return fields
 
 

@@ -10,7 +10,15 @@ from tortoise.exceptions import ConfigurationError, NoValuesFetched, Operational
 from tortoise.fields.base import CASCADE, SET_NULL, Field, OnDelete
 
 if TYPE_CHECKING:  # pragma: nocoverage
+    import sys
+
+    if sys.version_info >= (3, 11):
+        from typing import Unpack
+    else:
+        from typing_extensions import Unpack
+
     from tortoise.backends.base.client import BaseDBAsyncClient
+    from tortoise.fields.base import ManyToManyFieldKwargs, RelationalFieldKwargs
     from tortoise.models import Model
     from tortoise.queryset import Q, QuerySet
 
@@ -302,7 +310,8 @@ class RelationalField(Field[MODEL]):
         if not isinstance(model_name, str):
             model_class: type[Model] = model_name
             try:
-                model_class._meta
+                # Probe for the attribute; the value itself is unused.
+                _ = model_class._meta
             except AttributeError:
                 raise ConfigurationError(
                     f"{cls.__name__}({model_name!r}) is invalid. model_name must be string or type[tortoise.models.Model]"
@@ -457,7 +466,7 @@ def OneToOneField(
     db_constraint: bool = True,
     *,
     null: Literal[True],
-    **kwargs: Any,
+    **kwargs: Unpack[RelationalFieldKwargs],
 ) -> OneToOneNullableRelation[MODEL]: ...
 
 
@@ -468,7 +477,7 @@ def OneToOneField(
     on_delete: OnDelete = CASCADE,
     db_constraint: bool = True,
     null: Literal[False] = False,
-    **kwargs: Any,
+    **kwargs: Unpack[RelationalFieldKwargs],
 ) -> OneToOneRelation[MODEL]: ...
 
 
@@ -532,7 +541,7 @@ def ForeignKeyField(
     db_constraint: bool = True,
     *,
     null: Literal[True],
-    **kwargs: Any,
+    **kwargs: Unpack[RelationalFieldKwargs],
 ) -> ForeignKeyNullableRelation[MODEL]: ...
 
 
@@ -543,7 +552,7 @@ def ForeignKeyField(
     on_delete: OnDelete = CASCADE,
     db_constraint: bool = True,
     null: Literal[False] = False,
-    **kwargs: Any,
+    **kwargs: Unpack[RelationalFieldKwargs],
 ) -> ForeignKeyRelation[MODEL]: ...
 
 
@@ -608,7 +617,7 @@ def ManyToManyField(
     on_delete: OnDelete = CASCADE,
     db_constraint: bool = True,
     unique: bool = True,
-    **kwargs: Any,
+    **kwargs: Unpack[ManyToManyFieldKwargs],
 ) -> ManyToManyRelation[MODEL]:
     """
     ManyToMany relation field.
@@ -670,7 +679,19 @@ def ManyToManyField(
     )
 
 
-OneToOneNullableRelation = OneToOneFieldInstance[MODEL] | None
+class _NullableMixin(Generic[MODEL]):
+    if TYPE_CHECKING:
+
+        def __set__(self, instance: Model, value: MODEL | None) -> None: ...
+
+
+class _NullableOneToOneFieldInstance(_NullableMixin[MODEL], OneToOneFieldInstance[MODEL]): ...
+
+
+class _NullableForeignKeyFieldInstance(_NullableMixin[MODEL], ForeignKeyFieldInstance[MODEL]): ...
+
+
+OneToOneNullableRelation = _NullableOneToOneFieldInstance[MODEL] | None
 """
 Type hint for the result of accessing the :func:`.OneToOneField` field in the model
 when obtained model can be nullable.
@@ -681,7 +702,7 @@ OneToOneRelation = OneToOneFieldInstance[MODEL]
 Type hint for the result of accessing the :func:`.OneToOneField` field in the model.
 """
 
-ForeignKeyNullableRelation = ForeignKeyFieldInstance[MODEL] | None
+ForeignKeyNullableRelation = _NullableForeignKeyFieldInstance[MODEL] | None
 """
 Type hint for the result of accessing the :func:`.ForeignKeyField` field in the model
 when obtained model can be nullable.
