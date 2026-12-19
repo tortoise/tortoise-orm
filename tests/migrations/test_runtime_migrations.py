@@ -6,6 +6,7 @@ from typing import cast
 
 import pytest
 
+from tests.utils.multiline import multiline_code
 from tests.utils.purge import purge_app_modules
 from tortoise.backends.base.client import BaseDBAsyncClient, Capabilities
 from tortoise.context import TortoiseContext
@@ -16,6 +17,7 @@ from tortoise.migrations.loader import MigrationLoader
 from tortoise.migrations.migration import Migration
 from tortoise.migrations.operations import TortoiseOperation
 from tortoise.migrations.recorder import MigrationRecorder
+from tortoise.migrations.schema_editor.base import BaseSchemaEditor
 from tortoise.migrations.schema_generator.state import State
 from tortoise.migrations.schema_generator.state_apps import StateApps
 
@@ -60,17 +62,17 @@ def _write_migrations(tmp_path: Path, app_label: str, migrations: list[Migration
         else:
             name, dependencies = item
             run_before = []
-        content = [
-            "from tortoise import migrations",
-            "",
-            "class Migration(migrations.Migration):",
-            f"    dependencies = {dependencies!r}",
-            f"    run_before = {run_before!r}",
-            "",
-            "    operations = []",
-            "",
-        ]
-        (migrations_dir / f"{name}.py").write_text("\n".join(content), encoding="ascii")
+        text = multiline_code(
+            f"""
+            from tortoise import migrations
+
+            class Migration(migrations.Migration):
+                dependencies = {dependencies!r}
+                run_before = {run_before!r}
+                operations = []
+            """
+        )
+        (migrations_dir / f"{name}.py").write_text(text, encoding="ascii")
     return f"{app_label}.migrations"
 
 
@@ -82,86 +84,83 @@ def _write_runpython_migrations(tmp_path: Path, app_label: str) -> str:
     (migrations_dir / "__init__.py").write_text("", encoding="ascii")
 
     (migrations_dir / "0001_initial.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise import fields",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = []",
-                "",
-                "    operations = [",
-                "        ops.CreateModel(",
-                "            name='Post',",
-                "            fields=[",
-                "                ('id', fields.IntField(pk=True)),",
-                "                ('title', fields.CharField(max_length=200)),",
-                "                ('summary', fields.TextField(null=True)),",
-                "            ],",
-                "        ),",
-                "    ]",
-                "",
-            ]
+        multiline_code(
+            """
+            from tortoise import migrations
+            from tortoise import fields
+            from tortoise.migrations import operations as ops
+
+            class Migration(migrations.Migration):
+                dependencies = []
+
+                operations = [
+                    ops.CreateModel(
+                        name='Post',
+                        fields=[
+                            ('id', fields.IntField(pk=True)),
+                            ('title', fields.CharField(max_length=200)),
+                            ('summary', fields.TextField(null=True)),
+                        ],
+                    ),
+                ]
+            """
         ),
         encoding="ascii",
     )
 
     (migrations_dir / "0002_runpython.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise.expressions import F",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "CALLS = []",
-                "",
-                "",
-                "async def populate_summary(apps, schema_editor) -> None:",
-                "    CALLS.append('forward')",
-                "    Post = apps.get_model('blog.Post')",
-                "    await Post.filter(summary=None).update(summary=F('title'))",
-                "",
-                "",
-                "async def reset_summary(apps, schema_editor) -> None:",
-                "    CALLS.append('reverse')",
-                "    Post = apps.get_model('blog.Post')",
-                "    await Post.all().update(summary=None)",
-                "",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = [('blog', '0001_initial')]",
-                "",
-                "    operations = [",
-                "        ops.RunPython(",
-                "            code=populate_summary,",
-                "            reverse_code=reset_summary,",
-                "        ),",
-                "    ]",
-                "",
-            ]
+        multiline_code(
+            """
+            from tortoise import migrations
+            from tortoise.expressions import F
+            from tortoise.migrations import operations as ops
+
+            CALLS = []
+
+
+            async def populate_summary(apps, schema_editor) -> None:
+                CALLS.append('forward')
+                Post = apps.get_model('blog.Post')
+                await Post.filter(summary=None).update(summary=F('title'))
+
+
+            async def reset_summary(apps, schema_editor) -> None:
+                CALLS.append('reverse')
+                Post = apps.get_model('blog.Post')
+                await Post.all().update(summary=None)
+
+
+            class Migration(migrations.Migration):
+                dependencies = [('blog', '0001_initial')]
+
+                operations = [
+                    ops.RunPython(
+                        code=populate_summary,
+                        reverse_code=reset_summary,
+                    ),
+                ]
+            """
         ),
         encoding="ascii",
     )
 
     (migrations_dir / "0003_rename_excerpt.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = [('blog', '0002_runpython')]",
-                "",
-                "    operations = [",
-                "        ops.RenameField(",
-                "            model_name='Post',",
-                "            old_name='summary',",
-                "            new_name='excerpt',",
-                "        ),",
-                "    ]",
-                "",
-            ]
+        multiline_code(
+            """
+            from tortoise import migrations
+            from tortoise.migrations import operations as ops
+
+            class Migration(migrations.Migration):
+                dependencies = [('blog', '0002_runpython')]
+
+                operations = [
+                    ops.RenameField(
+                        model_name='Post',
+                        old_name='summary',
+                        new_name='excerpt',
+                    ),
+                ]
+            """
         ),
         encoding="ascii",
     )
@@ -366,10 +365,22 @@ async def test_migration_apply_and_unapply_flags() -> None:
         def state_forward(self, app_label: str, state: State) -> None:
             self.calls.append("state_forward")
 
-        async def database_forward(self, app_label, old_state, new_state, state_editor):
+        async def database_forward(
+            self,
+            app_label: str,
+            old_state: State,
+            new_state: State,
+            state_editor: BaseSchemaEditor | None = None,
+        ):
             self.calls.append("database_forward")
 
-        async def database_backward(self, app_label, old_state, new_state, state_editor):
+        async def database_backward(
+            self,
+            app_label: str,
+            old_state: State,
+            new_state: State,
+            state_editor: BaseSchemaEditor | None = None,
+        ):
             self.calls.append("database_backward")
 
     class TestMigration(Migration):
