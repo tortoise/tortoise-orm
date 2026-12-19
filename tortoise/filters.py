@@ -103,6 +103,11 @@ def json_encoder(value: Any, instance: Model, field: Field) -> dict:
     return value
 
 
+def json_containment_encoder(value: Any, instance: Model, field: JSONField) -> str | None:
+    # A fragment can omit required keys of the stored document.
+    return field._encode_json(value)
+
+
 def array_encoder(value: Any | Sequence[Any], instance: Model, field: Field) -> Any:
     # Casting to the exact type of the field to avoid issues with psycopg that tries
     # to use the smallest possible type which can lead to errors,
@@ -384,11 +389,13 @@ def get_json_filter(field_name: str, source_field: str) -> dict[str, FilterInfoD
             "field": field_name,
             "source_field": source_field,
             "operator": json_contains,
+            "value_encoder": json_containment_encoder,
         },
         f"{field_name}__contained_by": {
             "field": field_name,
             "source_field": source_field,
             "operator": json_contained_by,
+            "value_encoder": json_containment_encoder,
         },
         f"{field_name}__filter": {
             "field": field_name,
