@@ -262,8 +262,7 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             column_mapping[db_field] = self.quote(db_field)
 
         if create_field and not isinstance(
-            create_field,
-            (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation),
+            create_field, (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation)
         ):
             db_field = create_field.source_field or create_field.model_field_name
             if create_field.default is not None:
