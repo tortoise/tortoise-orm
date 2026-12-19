@@ -92,21 +92,6 @@ def test_datetime_both_auto_bad():
         fields.DatetimeField(auto_now=True, auto_now_add=True)
 
 
-@pytest.mark.parametrize("kwargs", [{"auto_now": True}, {"auto_now_add": True}])
-def test_time_auto_value_runs_validators(kwargs):
-    """Generated TimeField values go through the configured validators."""
-
-    def reject(value):
-        raise ValidationError("rejected")
-
-    field = fields.TimeField(validators=[reject], **kwargs)
-    field.model_field_name = "t"
-    instance = SimpleNamespace(_saved_in_db=False, t=None)
-    with pytest.raises(ValidationError, match="rejected"):
-        field.to_db_value(None, instance)  # ty:ignore[invalid-argument-type]
-    assert instance.t is None
-
-
 @pytest.mark.asyncio
 async def test_datetime_create(db):
     """Test creating datetime fields and auto_now/auto_now_add behavior."""
@@ -1110,3 +1095,23 @@ def test_date_aware_datetime_uses_configured_timezone(enable_tz):
     value = datetime(2026, 12, 13, 23, 30, tzinfo=dt_timezone.utc)
     assert field.to_python_value(value) == date(2026, 12, 14)
     assert field.to_db_value(value, testmodels.DateFields) == date(2026, 12, 14)
+
+
+class TestDatetimeFieldValidateAutoValue:
+    field_cls: type[fields.DatetimeField | fields.TimeField] = fields.DatetimeField
+
+    @pytest.mark.parametrize("kwargs", [{"auto_now": True}, {"auto_now_add": True}])
+    def test_auto_now_validators_run_before_assignment(self, kwargs):
+        def reject(value):
+            raise ValidationError("rejected")
+
+        field = self.field_cls(validators=[reject], **kwargs)
+        field.model_field_name = "created"
+        instance = SimpleNamespace(_saved_in_db=False, created=None)
+        with pytest.raises(ValidationError, match="rejected"):
+            field.to_db_value(None, instance)  # ty:ignore[invalid-argument-type]
+        assert instance.created is None
+
+
+class TestTimeFieldValidateAutoValue(TestDatetimeFieldValidateAutoValue):
+    field_cls = fields.TimeField
