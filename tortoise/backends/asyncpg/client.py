@@ -122,8 +122,11 @@ class AsyncpgDBClient(BasePostgresClient):
             await transaction.start()
             try:
                 await connection.executemany(query, values)
-            except Exception:
-                await transaction.rollback()
+            except BaseException:
+                from anyio import CancelScope
+
+                with CancelScope(shield=True):
+                    await transaction.rollback()
                 raise
             else:
                 await transaction.commit()

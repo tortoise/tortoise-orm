@@ -138,8 +138,11 @@ class SqliteClient(BaseDBAsyncClient):
             await connection.execute("BEGIN")
             try:
                 await connection.executemany(query, values)
-            except Exception:
-                await connection.rollback()
+            except BaseException:
+                from anyio import CancelScope
+
+                with CancelScope(shield=True):
+                    await connection.rollback()
                 raise
             else:
                 await connection.commit()

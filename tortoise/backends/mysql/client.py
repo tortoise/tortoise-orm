@@ -209,8 +209,11 @@ class MySQLClient(BaseDBAsyncClient):
                     await connection.begin()
                     try:
                         await cursor.executemany(query, values)
-                    except Exception:
-                        await connection.rollback()
+                    except BaseException:
+                        from anyio import CancelScope
+
+                        with CancelScope(shield=True):
+                            await connection.rollback()
                         raise
                     else:
                         await connection.commit()

@@ -130,8 +130,11 @@ class ODBCClient(BaseDBAsyncClient, ABC):
             async with connection.cursor() as cursor:
                 try:
                     await cursor.executemany(query, values)
-                except Exception:
-                    await cursor.rollback()
+                except BaseException:
+                    from anyio import CancelScope
+
+                    with CancelScope(shield=True):
+                        await cursor.rollback()
                     raise
                 else:
                     await cursor.commit()
