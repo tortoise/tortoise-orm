@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import operator
 from collections.abc import Callable, Sequence
 from copy import copy
@@ -27,6 +28,26 @@ if TYPE_CHECKING:  # pragma: nocoverage
 
 
 TableCriterionTuple = tuple[Table, Criterion]
+MAX_IDENTIFIER_BYTES = 63
+
+
+def truncate_identifier(
+    identifier: str, max_bytes: int = MAX_IDENTIFIER_BYTES, separator: str = "_"
+) -> str:
+    """Shorten an SQL identifier alias so its UTF-8 encoding fits within ``max_bytes``.
+
+    The result is deterministic, but uniqueness is not guaranteed: two different identifiers
+    sharing a prefix could in theory get the same 8-hex-digit digest, so callers that need
+    unique aliases must check for collisions themselves.
+    """
+    encoded = identifier.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return identifier
+    digest = hashlib.sha256(encoded, usedforsecurity=False).hexdigest()[:8]
+    # Reserve bytes for separator + 8-char hex digest.
+    prefix_limit = max(max_bytes - len(separator.encode("utf-8")) - 8, 0)
+    prefix = encoded[:prefix_limit].decode("utf-8", errors="ignore")
+    return f"{prefix}{separator}{digest}"
 
 
 def get_joins_for_related_field(
@@ -37,7 +58,9 @@ def get_joins_for_related_field(
     related_table: Table = related_field.related_model._meta.basetable
     if isinstance(related_field, ManyToManyFieldInstance):
         through_table = Table(related_field.through, schema=related_field.through_schema)
-        related_table = related_table.as_(f"{table.get_table_name()}__{related_field_name}")
+        related_table = related_table.as_(
+            truncate_identifier(f"{table.get_table_name()}__{related_field_name}")
+        )
         required_joins.append(
             (
                 through_table,
@@ -59,7 +82,9 @@ def get_joins_for_related_field(
         )
 
         if table == related_table:
-            related_table = related_table.as_(f"{table.get_table_name()}__{related_field_name}")
+            related_table = related_table.as_(
+                truncate_identifier(f"{table.get_table_name()}__{related_field_name}")
+            )
         required_joins.append(
             (
                 related_table,
@@ -75,7 +100,9 @@ def get_joins_for_related_field(
         from_field = related_field.model._meta.fields_map[related_field.source_field]  # type: ignore
         from_field_source_field = from_field.source_field or from_field.model_field_name
 
-        related_table = related_table.as_(f"{table.get_table_name()}__{related_field_name}")
+        related_table = related_table.as_(
+            truncate_identifier(f"{table.get_table_name()}__{related_field_name}")
+        )
         required_joins.append(
             (
                 related_table,
@@ -122,7 +149,7 @@ def resolve_nested_field(
         related_table: Table = related_field.related_model._meta.basetable
         if isinstance(related_field, (ForeignKeyFieldInstance, ManyToManyFieldInstance)):
             related_table = related_table.as_(
-                f"{table.get_table_name()}__{iter_field.model_field_name}"
+                truncate_identifier(f"{table.get_table_name()}__{iter_field.model_field_name}")
             )
         table = related_table
 
@@ -139,11 +166,13 @@ def resolve_nested_field(
         if isinstance(related_field, BackwardFKRelation):
             if table == related_table:
                 related_table = related_table.as_(
-                    f"{table.get_table_name()}__{related_field.model_field_name}"
+                    truncate_identifier(
+                        f"{table.get_table_name()}__{related_field.model_field_name}"
+                    )
                 )
         elif isinstance(related_field, ManyToManyFieldInstance):
             related_table = related_table.as_(
-                f"{table.get_table_name()}__{related_field.model_field_name}"
+                truncate_identifier(f"{table.get_table_name()}__{related_field.model_field_name}")
             )
 
         term = related_table[related_field_meta.db_pk_column]
