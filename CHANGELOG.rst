@@ -7,6 +7,13 @@ Changelog
 1.2
 ===
 
+Unreleased
+----------
+
+Fixed
+^^^^^
+- ``MigrationGraph.leaf_nodes()``/``root_nodes()`` with an app label no longer treat an edge from another app as making that app leafless or rootless. ``migrate``/``plan`` for ``app.__latest__``/``app.__first__`` planned nothing (or rolled nothing back) when the app's newest migration was depended on from another app, or its first migration depended on another app. (#2307)
+
 1.2.0
 -----
 
