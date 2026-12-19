@@ -131,11 +131,12 @@ class TortoiseOperation(Operation):
         dry_run: bool,
         state_editor: BaseSchemaEditor | None = None,
     ) -> None:
-        old_state = state.clone() if (not dry_run and state_editor) else None
-        self.state_forward(app_label, state)
         if dry_run or not state_editor:
+            self.state_forward(app_label, state)
             return
-        await self.database_forward(app_label, old_state, state, state_editor)  # type: ignore[arg-type]
+        old_state = state.clone()
+        self.state_forward(app_label, state)
+        await self.database_forward(app_label, old_state, state, state_editor)
 
 
 class CreateModel(TortoiseOperation):
