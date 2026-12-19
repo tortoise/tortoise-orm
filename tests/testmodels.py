@@ -50,6 +50,7 @@ json_pydantic_default = TestSchemaForJSONField(foo=1, bar="baz")
 
 class Author(Model):
     name = fields.CharField(max_length=255)
+    id: int
 
 
 class Book(Model):
@@ -113,6 +114,7 @@ class Event(Model):
     reporter: fields.ForeignKeyNullableRelation[Reporter] = fields.ForeignKeyField(
         to=Reporter, null=True
     )
+    reporter_id: int | None  # Put it here to improve type hints
     participants: fields.ManyToManyRelation["Team"] = fields.ManyToManyField(
         "models.Team",
         related_name="events",
@@ -354,6 +356,12 @@ class TimeFields(Model):
     time_null = fields.TimeField(null=True)
 
 
+class TimeAutoFields(Model):
+    id = fields.IntField(primary_key=True)
+    time_auto = fields.TimeField(auto_now=True)
+    time_add = fields.TimeField(auto_now_add=True)
+
+
 class FloatFields(Model):
     id = fields.IntField(primary_key=True)
     floatnum = fields.FloatField()
@@ -389,7 +397,7 @@ class JSONFields(Model):
     """
 
     id = fields.IntField(primary_key=True)
-    data = fields.JSONField()  # type: ignore # Test cases where generics are not provided
+    data = fields.JSONField()  # type:ignore[var-annotated] # Test cases where generics are not provided
     data_null = fields.JSONField[dict | list](null=True)
     data_default = fields.JSONField[dict](default={"a": 1})
 
@@ -438,6 +446,10 @@ class M2MTwo(Model):
 class NoID(Model):
     name = fields.CharField(max_length=255, null=True)
     desc = fields.TextField(null=True)
+
+    # Tortoise adds an implicit primary key at runtime; this annotation only
+    # tells type checkers the attribute exists.
+    id: int | None
 
 
 class UniqueName(Model):
@@ -923,6 +935,7 @@ class Student(Model):
     school: fields.ForeignKeyRelation[School] = fields.ForeignKeyField(
         "models.School", related_name="students", to_field="id"
     )
+    school_id: int  # Put it here to improve type hints
 
 
 class Principal(Model):
