@@ -25,6 +25,7 @@ from tortoise.contrib.test.condition import NotEQ
 from tortoise.exceptions import (
     ConfigurationError,
     DoesNotExist,
+    IncompleteInstanceError,
     IntegrityError,
     MultipleObjectsReturned,
     ObjectDoesNotExistError,
@@ -34,6 +35,7 @@ from tortoise.exceptions import (
 )
 from tortoise.expressions import F, Q
 from tortoise.models import NoneAwaitable
+from tortoise.signals import Signals
 
 # ============================================================================
 # TestModelCreate
@@ -166,6 +168,46 @@ async def test_save_partial(tournament_model):
     n_mdl = await Tournament.get(id=tournament_model.id)
     assert n_mdl.name == "Test"
     assert n_mdl.desc == "Something"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("force_update", [False, True])
+async def test_save_partial_field_iterator(tournament_model, force_update):
+    partial = await Tournament.get(pk=tournament_model.pk).only("id", "name", "desc")
+    partial.name = "Updated"
+    partial.desc = "Local only"
+
+    await partial.save(update_fields=(field for field in ["name"]), force_update=force_update)
+
+    saved = await Tournament.get(pk=partial.pk)
+    assert saved.name == "Updated"
+    assert saved.desc is None
+
+
+@pytest.mark.asyncio
+async def test_save_partial_empty_field_iterator(tournament_model):
+    partial = await Tournament.get(pk=tournament_model.pk).only("id", "name")
+    with pytest.raises(IncompleteInstanceError, match="is a partial model"):
+        await partial.save(update_fields=iter(()))
+
+
+@pytest.mark.asyncio
+async def test_save_field_iterator_with_signals(tournament_model, monkeypatch):
+    seen = []
+
+    async def before_save(sender, instance, using_db, update_fields):
+        seen.append(tuple(update_fields))
+
+    async def after_save(sender, instance, created, using_db, update_fields):
+        seen.append(tuple(update_fields))
+
+    monkeypatch.setitem(Tournament._listeners[Signals.pre_save], Tournament, [before_save])
+    monkeypatch.setitem(Tournament._listeners[Signals.post_save], Tournament, [after_save])
+    tournament_model.name = "Updated"
+    await tournament_model.save(update_fields=iter(["name"]))
+
+    assert (await Tournament.get(pk=tournament_model.pk)).name == "Updated"
+    assert seen == [("name",), ("name",)]
 
 
 @pytest.mark.asyncio
