@@ -2,12 +2,11 @@
 
 Changelog
 
-
-1.1
+1.2
 ===
 
-Unreleased
-----------
+1.2.0
+-----
 
 Added
 ^^^^^
@@ -70,6 +69,13 @@ Fixed
 - Long ``select_related()`` / ``only()`` aliases on PostgreSQL are now truncated to the 63-byte identifier limit with a deterministic hash suffix, and mapped back to the original field names on read, preventing ``IndexError`` / ``AttributeError`` / column-key collisions. (#2459)
 - Fix ambiguous primary keys in ``QuerySet.contains()`` with related filters. Preserve joins when rebuilding queries after ``sql()`` or repeated execution, including filtered bulk updates. (#2456)
 - MySQL ``execute_query`` reads column names from ``cursor.description`` instead of the private ``cursor._result``, which asyncmy 0.3 may leave as ``None`` for buffered results. (#2461)
+- Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457,#2410)
+- Cyclic migration dependencies now raise ``CircularDependencyError`` instead of hanging with unbounded stack growth in ``forwards_plan()`` / ``backwards_plan()``. (#2455)
+- ``UnionQuery.offset()`` without a preceding ``limit()`` no longer fails with a syntax error on SQLite and MySQL. (#2467)
+
+
+1.1
+===
 
 1.1.9
 -----
