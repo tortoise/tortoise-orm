@@ -31,7 +31,6 @@ Changed
 
 Fixed
 ^^^^^
-- ``UnionQuery.offset()`` without a preceding ``limit()`` no longer fails with a syntax error on SQLite and MySQL.
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
@@ -74,6 +73,7 @@ Fixed
 - MySQL ``execute_query`` reads column names from ``cursor.description`` instead of the private ``cursor._result``, which asyncmy 0.3 may leave as ``None`` for buffered results. (#2461)
 - Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457,#2410)
 - Cyclic migration dependencies now raise ``CircularDependencyError`` instead of hanging with unbounded stack growth in ``forwards_plan()`` / ``backwards_plan()``. (#2455)
+- ``UnionQuery.offset()`` without a preceding ``limit()`` no longer fails with a syntax error on SQLite and MySQL. (#2467)
 
 1.1.9
 -----
