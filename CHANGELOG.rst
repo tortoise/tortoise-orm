@@ -4,12 +4,11 @@
 Changelog
 =========
 
-
-1.1
+1.2
 ===
 
-Unreleased
-----------
+1.2.0
+-----
 
 Added
 ^^^^^
@@ -74,6 +73,10 @@ Fixed
 - Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457,#2410)
 - Cyclic migration dependencies now raise ``CircularDependencyError`` instead of hanging with unbounded stack growth in ``forwards_plan()`` / ``backwards_plan()``. (#2455)
 - ``UnionQuery.offset()`` without a preceding ``limit()`` no longer fails with a syntax error on SQLite and MySQL. (#2467)
+
+
+1.1
+===
 
 1.1.9
 -----
