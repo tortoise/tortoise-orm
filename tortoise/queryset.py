@@ -2525,6 +2525,9 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             self._union_query = self._union_query.limit(self._limit)
 
         if self._offset is not None:
+            # SQLite and MySQL need a LIMIT for OFFSET to be valid, same as QuerySet.offset()
+            if self._limit is None and self._choose_db().capabilities.requires_limit:
+                self._union_query = self._union_query.limit(1000000)
             self._union_query = self._union_query.offset(self._offset)
 
     def __await__(self) -> Generator[Any, None, Sequence[MODEL]]:

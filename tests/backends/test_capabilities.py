@@ -33,7 +33,6 @@ async def test_immutability_1(db):
 @pytest.mark.asyncio
 async def test_connection_name(db):
     """Will fail with a ConfigurationError since connection 'other' does not exist."""
-    pass
 
 
 @requireCapability(dialect="sqlite")
@@ -41,7 +40,7 @@ async def test_connection_name(db):
 @pytest.mark.asyncio
 async def test_actually_runs(db):
     """Test that xfail actually runs."""
-    assert False
+    pytest.fail("Expected to fail")
 
 
 @pytest.mark.asyncio
