@@ -18,6 +18,8 @@ from tortoise.migrations.autodetector import MigrationAutodetector
 from tortoise.migrations.graph import MigrationKey
 from tortoise.migrations.writer import MigrationWriter
 
+pytestmark = pytest.mark.filterwarnings(r'ignore:Module "cli_.*\.models" has no models')
+
 
 @contextlib.contextmanager
 def _override_tortoise_apps(value: Any):

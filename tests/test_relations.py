@@ -278,9 +278,9 @@ async def test_self_ref_annotate(db):
     await Employee.create(name="2. Second H1", manager=root)
 
     root_ann = await Employee.get(name="Root").annotate(num_team_members=Count("team_members"))
-    assert root_ann.num_team_members == 2  # ty:ignore[unresolved-attribute]
+    assert root_ann.num_team_members == 2  # ty:ignore[missing-attribute]
     root_ann = await Employee.get(name="Loose").annotate(num_team_members=Count("team_members"))
-    assert root_ann.num_team_members == 0  # ty:ignore[unresolved-attribute]
+    assert root_ann.num_team_members == 0  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.asyncio
