@@ -7,6 +7,13 @@ Changelog
 1.2
 ===
 
+Unreleased
+----------
+
+Fixed
+^^^^^
+- Preserve the order of ``UNION`` and ``UNION ALL`` when chaining ``union()`` calls with different ``all`` arguments.
+
 1.2.0
 -----
 

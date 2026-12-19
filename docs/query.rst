@@ -388,6 +388,10 @@ Example usage:
 
     result = await qs1.union(qs2)
 
+Each call to ``union()`` uses its own ``all`` argument. For example,
+``qs1.union(qs2).union(qs3, all=True)`` removes duplicates from the first
+two QuerySets, then appends every row from ``qs3``.
+
 .. autoclass:: tortoise.queryset.UnionQuery
     :members:
     :inherited-members:
