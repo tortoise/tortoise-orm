@@ -16,6 +16,7 @@ Added
 - Support forward relation ``in`` and ``not_in`` filters with model instances. (#2323)
 - SQLite now persists ``TimeField`` values as ISO-8601 times. (#2297)
 - Accept libpq style multi-host PostgreSQL URLs such as ``postgres://user:pass@host1:5432,host2:5433/db`` for ``asyncpg`` and ``psycopg``; ``asyncpg`` used to fail resolving ``host1,host2`` as one name, and ``psycopg`` now also reads ``target_session_attrs``. (#2387)
+- ``Model.fetch_related()`` and ``Model.fetch_for_list()`` accept ``Prefetch`` objects, like ``QuerySet.prefetch_related()``, so a relation can be fetched with a custom QuerySet such as one from a non-default manager. (#2234)
 - Typed ``**kwargs`` on field constructors via PEP 692 (``Unpack[TypedDict]``), so IDEs and type checkers can autocomplete and validate common field arguments (This only affects type-hint checking results without affecting runtime behavior). (#2256)
 
 Changed

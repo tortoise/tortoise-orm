@@ -45,3 +45,21 @@ In the example above, you can never get the objects which status is equal to `0`
     self.assertIsNone(await ManagerModel.get_or_none(pk=m1.pk))
     self.assertIsNotNone(await ManagerModel.all_objects.get_or_none(pk=m1.pk))
     self.assertIsNotNone(await ManagerModel.get_or_none(pk=m2.pk))
+
+The default manager is also used when fetching related objects. To fetch a relation through
+another manager, pass a ``Prefetch`` object with a queryset from that manager:
+
+.. code-block:: python3
+
+    from tortoise.query_utils import Prefetch
+
+    class Control(Model):
+        item = fields.ForeignKeyField("models.ManagerModel")
+
+    control = await Control.first()
+    await control.fetch_related(Prefetch("item", queryset=ManagerModel.all_objects.all()))
+
+    # Same for querysets
+    await Control.all().prefetch_related(
+        Prefetch("item", queryset=ManagerModel.all_objects.all())
+    )
