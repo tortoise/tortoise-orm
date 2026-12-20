@@ -37,10 +37,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
         from typing_extensions import Unpack
 
     from ..models import Model
-    from ..timezone import (
-        AwareDateTime,
-        NaiveDateTime,
-    )
+    from ..timezone import AwareDateTime, NaiveDateTime
     from .base import FieldKwargs, FieldKwargsCommon, FieldKwargsNoPk, JSONFieldKwargs
 
 __all__ = (

@@ -81,87 +81,17 @@ def _write_runpython_migrations(tmp_path: Path, app_label: str) -> str:
     (migrations_dir / "__init__.py").write_text("", encoding="ascii")
 
     (migrations_dir / "0001_initial.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise import fields",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = []",
-                "",
-                "    operations = [",
-                "        ops.CreateModel(",
-                "            name='Post',",
-                "            fields=[",
-                "                ('id', fields.IntField(pk=True)),",
-                "                ('title', fields.CharField(max_length=200)),",
-                "                ('summary', fields.TextField(null=True)),",
-                "            ],",
-                "        ),",
-                "    ]",
-                "",
-            ]
-        ),
+        "from tortoise import migrations\nfrom tortoise import fields\nfrom tortoise.migrations import operations as ops\n\nclass Migration(migrations.Migration):\n    dependencies = []\n\n    operations = [\n        ops.CreateModel(\n            name='Post',\n            fields=[\n                ('id', fields.IntField(pk=True)),\n                ('title', fields.CharField(max_length=200)),\n                ('summary', fields.TextField(null=True)),\n            ],\n        ),\n    ]\n",
         encoding="ascii",
     )
 
     (migrations_dir / "0002_runpython.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise.expressions import F",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "CALLS = []",
-                "",
-                "",
-                "async def populate_summary(apps, schema_editor) -> None:",
-                "    CALLS.append('forward')",
-                "    Post = apps.get_model('blog.Post')",
-                "    await Post.filter(summary=None).update(summary=F('title'))",
-                "",
-                "",
-                "async def reset_summary(apps, schema_editor) -> None:",
-                "    CALLS.append('reverse')",
-                "    Post = apps.get_model('blog.Post')",
-                "    await Post.all().update(summary=None)",
-                "",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = [('blog', '0001_initial')]",
-                "",
-                "    operations = [",
-                "        ops.RunPython(",
-                "            code=populate_summary,",
-                "            reverse_code=reset_summary,",
-                "        ),",
-                "    ]",
-                "",
-            ]
-        ),
+        "from tortoise import migrations\nfrom tortoise.expressions import F\nfrom tortoise.migrations import operations as ops\n\nCALLS = []\n\n\nasync def populate_summary(apps, schema_editor) -> None:\n    CALLS.append('forward')\n    Post = apps.get_model('blog.Post')\n    await Post.filter(summary=None).update(summary=F('title'))\n\n\nasync def reset_summary(apps, schema_editor) -> None:\n    CALLS.append('reverse')\n    Post = apps.get_model('blog.Post')\n    await Post.all().update(summary=None)\n\n\nclass Migration(migrations.Migration):\n    dependencies = [('blog', '0001_initial')]\n\n    operations = [\n        ops.RunPython(\n            code=populate_summary,\n            reverse_code=reset_summary,\n        ),\n    ]\n",
         encoding="ascii",
     )
 
     (migrations_dir / "0003_rename_excerpt.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = [('blog', '0002_runpython')]",
-                "",
-                "    operations = [",
-                "        ops.RenameField(",
-                "            model_name='Post',",
-                "            old_name='summary',",
-                "            new_name='excerpt',",
-                "        ),",
-                "    ]",
-                "",
-            ]
-        ),
+        "from tortoise import migrations\nfrom tortoise.migrations import operations as ops\n\nclass Migration(migrations.Migration):\n    dependencies = [('blog', '0002_runpython')]\n\n    operations = [\n        ops.RenameField(\n            model_name='Post',\n            old_name='summary',\n            new_name='excerpt',\n        ),\n    ]\n",
         encoding="ascii",
     )
 

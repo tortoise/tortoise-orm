@@ -78,10 +78,10 @@ async def test_filter(db):
 @pytest.mark.asyncio
 async def test_f_expression_update(db):
     obj0 = await testmodels.DecimalFields.create(decimal=Decimal("1.23456"), decimal_nodec=18.7)
-    await obj0.filter(id=obj0.id).update(decimal=F("decimal") + Decimal("1"))
+    await obj0.filter(id=obj0.id).update(decimal=F("decimal") + Decimal(1))
     obj1 = await testmodels.DecimalFields.get(id=obj0.id)
     assert obj1.decimal == Decimal("2.2346")
-    await obj0.filter(id=obj0.id).update(decimal=Decimal("1") - F("decimal"))
+    await obj0.filter(id=obj0.id).update(decimal=Decimal(1) - F("decimal"))
     obj1 = await testmodels.DecimalFields.get(id=obj0.id)
     assert obj1.decimal == Decimal("-1.2346")
 
@@ -103,18 +103,18 @@ async def test_values_list(db):
 
 @pytest.mark.asyncio
 async def test_order_by(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
         await testmodels.DecimalFields.all().order_by("decimal").values_list("decimal", flat=True)
     )
-    assert values == [Decimal("0"), Decimal("9.99"), Decimal("27.27")]
+    assert values == [Decimal(0), Decimal("9.99"), Decimal("27.27")]
 
 
 @pytest.mark.asyncio
 async def test_aggregate_sum(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
@@ -127,7 +127,7 @@ async def test_aggregate_sum(db):
 
 @pytest.mark.asyncio
 async def test_aggregate_sum_with_f_expression(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
@@ -205,7 +205,7 @@ async def test_aggregate_sum_different_field_type_at_left_with_f_expression(db):
 
 @pytest.mark.asyncio
 async def test_aggregate_avg(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
@@ -218,7 +218,7 @@ async def test_aggregate_avg(db):
 
 @pytest.mark.asyncio
 async def test_aggregate_avg_with_f_expression(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
@@ -247,7 +247,7 @@ async def test_aggregate_avg_with_f_expression(db):
         .annotate(avg_decimal=Avg(F("decimal") + F("decimal_nodec")))
         .values("avg_decimal")
     )
-    assert values[0] == {"avg_decimal": Decimal("13")}
+    assert values[0] == {"avg_decimal": Decimal(13)}
 
     values = (
         await testmodels.DecimalFields.all()
@@ -259,7 +259,7 @@ async def test_aggregate_avg_with_f_expression(db):
 
 @pytest.mark.asyncio
 async def test_aggregate_max(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
@@ -272,7 +272,7 @@ async def test_aggregate_max(db):
 
 @pytest.mark.asyncio
 async def test_aggregate_max_with_f_expression(db):
-    await testmodels.DecimalFields.create(decimal=Decimal("0"), decimal_nodec=1)
+    await testmodels.DecimalFields.create(decimal=Decimal(0), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("9.99"), decimal_nodec=1)
     await testmodels.DecimalFields.create(decimal=Decimal("27.27"), decimal_nodec=1)
     values = (
@@ -301,7 +301,7 @@ async def test_aggregate_max_with_f_expression(db):
         .annotate(max_decimal=Max(F("decimal") + F("decimal_nodec")))
         .values("max_decimal")
     )
-    assert values[0] == {"max_decimal": Decimal("28")}
+    assert values[0] == {"max_decimal": Decimal(28)}
 
     values = (
         await testmodels.DecimalFields.all()

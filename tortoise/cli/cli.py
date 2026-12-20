@@ -91,7 +91,7 @@ def _launch_ipython_shell(namespace: dict[str, Any]) -> None:
 
     with contextlib.suppress(EOFError, ValueError):
         # Configure IPython for async/await support
-        from IPython.terminal.embed import InteractiveShellEmbed
+        from IPython.terminal.embed import InteractiveShellEmbed  # NOQA:T100
 
         model_names = [
             k for k in namespace if k not in ("Tortoise", "tortoise", "connections", "apps")
@@ -107,7 +107,7 @@ def _launch_ipython_shell(namespace: dict[str, Any]) -> None:
         )
 
         # Create IPython shell with async autoawait enabled
-        ipshell = InteractiveShellEmbed(
+        ipshell = InteractiveShellEmbed(  # NOQA:T100
             user_ns=namespace,
             banner1=banner,
         )
@@ -137,7 +137,7 @@ async def _launch_ptpython_shell(namespace: dict[str, Any]) -> None:
     print("Use 'await' directly for async operations (e.g., 'await YourModel.all()').\n")
 
     with contextlib.suppress(EOFError, ValueError):
-        await ptpython_embed(
+        await ptpython_embed(  # type:ignore[misc]
             globals=namespace,
             title="Tortoise Shell",
             vi_mode=True,
@@ -390,39 +390,24 @@ async def shell(ctx: CLIContext) -> None:
 
     config = _load_config(ctx)
 
-    # For IPython: Initialize context, prepare namespace, then launch synchronously
-    # IPython manages its own event loop for autoawait
-    if provider == ShellProvider.IPYTHON:
-        async with tortoise_cli_context(config) as tortoise_ctx:
-            # Prepare namespace with Tortoise context and useful imports
-            namespace = {
-                "Tortoise": Tortoise,
-                "tortoise": tortoise_ctx,
-                "apps": tortoise_ctx.apps,
-            }
-            # Add all models to namespace for easy access
-            if tortoise_ctx.apps:
-                for app_name, models_dict in tortoise_ctx.apps.items():
-                    for model_name, model_class in models_dict.items():
-                        namespace[model_name] = model_class
+    # Initialize context, prepare namespace, then launch synchronously
+    async with tortoise_cli_context(config) as tortoise_ctx:
+        # Prepare namespace with Tortoise context and useful imports
+        namespace = {
+            "Tortoise": Tortoise,
+            "tortoise": tortoise_ctx,
+            "apps": tortoise_ctx.apps,
+        }
+        # Add all models to namespace for easy access
+        if tortoise_ctx.apps:
+            for models_dict in tortoise_ctx.apps.values():
+                namespace.update(models_dict)
 
+        if provider == ShellProvider.IPYTHON:
             # Launch IPython synchronously - it will manage its own event loop
             _launch_ipython_shell(namespace)
-    else:
-        # ptpython works fine in async context
-        async with tortoise_cli_context(config) as tortoise_ctx:
-            # Prepare namespace with Tortoise context and useful imports
-            namespace = {
-                "Tortoise": Tortoise,
-                "tortoise": tortoise_ctx,
-                "apps": tortoise_ctx.apps,
-            }
-            # Add all models to namespace for easy access
-            if tortoise_ctx.apps:
-                for app_name, models_dict in tortoise_ctx.apps.items():
-                    for model_name, model_class in models_dict.items():
-                        namespace[model_name] = model_class
-
+        else:
+            # ptpython works fine in async context
             await _launch_ptpython_shell(namespace)
 
 
@@ -580,10 +565,7 @@ async def downgrade(
         raise utils.CLIUsageError(f"app_label is required. Available app labels: {available}")
     if not migration and "." in app_label:
         app_label, migration = app_label.split(".", 1)
-    if migration:
-        target = f"{app_label}.{migration}"
-    else:
-        target = f"{app_label}.__first__"
+    target = f"{app_label}.{migration or '__first__'}"
     await _run_migrate(
         ctx,
         app_label,

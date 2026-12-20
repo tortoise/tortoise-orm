@@ -7,7 +7,7 @@ from tests.testmodels import BenchmarkFewFields, BenchmarkManyFields
 
 def test_filter_few_fields(benchmark, few_fields_benchmark_dataset):
     loop = asyncio.get_event_loop()
-    levels = list(set([o.level for o in few_fields_benchmark_dataset]))
+    levels = list({o.level for o in few_fields_benchmark_dataset})
 
     @benchmark
     def bench():
@@ -19,7 +19,7 @@ def test_filter_few_fields(benchmark, few_fields_benchmark_dataset):
 
 def test_filter_many_filters(benchmark, many_fields_benchmark_dataset):
     loop = asyncio.get_event_loop()
-    levels = list(set([o.level for o in many_fields_benchmark_dataset]))
+    levels = list({o.level for o in many_fields_benchmark_dataset})
 
     @benchmark
     def bench():

@@ -290,7 +290,7 @@ async def tournament_with_events(db):
 @pytest.mark.asyncio
 async def test_only_advanced_exclude(db, tournament_with_events):
     """Test .only() combined with .exclude()"""
-    tournament, event1, event2 = tournament_with_events
+    tournament, _event1, _event2 = tournament_with_events
     events = await Event.filter(tournament=tournament).exclude(name="Event 2").only("name")
     assert len(events) == 1
     assert events[0].name == "Event 1"
@@ -311,7 +311,7 @@ async def test_only_advanced_limit(db, tournament_with_events):
 @pytest.mark.asyncio
 async def test_only_advanced_distinct(db, tournament_with_events):
     """Test .only() combined with .distinct()"""
-    tournament, event1, event2 = tournament_with_events
+    tournament, _event1, _event2 = tournament_with_events
     # Create duplicate event names
     await Event.create(name="Event 1", tournament=tournament)
 

@@ -162,14 +162,14 @@ def test_describe_non_serializable_without_db_default():
 def test_deconstruct_without_db_default():
     f = fields.IntField()
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert "db_default" not in kwargs
 
 
 def test_deconstruct_with_db_default_int():
     f = fields.IntField(db_default=42)
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert "db_default" in kwargs
     assert kwargs["db_default"] == 42
 
@@ -177,14 +177,14 @@ def test_deconstruct_with_db_default_int():
 def test_deconstruct_with_db_default_str():
     f = fields.CharField(max_length=100, db_default="hello")
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert kwargs["db_default"] == "hello"
 
 
 def test_deconstruct_with_db_default_none():
     f = fields.IntField(null=True, db_default=None)
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert "db_default" in kwargs
     assert kwargs["db_default"] is None
 
@@ -192,7 +192,7 @@ def test_deconstruct_with_db_default_none():
 def test_deconstruct_with_db_default_zero():
     f = fields.IntField(db_default=0)
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert "db_default" in kwargs
     assert kwargs["db_default"] == 0
 
@@ -200,7 +200,7 @@ def test_deconstruct_with_db_default_zero():
 def test_deconstruct_with_db_default_false():
     f = fields.BooleanField(db_default=False)
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert "db_default" in kwargs
     assert kwargs["db_default"] is False
 
@@ -208,7 +208,7 @@ def test_deconstruct_with_db_default_false():
 def test_deconstruct_with_both_default_and_db_default():
     f = fields.IntField(default=1, db_default=2)
     f.model_field_name = "test_field"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert kwargs["default"] == 1
     assert kwargs["db_default"] == 2
 
@@ -763,7 +763,7 @@ def test_deconstruct_with_now():
     n = Now()
     f = fields.DatetimeField(db_default=n)
     f.model_field_name = "created"
-    path, args, kwargs = f.deconstruct()
+    _path, _args, kwargs = f.deconstruct()
     assert kwargs["db_default"] is n
 
 

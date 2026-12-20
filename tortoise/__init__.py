@@ -428,7 +428,7 @@ class Tortoise(metaclass=_TortoiseMeta):
     def star_password(connections_config: dict) -> str:
         # Mask passwords to hide sensitive information in logs output
         passwords = []
-        for _name, info in connections_config.items():
+        for info in connections_config.values():
             if isinstance(info, str):
                 info = expand_db_url(info)
             if (password := info.get("credentials", {}).get("password")) and isinstance(
@@ -584,17 +584,17 @@ def run_async(coro: Coroutine, *, verbose: bool = False) -> None:
         portal.call(main)
 
 
-__version__ = "1.1.9"
+__version__ = "1.2.0"
 
 __all__ = [
     "BackwardFKRelation",
     "BackwardOneToOneRelation",
-    "Model",
+    "BaseDBAsyncClient",
     "ForeignKeyFieldInstance",
     "ManyToManyFieldInstance",
+    "Model",
     "OneToOneFieldInstance",
     "Tortoise",
-    "BaseDBAsyncClient",
     "TortoiseConfig",
     "__version__",
     "connections",

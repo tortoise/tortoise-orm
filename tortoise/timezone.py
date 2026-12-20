@@ -18,23 +18,31 @@ else:
 try:
     from ciso8601 import parse_datetime
 except ImportError:  # pragma: nocoverage
+    try:
+        # Keep `iso8601` for compatibility, falling back to `python-dateutil`, which is far more popular.
+        # Both are optional: unnecessary when all datetime strings are already ISO-formatted or `ciso8601` is installed.
+        from iso8601 import parse_date as _iso8601_parse  # ty:ignore[import-not-found]
+
+        _fallback_parse: Callable[[str], datetime] | None = functools.partial(
+            _iso8601_parse, default_timezone=None
+        )
+    except ImportError:
+        try:
+            from dateutil.parser import isoparse as _fallback_parse
+        except ImportError:
+            _fallback_parse = None
 
     def parse_datetime(datetime_string: str) -> datetime:
         try:
             return datetime.fromisoformat(datetime_string)
-        except ValueError as e:
-            try:
-                # Fallback chain (fastest first):
-                #   1. ciso8601      (C, fastest)             — used above if available
-                #   2. fromisoformat (C-accelerated on 3.11+) — used here
-                #   3. iso8601       (pure Python, slow)      — last resort only
-                # iso8601 is optional: it is unnecessary when all datetime strings are
-                # already ISO-formatted, or when ciso8601 is installed.
-                from iso8601 import parse_date as _fallback_parse
-
-                return _fallback_parse(datetime_string, default_timezone=None)
-            except ImportError as err:
-                raise e from err
+        except ValueError:
+            # Fallback chain (fastest first):
+            #   1. ciso8601                (C, fastest)             — used above if available
+            #   2. fromisoformat           (C-accelerated on 3.11+) — used here
+            #   3. iso8601/python-dateutil (pure Python, slow)      — last resort only
+            if _fallback_parse is None:
+                raise
+            return _fallback_parse(datetime_string)
 
 
 AwareDateTime: TypeAlias = Annotated[datetime, "Aware datetime, e.g.: datetime.now(UTC)"]

@@ -26,7 +26,7 @@ def get_annotations(cls: type[Model], method: Callable | None = None) -> dict[st
         if Tortoise.apps:
             for app_models in Tortoise.apps.values():
                 localns.update(app_models)
-    except Exception:  # nosec B110
+    except Exception:  # NOQA:S110 # nosec B110
         pass
     try:
         return get_type_hints(method or cls, localns=localns)

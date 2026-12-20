@@ -194,7 +194,7 @@ def render_value(value: Any, imports: ImportManager) -> str:
             imports.add_from(module_name, name)
             func_ref = name
         imports.add_module("functools")
-        return f"functools.partial({', '.join([func_ref, parts]) if parts else func_ref})"
+        return f"functools.partial({f'{func_ref}, {parts}' if parts else func_ref})"
     # Check type before inspect.isfunction (classes are callable too)
     if isinstance(value, type):
         if value.__module__ == "builtins":

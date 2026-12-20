@@ -134,7 +134,7 @@ class Index:
     def __hash__(self) -> int:
         return hash((tuple(self.fields), self.name, tuple(self.expressions)))
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         return type(self) is type(other) and self.__dict__ == other.__dict__
 
 

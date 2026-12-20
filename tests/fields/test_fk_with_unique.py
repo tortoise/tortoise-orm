@@ -129,7 +129,7 @@ async def test_student__unfetched_contains(db):
         NoValuesFetched,
         match="No values were fetched for this relation, first use .fetch_related()",
     ):
-        "a" in school.students  # pylint: disable=W0104
+        _ = "a" in school.students  # pylint: disable=W0104
 
 
 @pytest.mark.asyncio
