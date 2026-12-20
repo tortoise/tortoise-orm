@@ -186,6 +186,9 @@ disallow_untyped_defs = false
 module = ["conftest", "tortoise.backends.base.client"]
 disallow_untyped_defs = false
 
+[tool.ty.rules]
+incompatible-attribute-override = "ignore"
+
 [tool.flake8]
 ignore = "E203,E501,W503,DAR101,DAR201,DAR402"
 max-line-length = 100

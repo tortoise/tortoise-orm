@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from functools import total_ordering
 from typing import TYPE_CHECKING
 
+from tortoise.migrations.exceptions import CircularDependencyError
+
 if TYPE_CHECKING:
     from tortoise.migrations.migration import Migration
 
@@ -139,15 +141,25 @@ class MigrationGraph:
     def _iterative_dfs(self, start: Node, *, forwards: bool) -> list[MigrationKey]:
         visited: list[MigrationKey] = []
         visited_set: set[Node] = set()
+        visiting: set[Node] = set()
+        path: list[Node] = []
         stack: list[tuple[Node, bool]] = [(start, False)]
         while stack:
             node, processed = stack.pop()
-            if node in visited_set:
-                continue
             if processed:
+                visiting.remove(node)
+                path.pop()
                 visited_set.add(node)
                 visited.append(node.key)
                 continue
+            if node in visited_set:
+                continue
+            if node in visiting:
+                cycle_start = path.index(node)
+                cycle = " -> ".join(str(n.key) for n in [*path[cycle_start:], node])
+                raise CircularDependencyError(f"Circular migration dependency detected: {cycle}")
+            visiting.add(node)
+            path.append(node)
             stack.append((node, True))
             neighbors = node.parents if forwards else node.children
             stack.extend((n, False) for n in sorted(neighbors))

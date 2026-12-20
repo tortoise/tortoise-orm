@@ -4,12 +4,11 @@
 Changelog
 =========
 
-
-1.1
+1.2
 ===
 
-Unreleased
-----------
+1.2.0
+-----
 
 Added
 ^^^^^
@@ -20,10 +19,14 @@ Added
 
 Changed
 ^^^^^
+- **Breaking changes**: Always store aware datetime values with six-digit microseconds on SQLite, in UTC when ``use_tz=True``, and in the configured ``TIMEZONE`` when ``use_tz=False``. (#2413)
+- Store aware datetimes in the configured ``TIMEZONE`` for PostgreSQL ``TIMESTAMPTZ`` and Oracle ``TIMESTAMP WITH TIME ZONE`` when ``use_tz=False``; differs from previous releases only when the configured ``TIMEZONE`` is not the host's local timezone. (#2413)
+- ``tortoise.timezone.now`` returns a naive datetime in the configured ``TIMEZONE`` instead of the host's local time when ``use_tz=False``; callers see no difference when the two match. (#2413)
 - ``MigrationRecorder.applied_migrations()`` now checks for the migrations table before querying history, allowing catalog lookup errors to propagate while retaining the empty-list fallback for history query errors. (#2382)
 - ``parse_datetime`` now prefers the C-accelerated ``datetime.fromisoformat``, only falling back to ``iso8601`` for formats it can't parse. (#2363)
 - ``URLValidator(allowed_schemes=[])`` now rejects every scheme instead of disabling the allowlist; omit ``allowed_schemes`` or pass ``None`` for the previous behavior. (#2394)
 - ``EmailValidator([])`` now rejects every domain instead of disabling the allowlist; omit ``allowed_domains`` or pass ``None`` for the previous behavior. (#2422)
+- The SQLite ``time`` adapter now writes six-digit microseconds, matching the ``datetime`` adapter. Values previously stored as ``'09:00:00'`` will now serialise as ``'09:00:00.000000'``; string comparisons stay consistent across the two formats. (#2446)
 
 Fixed
 ^^^^^
@@ -62,7 +65,18 @@ Fixed
 - The ``accel`` extra now installs ``ciso8601`` on Windows; the platform guard was there because earlier releases had no Windows wheels, and 2.4.1 ships them for Python 3.10–3.15. (#2433)
 - Assigning ``Model | None`` (or ``None``) to a ``ForeignKeyNullableRelation`` or ``OneToOneNullableRelation`` attribute no longer fails type checking with pyright (This only affects type-hint checking results without affecting runtime behavior). (#2426)
 - ``QuerySet.last()`` now respects ``Meta.ordering`` when the query has no explicit ordering or annotations. (#2440)
-- docs: show how to combine ``annotate()`` with ``values()`` / ``values_list()``, including aggregates over related models. (#2447)
+- ``DateField`` now converts ``datetime.datetime`` inputs to ``date``, so instances created with a ``datetime`` no longer keep that type while database reads return ``date``. (#2451)
+- Fields inherited from a mixin or abstract model are now copied per subclass, so a ``ForeignKeyField`` ``source_field`` no longer leaks into other models sharing it. (#2444)
+- ``TimeField(auto_now=True)`` / ``auto_now_add=True`` with ``use_tz=True`` now stores an aware UTC time on aware columns (PostgreSQL ``TIMETZ``, SQLite ``TIME``) instead of dropping the offset, which made asyncpg reject writes and SQLite / psycopg shift naive wall time by the configured ``TIMEZONE``. (#2446)
+- Fix ambiguous primary keys in ``QuerySet.contains()`` with related filters. Preserve joins when rebuilding queries after ``sql()`` or repeated execution, including filtered bulk updates. (#2456)
+- MySQL ``execute_query`` reads column names from ``cursor.description`` instead of the private ``cursor._result``, which asyncmy 0.3 may leave as ``None`` for buffered results. (#2461)
+- Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457,#2410)
+- Cyclic migration dependencies now raise ``CircularDependencyError`` instead of hanging with unbounded stack growth in ``forwards_plan()`` / ``backwards_plan()``. (#2455)
+- ``UnionQuery.offset()`` without a preceding ``limit()`` no longer fails with a syntax error on SQLite and MySQL. (#2467)
+
+
+1.1
+===
 
 1.1.9
 -----
