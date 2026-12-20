@@ -10,8 +10,28 @@ Changelog
 1.2.0
 -----
 
+Breaking Changes
+^^^^^^^^^^^^^^^^
+``JSONField[T]`` previously used ``T`` only for type hints. With Pydantic v2
+installed, the ORM now validates and converts values on reads and writes by
+default. Existing rows can raise ``pydantic.ValidationError`` on read. (#2448)
+
+- ``JSONField[dict]`` and ``JSONField[list]`` check the outer container only.
+  An array in a ``dict`` field or an object in a ``list`` field now fails validation.
+- ``JSONField[Settings]`` with a Pydantic ``BaseModel`` subclass now returns
+  ``Settings`` instances instead of dictionaries, even without ``field_type``.
+  Writes must also satisfy the model.
+- ``JSONField[dict[str, int]]`` and ``JSONField[list[Settings]]`` now validate
+  each entry. Values may be converted (e.g. ``"2"`` to ``2``) or rejected.
+
+Use ``JSONField[T](validate=False)`` to keep the type hints and generated
+schema while reading and writing raw JSON without enforcing ``T`` in the ORM.
+Use ``JSONField()`` to keep the previous untyped behaviour. If both ``T`` and
+``field_type`` are supplied, conflicting declarations raise ``ConfigurationError``.
+
 Added
 ^^^^^
+- ``JSONField[T]()`` now uses ``T`` in generated Pydantic and OpenAPI schemas. Type checkers infer ``T | None`` for ``null=True``. (#2448)
 - Support forward relation ``in`` and ``not_in`` filters with model instances. (#2323)
 - SQLite now persists ``TimeField`` values as ISO-8601 times. (#2297)
 - Accept libpq style multi-host PostgreSQL URLs such as ``postgres://user:pass@host1:5432,host2:5433/db`` for ``asyncpg`` and ``psycopg``; ``asyncpg`` used to fail resolving ``host1,host2`` as one name, and ``psycopg`` now also reads ``target_session_attrs``. (#2387)

@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal, get_args
 
 import pytest
 import pytest_asyncio
-from pydantic import ConfigDict, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from tests.testmodels import (
     Address,
@@ -1395,6 +1395,42 @@ async def test_event_unsorted(db, pydantic_setup):
         "alias",
         "address",
     ]
+
+
+def test_generic_json_field_schema() -> None:
+    class Settings(BaseModel):
+        theme: Literal["light", "dark"]
+
+    class UserSettings(Model):
+        settings = fields.JSONField[Settings]()
+        history = fields.JSONField[list[Settings]]()
+        counts = fields.JSONField[dict[str, int]]()
+        optional = fields.JSONField[Settings](null=True)
+
+    schema = pydantic_model_creator(UserSettings, exclude_readonly=True).model_json_schema()
+    props = schema["properties"]
+    assert props["settings"]["$ref"] == "#/$defs/Settings"
+    assert props["history"]["items"] == {"$ref": "#/$defs/Settings"}
+    assert props["counts"]["additionalProperties"] == {"type": "integer"}
+    assert props["optional"]["anyOf"] == [{"$ref": "#/$defs/Settings"}, {"type": "null"}]
+    assert "optional" not in schema["required"]
+    assert schema["$defs"]["Settings"]["properties"]["theme"]["enum"] == ["light", "dark"]
+
+
+def test_json_validation_opt_out_keeps_pydantic_schema() -> None:
+    class Settings(BaseModel):
+        count: int
+
+    class LegacyUser(Model):
+        settings = fields.JSONField[Settings](validate=False)
+
+    user = LegacyUser(settings={"count": "many"})
+    assert isinstance(user.settings, dict)
+    assert user.settings["count"] == "many"
+    user_in = pydantic_model_creator(LegacyUser, exclude_readonly=True)
+    assert user_in.model_json_schema()["properties"]["settings"]["$ref"] == "#/$defs/Settings"
+    with pytest.raises(ValidationError, match="settings.count"):
+        user_in.model_validate(user)
 
 
 @pytest.mark.asyncio

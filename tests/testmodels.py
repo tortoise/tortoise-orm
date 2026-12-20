@@ -406,9 +406,7 @@ class JSONFields(Model):
     data_validate = fields.JSONField[dict | list](null=True, validators=[raise_if_not_dict_or_list])
 
     # Test cases where generics are provided and the type is a pydantic base model
-    data_pydantic = fields.JSONField[TestSchemaForJSONField](
-        default=json_pydantic_default, field_type=TestSchemaForJSONField
-    )
+    data_pydantic = fields.JSONField[TestSchemaForJSONField](default=json_pydantic_default)
 
     # Test cases where encoders are provided
     data_decimal = fields.JSONField[dict | list](null=True, encoder=DecimalEncoder.dumps)
