@@ -51,6 +51,7 @@ json_pydantic_default = TestSchemaForJSONField(foo=1, bar="baz")
 class Author(Model):
     name = fields.CharField(max_length=255)
     id: int
+    books: fields.ReverseRelation["Book"]
 
 
 class Book(Model):
