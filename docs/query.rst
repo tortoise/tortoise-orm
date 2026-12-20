@@ -178,23 +178,36 @@ QuerySet also supports aggregation and database functions through ``.annotate()`
     await Tournament.annotate(desc_clean=Coalesce('desc', '')).filter(desc_clean='')
 
 Annotations can also be combined with ``values()`` and ``values_list()``, including
-aggregations over related models. The join and grouping are still done in one query:
+aggregations over related models. The join and grouping are still done in one query.
+
+The examples below use the ``Author`` / ``Book`` models (``Book.author`` is a
+``ForeignKeyField`` with ``related_name="books"``, and ``Book.rating`` is a
+``FloatField``).
 
 .. code-block:: python3
 
     from tortoise.functions import Avg, Count
 
-    # Given "Autumn Cup" with two events (prizes 100 and 50) and "Winter Cup" without events:
+    # Given "Author A" with two books (ratings 4.0 and 5.0) and "Author B" without any book:
 
-    # [{'name': 'Autumn Cup', 'events_count': 2}, {'name': 'Winter Cup', 'events_count': 0}]
-    await Tournament.annotate(events_count=Count('events')).values('name', 'events_count')
+    # [{'name': 'Author A', 'books_count': 2}, {'name': 'Author B', 'books_count': 0}]
+    await Author.annotate(books_count=Count('books')).values('name', 'books_count')
 
-    # [('Autumn Cup', 2), ('Winter Cup', 0)]
-    await Tournament.annotate(events_count=Count('events')).values_list('name', 'events_count')
+    # [('Author A', 2), ('Author B', 0)]
+    await Author.annotate(books_count=Count('books')).values_list('name', 'books_count')
 
-    # Aggregates over a field of the related model use the double underscore syntax
-    # [{'name': 'Autumn Cup', 'avg_prize': Decimal('75.00')}, {'name': 'Winter Cup', 'avg_prize': None}]
-    await Tournament.annotate(avg_prize=Avg('events__prize')).values('name', 'avg_prize')
+    # Aggregates over a field of the related model use the double underscore syntax.
+    # Use the relation name ("books") directly -- not "books__book".
+    # [{'name': 'Author A', 'avg_rating': 4.5}, {'name': 'Author B', 'avg_rating': None}]
+    await Author.annotate(avg_rating=Avg('books__rating')).values('name', 'avg_rating')
+
+    # ``flat=True`` is only valid when a single field is selected:
+    # [2, 0]
+    await Author.annotate(books_count=Count('books')).values_list('books_count', flat=True)
+
+    # Selecting more than one field with ``flat=True`` raises TypeError:
+    # "You can flat value_list only if contains one field"
+    # await Author.annotate(books_count=Count('books')).values_list('name', 'books_count', flat=True)
 
 Check `examples <https://github.com/tortoise/tortoise-orm/tree/master/examples>`_ to see it all in work
 
