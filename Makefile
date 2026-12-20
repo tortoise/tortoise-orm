@@ -29,7 +29,7 @@ deps:
 deps_with_asyncmy:
 	uv sync --reinstall-package tortoise-orm --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc --extra asyncmy $(options)
 
-check: deps build _check
+check: build _check
 _check:
 	uv run --frozen ruff format --check $(checkfiles) || (echo "Please run 'make style' to auto-fix style issues" && false)
 	uv run --frozen ruff check $(checkfiles)
@@ -41,12 +41,12 @@ _style:
 	uv run --frozen ruff format $(checkfiles)
 	uv run --frozen ruff check --fix $(checkfiles)
 
-lint: deps build _lint
+lint: build _lint
 _lint:
 	$(MAKE) _style
 	$(MAKE) _codeqc
 
-codeqc: deps build _codeqc
+codeqc: build _codeqc
 _codeqc:
 	uv run --frozen mypy $(checkfiles)
 	uv run --frozen bandit -c pyproject.toml -r $(checkfiles)
@@ -96,19 +96,19 @@ testall: deps _testall
 
 ci: check _testall
 
-.PHONY: docs build publish
+.PHONY: docs build
 
 docs:
 	rm -fR ./build
 	uv sync --frozen --inexact --no-dev --no-install-project --group docs
 	uv run --frozen sphinx-build -M html docs build
 
-build:
+build: deps
 	rm -fR dist/
 	uv build
 
 _build:
 	uv build --offline --clear
 
-publish: deps build
+publish: deps _build
 	uv run --frozen twine upload dist/*
