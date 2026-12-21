@@ -175,7 +175,7 @@ async def test_unfetched_contains(db, uuid_models):
         NoValuesFetched,
         match="No values were fetched for this relation, first use .fetch_related()",
     ):
-        "a" in tour.children  # pylint: disable=W0104
+        _ = "a" in tour.children  # pylint: disable=W0104
 
 
 @pytest.mark.asyncio

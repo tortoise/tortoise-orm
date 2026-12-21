@@ -7,6 +7,13 @@ Changelog
 1.2
 ===
 
+Unreleased
+----------
+
+Fixed
+^^^^^
+- Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+
 1.2.0
 -----
 
