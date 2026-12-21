@@ -191,8 +191,8 @@ directly. This is more efficient for bulk operations but database-specific.
 
 .. code-block:: python
 
-    from tortoise.migrations import RunSQL
     from tortoise.migrations.migration import Migration
+    from tortoise.migrations.operations import RunSQL
 
     class Migration(Migration):
         dependencies = [("models", "0001_initial")]
@@ -236,7 +236,8 @@ Example combining both:
 
 .. code-block:: python
 
-    from tortoise.migrations import RunPython, RunSQL
+    from tortoise.migrations import RunPython
+    from tortoise.migrations.operations import RunSQL
     from decimal import Decimal
 
     async def calculate_totals(apps, schema_editor):

@@ -55,9 +55,9 @@ You can also create related objects directly through the reverse ForeignKey rela
 .. code-block:: python3
 
     # Create a related object automatically setting the foreign key
-    new_event = await team.events.create(name='New Event')
+    new_event = await tournament.events.create(name='New Event')
     # Equivalent to:
-    # new_event = await Event.create(name='New Event', team=team)
+    # new_event = await Event.create(name='New Event', tournament=tournament)
 
 QuerySet
 ========
@@ -120,7 +120,16 @@ query around related entities:
     await Team.filter(events__id__in=[1,2,3])
 
     # Gets all tournaments where teams with "junior" in their name are participating
-    await Tournament.filter(event__participants__name__icontains='junior').distinct()
+    await Tournament.filter(events__participants__name__icontains='junior').distinct()
+
+Forward foreign key and one-to-one relations support ``in`` and ``not_in`` with
+related model instances or referenced values. Model instances use the relation's
+``to_field`` when it points to a unique field other than the primary key.
+
+.. code-block:: python3
+
+    await Event.filter(tournament__in=[first_tournament, second_tournament])
+    await Event.filter(tournament__not_in=[first_tournament])
 
 
 Usually you not only want to filter by related data, but also get that related data as well.
@@ -167,6 +176,38 @@ QuerySet also supports aggregation and database functions through ``.annotate()`
     await Tournament.annotate(name_upper=Upper('name')).filter(name_upper='TOURNAMENT')
     await Tournament.annotate(name_lower=Lower('name')).filter(name_lower='tournament')
     await Tournament.annotate(desc_clean=Coalesce('desc', '')).filter(desc_clean='')
+
+Annotations can also be combined with ``values()`` and ``values_list()``, including
+aggregations over related models. The join and grouping are still done in one query.
+
+The examples below use the ``Author`` / ``Book`` models (``Book.author`` is a
+``ForeignKeyField`` with ``related_name="books"``, and ``Book.rating`` is a
+``FloatField``).
+
+.. code-block:: python3
+
+    from tortoise.functions import Avg, Count
+
+    # Given "Author A" with two books (ratings 4.0 and 5.0) and "Author B" without any book:
+
+    # [{'name': 'Author A', 'books_count': 2}, {'name': 'Author B', 'books_count': 0}]
+    await Author.annotate(books_count=Count('books')).values('name', 'books_count')
+
+    # [('Author A', 2), ('Author B', 0)]
+    await Author.annotate(books_count=Count('books')).values_list('name', 'books_count')
+
+    # Aggregates over a field of the related model use the double underscore syntax.
+    # Use the relation name ("books") directly -- not "books__book".
+    # [{'name': 'Author A', 'avg_rating': 4.5}, {'name': 'Author B', 'avg_rating': None}]
+    await Author.annotate(avg_rating=Avg('books__rating')).values('name', 'avg_rating')
+
+    # ``flat=True`` is only valid when a single field is selected:
+    # [2, 0]
+    await Author.annotate(books_count=Count('books')).values_list('books_count', flat=True)
+
+    # Selecting more than one field with ``flat=True`` raises TypeError:
+    # "You can flat value_list only if contains one field"
+    # await Author.annotate(books_count=Count('books')).values_list('name', 'books_count', flat=True)
 
 Check `examples <https://github.com/tortoise/tortoise-orm/tree/master/examples>`_ to see it all in work
 
