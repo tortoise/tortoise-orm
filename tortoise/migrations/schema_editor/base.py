@@ -4,9 +4,11 @@ from hashlib import sha256
 from typing import cast
 
 from tortoise.backends.base.client import BaseDBAsyncClient
+from tortoise.exceptions import BaseORMException
 from tortoise.fields.base import Field
 from tortoise.fields.relational import ForeignKeyFieldInstance, ManyToManyFieldInstance
 from tortoise.indexes import Index
+from tortoise.log import logger
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.schema_editor.data import ModelSqlData
 from tortoise.models import Model
@@ -811,10 +813,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 )
                 if introspected:
                     return introspected[0]
-            except Exception:  # nosec B110
+            except (BaseORMException, AttributeError, ValueError):
                 # Introspection unavailable (FakeClient, no connection, etc.)
                 # Fall back to deterministic name
                 pass
+            except Exception as e:  # nosec B110
+                logger.debug("Introspection unavailable: %s", e)
         return deterministic_name
 
     async def add_index(self, model: type[Model], index: Index) -> None:

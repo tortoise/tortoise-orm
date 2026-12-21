@@ -309,10 +309,19 @@ async def test_check_loop_returns_true_on_same_loop():
     assert client._check_loop() is True
 
 
+@pytest.fixture
+def new_asyncio_event_loop():
+    loop = asyncio.new_event_loop()
+    try:
+        yield loop
+    finally:
+        loop.close()
+
+
 @pytest.mark.asyncio
-async def test_check_loop_returns_false_on_different_loop():
+async def test_check_loop_returns_false_on_different_loop(new_asyncio_event_loop):
     client = Mock(spec=BaseDBAsyncClient)
-    client._bound_loop = asyncio.new_event_loop()
+    client._bound_loop = new_asyncio_event_loop
     client._check_loop = BaseDBAsyncClient._check_loop.__get__(client)
     assert client._check_loop() is False
 

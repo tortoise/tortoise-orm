@@ -13,6 +13,7 @@ Unreleased
 Fixed
 ^^^^^
 - Long ``select_related()`` / ``only()`` aliases on PostgreSQL are now truncated to the 63-byte identifier limit with a deterministic hash suffix, and mapped back to the original field names on read, preventing ``IndexError`` / ``AttributeError`` / column-key collisions. (#2459)
+- Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
 
 1.2.0
 -----
