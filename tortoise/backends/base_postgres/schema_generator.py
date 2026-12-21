@@ -88,11 +88,15 @@ class BasePostgresSchemaGenerator(BaseSchemaGenerator):
         )
 
     def _partial_unique_index_sqls(self, model: type[Model], safe: bool) -> list[str]:
+        constraints = getattr(model._meta, "constraints", None)
+        if not constraints:
+            return []
+
         from tortoise.migrations.constraints import UniqueConstraint
 
         exists = "IF NOT EXISTS " if safe else ""
         sqls: list[str] = []
-        for constraint in getattr(model._meta, "constraints", None) or ():
+        for constraint in constraints:
             if not isinstance(constraint, UniqueConstraint) or not constraint.condition:
                 continue
             resolved_fields = self._resolve_fields_to_columns(model, constraint.fields)

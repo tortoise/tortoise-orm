@@ -237,6 +237,10 @@ class BaseSchemaGenerator(SchemaQuotingMixin):
 
     def _table_constraint_sqls(self, model: type[Model]) -> list[str]:
         """In-table UNIQUE/CHECK clauses from ``Meta.constraints``."""
+        constraints = getattr(model._meta, "constraints", None)
+        if not constraints:
+            return []
+
         from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 
         sqls: list[str] = []
@@ -244,7 +248,7 @@ class BaseSchemaGenerator(SchemaQuotingMixin):
             tuple(self._resolve_fields_to_columns(model, fields))
             for fields in (model._meta.unique_together or ())
         }
-        for constraint in getattr(model._meta, "constraints", None) or ():
+        for constraint in constraints:
             if isinstance(constraint, UniqueConstraint):
                 if constraint.condition:
                     continue
