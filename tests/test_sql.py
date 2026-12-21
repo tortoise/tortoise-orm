@@ -233,15 +233,21 @@ async def test_bulk_update(sql_context):
 
 
 def test_bulk_update_params_inline(sql_context):
+    _, dialect, _ = sql_context
     objects = [IntFields(id=11, intnum=101), IntFields(id=22, intnum=202)]
     query = IntFields.filter(intnum__gte=100).bulk_update(objects, fields=["intnum"], batch_size=1)
 
-    parameterized = query.sql()
-    first, second = query.sql(params_inline=True).split(";")
-    assert "101" in first and "202" in second
-    assert "100" in first and "100" in second
-    assert "101" not in parameterized and "202" not in parameterized
-    assert query.sql() == parameterized
+    statements = query.sql(params_inline=True).split(";")
+    assert len(statements) == 2
+    for sql, obj in zip(statements, objects, strict=True):
+        value = f"CAST({obj.intnum} AS INT)" if dialect == "postgres" else str(obj.intnum)
+        expected = (
+            f'UPDATE "intfields" SET "intnum"=CASE WHEN "id"={obj.id} THEN {value} END '
+            f'WHERE "intnum">=100 AND "id" IN ({obj.id})'
+        )
+        if dialect == "mysql":
+            expected = expected.replace('"', "`")
+        assert sql == expected
 
 
 @pytest.mark.asyncio

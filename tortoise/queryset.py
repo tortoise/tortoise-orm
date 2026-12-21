@@ -2140,7 +2140,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         self._batch_size = batch_size
         self._queries: list[QueryBuilder] = []
 
-    def _make_queries(self, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
+    def _make_queries(self, *, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
         if not self._objects or not self.fields:
             return []
         self._queries = []
