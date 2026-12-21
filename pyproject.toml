@@ -237,6 +237,11 @@ extend-select = [
     "RUF100", # https://docs.astral.sh/ruff/rules/#ruff-specific-rules-ruf
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/**/test_*.py" = [
+    "FURB157", # [*] Verbose expression in `Decimal` constructor
+]
+
 [tool.ruff.lint.isort]
 extra-standard-library = ["tomllib"]
 

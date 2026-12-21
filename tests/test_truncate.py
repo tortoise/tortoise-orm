@@ -122,8 +122,9 @@ async def test_truncate_raises_when_apps_not_loaded(db_simple):
     from tortoise.context import get_current_context
 
     ctx = get_current_context()
+    assert ctx is not None
     saved_apps = ctx._apps
-    ctx._apps = {}
+    ctx._apps = {}  # ty:ignore[invalid-assignment]
     try:
         with pytest.raises(ValueError, match="apps are not loaded"):
             await truncate_all_models()
