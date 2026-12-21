@@ -97,14 +97,19 @@ def escape_None(value: None, mapping=None) -> str:
 
 
 def escape_timedelta(obj: timedelta, mapping=None) -> str:
-    seconds = int(obj.seconds) % 60
-    minutes = int(obj.seconds // 60) % 60
-    hours = int(obj.seconds // 3600) % 24 + int(obj.days) * 24
+    # A negative timedelta keeps its sign in ``days`` only (seconds and
+    # microseconds are always non-negative), so format the absolute value
+    # and prepend the sign instead of splitting the normalized fields.
+    sign = ""
+    if obj < timedelta(0):
+        sign = "-"
+        obj = -obj
+    minutes, seconds = divmod(obj.seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    hours += obj.days * 24
     if obj.microseconds:
-        fmt = "'{0:02d}:{1:02d}:{2:02d}.{3:06d}'"
-    else:
-        fmt = "'{0:02d}:{1:02d}:{2:02d}'"
-    return fmt.format(hours, minutes, seconds, obj.microseconds)
+        return f"'{sign}{hours:02d}:{minutes:02d}:{seconds:02d}.{obj.microseconds:06d}'"
+    return f"'{sign}{hours:02d}:{minutes:02d}:{seconds:02d}'"
 
 
 def escape_time(obj: datetime.datetime, mapping=None) -> str:
