@@ -56,6 +56,10 @@ class BaseExecutor:
         self.prefetch_map = prefetch_map or {}
         self._prefetch_queries = prefetch_queries or {}
         self.select_related_idx = select_related_idx
+        # Per-query contract: related_alias_map must be passed fresh on every
+        # execute_select() call and never reused across queries (or stored in
+        # EXECUTOR_CACHE), as different queries can truncate distinct aliases
+        # into the same hash/counter keys.
         self.related_alias_map = related_alias_map
         key = (self.db.connection_name, self.model._meta.schema, self.model._meta.db_table)
         if key not in EXECUTOR_CACHE:

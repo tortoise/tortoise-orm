@@ -97,7 +97,12 @@ async def long_alias_db():
 
 @contextmanager
 def _simulate_postgres_identifier_truncation(db: Any):
-    """Simulate PostgreSQL's 63-byte NAMEDATALEN truncation on returned column keys."""
+    """Simulate PostgreSQL's 63-byte NAMEDATALEN truncation on returned column keys.
+
+    63 bytes is PostgreSQL's compiled-in default (``NAMEDATALEN - 1``) and is not
+    configurable at runtime, so tests use ``MAX_IDENTIFIER_BYTES`` directly instead of
+    querying it dynamically.
+    """
     original_execute_query = db.execute_query
 
     async def truncated_execute_query(query: str, values: list | None = None):

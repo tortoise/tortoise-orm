@@ -36,9 +36,10 @@ def truncate_identifier(
 ) -> str:
     """Shorten an SQL identifier alias so its UTF-8 encoding fits within ``max_bytes``.
 
-    The result is deterministic, but uniqueness is not guaranteed: two different identifiers
-    sharing a prefix could in theory get the same 8-hex-digit digest, so callers that need
-    unique aliases must check for collisions themselves.
+    The result is deterministic, but does NOT guarantee uniqueness: an 8-hex-char hash
+    collision is negligible yet theoretically possible. Table-alias truncation in this
+    module relies on the digest directly without a collision retry loop, unlike related
+    column aliases in ``QuerySet._make_related_column_alias``.
     """
     encoded = identifier.encode("utf-8")
     if len(encoded) <= max_bytes:
