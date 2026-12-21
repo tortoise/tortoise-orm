@@ -89,6 +89,7 @@ def q(name: str, dialect: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.filterwarnings("ignore:Unknown table:Warning:aiomysql\\.cursors")
 @pytest.mark.asyncio
 async def test_create_model_and_delete_model(db_isolated):
     """CreateModel creates a real table; DeleteModel drops it."""
@@ -356,6 +357,7 @@ async def test_remove_field(db_isolated):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_article', dialect)}")
 
 
+@pytest.mark.filterwarnings("ignore:Unknown table:Warning:aiomysql\\.cursors")
 @pytest.mark.asyncio
 async def test_rename_model(db_isolated):
     """RenameModel renames a table in the real database.

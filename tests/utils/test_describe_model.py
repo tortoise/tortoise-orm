@@ -43,8 +43,8 @@ UNION_DICT_LIST = union_annotation("dict", "list")
 async def test_describe_models_all_serializable(db):
     val = Tortoise.describe_models()
     json.dumps(val)
-    assert "models.SourceFields" in val.keys()
-    assert "models.Event" in val.keys()
+    assert "models.SourceFields" in val
+    assert "models.Event" in val
 
 
 @pytest.mark.asyncio
@@ -52,8 +52,8 @@ async def test_describe_models_all_not_serializable(db):
     val = Tortoise.describe_models(serializable=False)
     with pytest.raises(TypeError, match="not JSON serializable"):
         json.dumps(val)
-    assert "models.SourceFields" in val.keys()
-    assert "models.Event" in val.keys()
+    assert "models.SourceFields" in val
+    assert "models.Event" in val
 
 
 # Tests that don't require database connection (TestDescribeModel - SimpleTestCase equivalent)
