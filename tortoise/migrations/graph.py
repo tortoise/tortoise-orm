@@ -34,7 +34,9 @@ class Node:
     def __lt__(self, other: object) -> bool:
         if isinstance(other, Node):
             return self.key < other.key
-        return self.key < other  # type: ignore[operator]
+        if not isinstance(other, MigrationKey):
+            return NotImplemented
+        return self.key < other
 
     def __hash__(self) -> int:
         return hash(self.key)
@@ -133,7 +135,7 @@ class MigrationGraph:
         return self._filter_boundary_keys("children", app_label)
 
     @staticmethod
-    def _has_related_node(related: set[Node], app_label: str | None) -> bool:
+    def _has_related_node(related: set[Node], app_label: str) -> bool:
         # For a single-app request only same-app edges decide whether that app has a root or
         # a leaf: an app whose newest migration is depended on from another app, or whose
         # first migration depends on another app, still has its own target.
