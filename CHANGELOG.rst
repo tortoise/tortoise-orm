@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
 - Preserve the order of ``UNION`` and ``UNION ALL`` when chaining ``union()`` calls with different ``all`` arguments.
 
 1.2.0
