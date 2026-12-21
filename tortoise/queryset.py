@@ -2140,7 +2140,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         self._batch_size = batch_size
         self._queries: list[QueryBuilder] = []
 
-    def _make_queries(self) -> list[tuple[str, list[Any]]]:
+    def _make_queries(self, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
         if not self._objects or not self.fields:
             return []
         self._queries = []
@@ -2174,6 +2174,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                 query = query.set(field, case)
             query = query.where(pk.isin(pk_list))
             self._queries.append(query)
+        if params_inline:
+            return [(query.get_sql(), []) for query in self._queries]
         return [query.get_parameterized_sql() for query in self._queries]
 
     async def _execute_many(self, queries_with_params: list[tuple[str, list[Any]]]) -> int:
@@ -2189,7 +2191,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
 
     def sql(self, params_inline=False) -> str:
         self._choose_db_if_not_chosen()
-        queries = self._make_queries()
+        queries = self._make_queries(params_inline=params_inline)
         return ";".join(sql for sql, _ in queries)
 
 

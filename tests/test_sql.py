@@ -232,6 +232,18 @@ async def test_bulk_update(sql_context):
     assert sql == expected
 
 
+def test_bulk_update_params_inline(sql_context):
+    objects = [IntFields(id=11, intnum=101), IntFields(id=22, intnum=202)]
+    query = IntFields.filter(intnum__gte=100).bulk_update(objects, fields=["intnum"], batch_size=1)
+
+    parameterized = query.sql()
+    first, second = query.sql(params_inline=True).split(";")
+    assert "101" in first and "202" in second
+    assert "100" in first and "100" in second
+    assert "101" not in parameterized and "202" not in parameterized
+    assert query.sql() == parameterized
+
+
 @pytest.mark.asyncio
 async def test_bulk_update_multiple_fields(sql_context):
     db, dialect, is_psycopg = sql_context
