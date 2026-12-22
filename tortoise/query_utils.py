@@ -51,6 +51,10 @@ def truncate_identifier(
     return f"{prefix}{separator}{digest}"
 
 
+def _make_related_table_alias(table: Table, related_name: str) -> str:
+    return truncate_identifier(f"{table.get_table_name()}__{related_name}")
+
+
 def get_joins_for_related_field(
     table: Table, related_field: RelationalField, related_field_name: str
 ) -> list[TableCriterionTuple]:
@@ -59,9 +63,7 @@ def get_joins_for_related_field(
     related_table: Table = related_field.related_model._meta.basetable
     if isinstance(related_field, ManyToManyFieldInstance):
         through_table = Table(related_field.through, schema=related_field.through_schema)
-        related_table = related_table.as_(
-            truncate_identifier(f"{table.get_table_name()}__{related_field_name}")
-        )
+        related_table = related_table.as_(_make_related_table_alias(table, related_field_name))
         required_joins.append(
             (
                 through_table,
@@ -83,9 +85,7 @@ def get_joins_for_related_field(
         )
 
         if table == related_table:
-            related_table = related_table.as_(
-                truncate_identifier(f"{table.get_table_name()}__{related_field_name}")
-            )
+            related_table = related_table.as_(_make_related_table_alias(table, related_field_name))
         required_joins.append(
             (
                 related_table,
@@ -101,9 +101,7 @@ def get_joins_for_related_field(
         from_field = related_field.model._meta.fields_map[related_field.source_field]  # type: ignore
         from_field_source_field = from_field.source_field or from_field.model_field_name
 
-        related_table = related_table.as_(
-            truncate_identifier(f"{table.get_table_name()}__{related_field_name}")
-        )
+        related_table = related_table.as_(_make_related_table_alias(table, related_field_name))
         required_joins.append(
             (
                 related_table,
@@ -150,7 +148,7 @@ def resolve_nested_field(
         related_table: Table = related_field.related_model._meta.basetable
         if isinstance(related_field, (ForeignKeyFieldInstance, ManyToManyFieldInstance)):
             related_table = related_table.as_(
-                truncate_identifier(f"{table.get_table_name()}__{iter_field.model_field_name}")
+                _make_related_table_alias(table, iter_field.model_field_name)
             )
         table = related_table
 
@@ -167,13 +165,11 @@ def resolve_nested_field(
         if isinstance(related_field, BackwardFKRelation):
             if table == related_table:
                 related_table = related_table.as_(
-                    truncate_identifier(
-                        f"{table.get_table_name()}__{related_field.model_field_name}"
-                    )
+                    _make_related_table_alias(table, related_field.model_field_name)
                 )
         elif isinstance(related_field, ManyToManyFieldInstance):
             related_table = related_table.as_(
-                truncate_identifier(f"{table.get_table_name()}__{related_field.model_field_name}")
+                _make_related_table_alias(table, related_field.model_field_name)
             )
 
         term = related_table[related_field_meta.db_pk_column]
