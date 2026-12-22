@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import operator
 from typing import Any
 
@@ -42,15 +41,8 @@ def mysql_json_contains(field: Term, value: str) -> Criterion:
     return JSONContains(field, ValueWrapper(value))
 
 
-def mysql_json_contained_by(field: Term, value_str: str) -> JSONContains | None:
-    values = json.loads(value_str)
-    contained_by = None
-    for value in values:
-        if contained_by is None:
-            contained_by = JSONContains(field, ValueWrapper(json.dumps([value])))
-        else:
-            contained_by |= JSONContains(field, ValueWrapper(json.dumps([value])))  # type:ignore[assignment]
-    return contained_by
+def mysql_json_contained_by(field: Term, value: str) -> Criterion:
+    return JSONContains(ValueWrapper(value), field)
 
 
 def _mysql_json_is_null(left: Term, is_null: bool) -> Criterion:

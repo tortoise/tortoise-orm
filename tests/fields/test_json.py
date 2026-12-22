@@ -148,6 +148,26 @@ async def test_list_contained_by(db):
 
 @requireCapability(dialect=In("mysql", "postgres"))
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (["text", "tortoise"], [["text"], []]),
+        (["text", "other", "msg"], [["text"], ["text", "other"], []]),
+        ([], [[]]),
+        ({"a": 1, "b": 2, "c": 3}, [{"a": 1}, {"a": 1, "b": 2}]),
+        ({"a": 2, "b": 2}, []),
+    ],
+)
+async def test_contained_by_requires_every_item(db, value, expected):
+    """Test JSON contained_by excludes data with items missing from the value."""
+    for data in (["text"], ["text", "other"], [], {"a": 1}, {"a": 1, "b": 2}):
+        await testmodels.JSONFields.create(data=data)
+    objs = await testmodels.JSONFields.filter(data__contained_by=value).order_by("id")
+    assert [obj.data for obj in objs] == expected
+
+
+@requireCapability(dialect=In("mysql", "postgres"))
+@pytest.mark.asyncio
 async def test_filter(db):
     """Test JSON filter with nested data."""
     obj0 = await testmodels.JSONFields.create(
