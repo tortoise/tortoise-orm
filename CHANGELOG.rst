@@ -16,6 +16,7 @@ Fixed
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
 - Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
 - Honor explicit ``generated`` on enum primary keys instead of overriding it. Explicit ``generated=False`` may need a migration; omitted options keep previous defaults. (#2418)
+- Accept ``sslmode`` in PostgreSQL database URLs and credentials for ``asyncpg`` and ``psycopg``; it used to raise ``TypeError`` for an unexpected keyword argument. (#1376)
 
 1.2.0
 -----

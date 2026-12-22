@@ -45,6 +45,12 @@ class AsyncpgDBClient(BasePostgresClient):
         if self.application_name:
             self.server_settings["application_name"] = self.application_name
 
+        extra = self.extra.copy()
+        sslmode = extra.pop("sslmode", None)
+        if sslmode and not extra.get("ssl"):
+            # asyncpg.create_pool() takes the libpq sslmode names through its ssl argument
+            extra["ssl"] = sslmode
+
         self._template = {
             "host": self.host,
             "port": self.port,
@@ -55,7 +61,7 @@ class AsyncpgDBClient(BasePostgresClient):
             "connection_class": self.connection_class,
             "loop": self.loop,
             "server_settings": self.server_settings,
-            **self.extra,
+            **extra,
         }
         try:
             # asyncpg resolves a callable password itself, once per new connection

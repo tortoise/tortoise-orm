@@ -100,6 +100,8 @@ class PsycopgClient(postgres_client.BasePostgresClient):
 
         extra = self.extra.copy()
         extra.setdefault("timeout", self.default_timeout)
+        if sslmode := extra.pop("sslmode", None):
+            self.server_settings["sslmode"] = sslmode
         ssl: SSLContext = extra.pop("ssl", None)
         if ssl:
             if isinstance(ssl, SSLContext) and ssl.check_hostname:

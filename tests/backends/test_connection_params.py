@@ -356,6 +356,65 @@ async def test_psycopg_target_session_attrs_in_server_settings():
     assert "target_session_attrs=primary" in create_pool.await_args.kwargs["conninfo"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("sslmode=disable", "disable"),
+        ("sslmode=verify-full", "verify-full"),
+        ("ssl=false&sslmode=require", "require"),
+        ("ssl=true&sslmode=disable", True),
+    ],
+)
+async def test_asyncpg_url_sslmode(query, expected):
+    try:
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient
+    except ImportError:
+        pytest.skip("asyncpg not installed")
+
+    credentials = expand_db_url(f"postgres://u:p@h1/test?{query}")["credentials"]
+    client = AsyncpgDBClient(connection_name="models", **credentials)
+    with patch(
+        "tortoise.backends.asyncpg.client.asyncpg.create_pool", new=AsyncMock()
+    ) as create_pool:
+        # The client can connect more than once, e.g. to create the database first
+        for with_db in (False, True):
+            await client.create_connection(with_db=with_db)
+            assert create_pool.await_args is not None
+            assert create_pool.await_args.kwargs["ssl"] == expected
+            assert "sslmode" not in create_pool.await_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("sslmode=disable", "disable"),
+        ("sslmode=verify-full", "verify-full"),
+        ("ssl=false&sslmode=require", "require"),
+        ("ssl=true&sslmode=disable", "require"),
+    ],
+)
+async def test_psycopg_url_sslmode(query, expected):
+    try:
+        from tortoise.backends.psycopg.client import PsycopgClient
+    except ImportError:
+        pytest.skip("psycopg not installed")
+
+    credentials = expand_db_url(f"psycopg://u:p@h1/test?{query}")["credentials"]
+    client = PsycopgClient(connection_name="models", **credentials)
+    with (
+        patch.object(PsycopgClient, "create_pool", new=AsyncMock()) as create_pool,
+        patch.object(PsycopgClient, "_post_connect", new=AsyncMock()),
+    ):
+        for with_db in (False, True):
+            await client.create_connection(with_db=with_db)
+            assert create_pool.await_args is not None
+            assert f"sslmode={expected}" in create_pool.await_args.kwargs["conninfo"].split()
+            assert "sslmode" not in create_pool.await_args.kwargs
+            await client.close()
+
+
 def test_postgres_client_keeps_single_host_types() -> None:
     try:
         from tortoise.backends.asyncpg.client import AsyncpgDBClient
