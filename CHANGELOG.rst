@@ -13,6 +13,9 @@ Unreleased
 Fixed
 ^^^^^
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+- ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
+- Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
+- Honor explicit ``generated`` on enum primary keys instead of overriding it. Explicit ``generated=False`` may need a migration; omitted options keep previous defaults. (#2418)
 - Preserve the order of ``UNION`` and ``UNION ALL`` when chaining ``union()`` calls with different ``all`` arguments.
 
 1.2.0
@@ -1433,8 +1436,8 @@ Breaking Changes:
 0.13.4
 ------
 - Assigning to the FK field will correctly set the associated db-field
-- Reading a nullalble FK field can now be None
-- Nullalble FK fields reverse-FK is now also nullable
+- Reading a nullable FK field can now be None
+- Nullable FK fields reverse-FK is now also nullable
 - Deleting a nullable FK field sets it to None
 
 0.13.3

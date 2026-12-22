@@ -49,12 +49,18 @@ class BaseExecutor:
         select_related_idx: (
             list[tuple[type[Model], int, str, type[Model], Iterable[str | None]]] | None
         ) = None,
+        related_alias_map: dict[str, str] | None = None,
     ) -> None:
         self.model = model
         self.db: BaseDBAsyncClient = db
         self.prefetch_map = prefetch_map or {}
         self._prefetch_queries = prefetch_queries or {}
         self.select_related_idx = select_related_idx
+        # Per-query contract: related_alias_map must be passed fresh on every
+        # execute_select() call and never reused across queries (or stored in
+        # EXECUTOR_CACHE), as different queries can truncate distinct aliases
+        # into the same hash/counter keys.
+        self.related_alias_map = related_alias_map
         key = (self.db.connection_name, self.model._meta.schema, self.model._meta.db_table)
         if key not in EXECUTOR_CACHE:
             self.regular_columns, columns = self._prepare_insert_columns()
@@ -115,8 +121,9 @@ class BaseExecutor:
     ) -> list:
         _, raw_results = await self.db.execute_query(sql, values)
         instance_list = []
-        if self.select_related_idx:
-            _split_cache: dict[str, str] = {}
+        _split_cache: dict[str, str] = {}
+        if self.select_related_idx and self.related_alias_map:
+            _split_cache = dict(self.related_alias_map)
         for row_idx, row in enumerate(raw_results):
             if row_idx != 0 and row_idx % CHUNK_SIZE == 0:
                 # Forcibly yield to the event loop to avoid blocking the event loop

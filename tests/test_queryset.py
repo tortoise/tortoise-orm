@@ -499,7 +499,7 @@ async def test_latest(db, intfields_data):
         await IntFields.all().latest()
 
     with pytest.raises(FieldError):
-        await IntFields.all().latest("some_unkown_field")
+        await IntFields.all().latest("some_unknown_field")
 
 
 @pytest.mark.asyncio
@@ -530,7 +530,7 @@ async def test_earliest(db, intfields_data):
         await IntFields.all().earliest()
 
     with pytest.raises(FieldError):
-        await IntFields.all().earliest("some_unkown_field")
+        await IntFields.all().earliest("some_unknown_field")
 
 
 @pytest.mark.asyncio
