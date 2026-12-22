@@ -1193,7 +1193,8 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._db = _db if _db else queryset._db
         return queryset
 
-    def _make_related_column_alias(self, table_name: str, field_name: str) -> str:
+    def _make_related_column_alias(self, table: Table, field_name: str) -> str:
+        table_name = table.get_table_name()
         alias = f"{table_name}.{field_name}"
         if len(alias.encode("utf-8")) <= MAX_IDENTIFIER_BYTES:
             return alias
@@ -1234,7 +1235,7 @@ class QuerySet(AwaitableQuery[MODEL]):
                 self.query = self.query.select(
                     *[
                         table[related_field].as_(
-                            self._make_related_column_alias(table.get_table_name(), related_field)
+                            self._make_related_column_alias(table, related_field)
                         )
                         for related_field in related_fields
                     ]
@@ -1324,7 +1325,7 @@ class QuerySet(AwaitableQuery[MODEL]):
                 added_paths.add(path)
             self.query = self.query.select(
                 *[
-                    table[field].as_(self._make_related_column_alias(table.get_table_name(), field))
+                    table[field].as_(self._make_related_column_alias(table, field))
                     for field in data_fields
                 ]
             )
