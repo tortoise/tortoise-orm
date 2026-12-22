@@ -980,7 +980,7 @@ class IntEnumFieldInstance(SmallIntField):
         for item in enum_type:
             try:
                 value = int(item.value)
-            except ValueError as e:
+            except (TypeError, ValueError) as e:
                 raise ConfigurationError("IntEnumField only supports integer enums!") from e
             if not minimum <= value < 32768:
                 raise ConfigurationError(
@@ -997,8 +997,7 @@ class IntEnumFieldInstance(SmallIntField):
         self.enum_type = enum_type
 
     def to_python_value(self, value: int | None) -> IntEnum | None:
-        value = self.enum_type(value) if value is not None else None
-        return value
+        return self.enum_type(value) if value is not None else None
 
     def to_db_value(self, value: IntEnum | None | int, instance: type[Model] | Model) -> int | None:
         if isinstance(value, IntEnum):
