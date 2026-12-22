@@ -305,7 +305,7 @@ async def test_group_by_requiring_nested_joins(db):
 
 
 @pytest.mark.asyncio
-async def test_group_by_ambigious_column(db):
+async def test_group_by_ambiguous_column(db):
     tournament_first = await Tournament.create(name="Tournament 1")
     tournament_second = await Tournament.create(name="Tournament 2")
 

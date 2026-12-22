@@ -26,7 +26,7 @@ async def test_empty(db):
 class MyPydanticModel(BaseModel):
     name: str
     idx: Index
-    model_config = dict(arbitrary_types_allowed=True)
+    model_config = {"arbitrary_types_allowed": True}
 
 
 @pytest.mark.asyncio
