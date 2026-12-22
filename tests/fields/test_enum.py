@@ -98,7 +98,7 @@ async def test_int_enum_values_list(db):
 
 def test_int_enum_char_fails():
     with pytest.raises(ConfigurationError, match="IntEnumField only supports integer enums!"):
-        IntEnumField(testmodels.Currency)
+        IntEnumField(testmodels.Currency)  # ty:ignore[invalid-argument-type]
 
 
 def test_int_enum_range1_fails():
