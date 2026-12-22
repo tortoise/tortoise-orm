@@ -4,12 +4,21 @@
 Changelog
 =========
 
-
-1.1
+1.2
 ===
 
 Unreleased
 ----------
+
+Fixed
+^^^^^
+- Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+- ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
+- Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
+- Honor explicit ``generated`` on enum primary keys instead of overriding it. Explicit ``generated=False`` may need a migration; omitted options keep previous defaults. (#2418)
+
+1.2.0
+-----
 
 Added
 ^^^^^
@@ -20,8 +29,14 @@ Added
 
 Changed
 ^^^^^
+- **Breaking changes**: Always store aware datetime values with six-digit microseconds on SQLite, in UTC when ``use_tz=True``, and in the configured ``TIMEZONE`` when ``use_tz=False``. (#2413)
+- Store aware datetimes in the configured ``TIMEZONE`` for PostgreSQL ``TIMESTAMPTZ`` and Oracle ``TIMESTAMP WITH TIME ZONE`` when ``use_tz=False``; differs from previous releases only when the configured ``TIMEZONE`` is not the host's local timezone. (#2413)
+- ``tortoise.timezone.now`` returns a naive datetime in the configured ``TIMEZONE`` instead of the host's local time when ``use_tz=False``; callers see no difference when the two match. (#2413)
 - ``MigrationRecorder.applied_migrations()`` now checks for the migrations table before querying history, allowing catalog lookup errors to propagate while retaining the empty-list fallback for history query errors. (#2382)
 - ``parse_datetime`` now prefers the C-accelerated ``datetime.fromisoformat``, only falling back to ``iso8601`` for formats it can't parse. (#2363)
+- ``URLValidator(allowed_schemes=[])`` now rejects every scheme instead of disabling the allowlist; omit ``allowed_schemes`` or pass ``None`` for the previous behavior. (#2394)
+- ``EmailValidator([])`` now rejects every domain instead of disabling the allowlist; omit ``allowed_domains`` or pass ``None`` for the previous behavior. (#2422)
+- The SQLite ``time`` adapter now writes six-digit microseconds, matching the ``datetime`` adapter. Values previously stored as ``'09:00:00'`` will now serialise as ``'09:00:00.000000'``; string comparisons stay consistent across the two formats. (#2446)
 
 Fixed
 ^^^^^
@@ -45,13 +60,33 @@ Fixed
 - Parse false boolean values in database URL options correctly. (#2377)
 - Reject domain names with trailing newlines in ``DomainNameValidator``. (#2386)
 - ``QuerySet.exists()`` now respects ``limit()`` and ``offset()``, so ``limit(0)`` or an offset past the last row returns ``False``. (#2389)
-- Respect an explicitly empty ``allowed_schemes`` list in ``URLValidator``. (#2394)
 - Respect the root ``max_recursion`` limit when generating nested Pydantic models. (#2400)
 - ``TextField(null=True)`` now narrows to ``TextField[str | None]`` instead of staying ``TextField[str]``. (#2218)
 - docs: fix relation accessors in model and query examples. (#2411)
+- docs: point the PydanticMeta options reference to ``PydanticMetaData``. (#2430)
+- docs: import ``RunSQL`` from ``tortoise.migrations.operations`` in the migration guide. (#2431)
 - Match email domain allowlists without regard to case. (#2403)
 - Allow ``sql_mode=`` in MySQL database URLs to clear the default SQL mode, including connection setup with aiomysql and asyncmy. (#2326)
-- Honor an explicit ``generated=False`` on enum primary keys, preventing unintended auto-increment columns, and forward explicit ``generated=True`` for ``IntEnumField``. Existing schemas using the explicit false option may need a migration. Omitted options keep their previous defaults. (#2418)
+- ``migrate``/``plan``/``sqlmigrate`` on a subset of apps now load dependency apps' migrations, so cross-app ``ForeignKeyField`` columns and constraints are no longer silently omitted. (#2278)
+- ``values_list(..., flat=True)`` is typed as a list of values (or a single value after ``.get()`` / ``.first()``) instead of tuples. (#2421)
+- Model instances without a primary key now compare equal only to themselves, so two distinct unsaved instances are no longer equal. (#2420)
+- With ``use_tz=True``, ``DatetimeField`` no longer reads an ``int`` Unix timestamp in the host's local time and labels it with ``TIMEZONE``, which stored the wrong instant when the server's timezone differed; ``float`` timestamps are now accepted as well. (#2423)
+- ``tzdata`` is now installed on Windows, where ``zoneinfo`` has no system time zone database; a plain install raised ``ZoneInfoNotFoundError: No time zone found with key UTC`` when handling datetimes. (#2433)
+- The ``accel`` extra now installs ``ciso8601`` on Windows; the platform guard was there because earlier releases had no Windows wheels, and 2.4.1 ships them for Python 3.10–3.15. (#2433)
+- Assigning ``Model | None`` (or ``None``) to a ``ForeignKeyNullableRelation`` or ``OneToOneNullableRelation`` attribute no longer fails type checking with pyright (This only affects type-hint checking results without affecting runtime behavior). (#2426)
+- ``QuerySet.last()`` now respects ``Meta.ordering`` when the query has no explicit ordering or annotations. (#2440)
+- ``DateField`` now converts ``datetime.datetime`` inputs to ``date``, so instances created with a ``datetime`` no longer keep that type while database reads return ``date``. (#2451)
+- Fields inherited from a mixin or abstract model are now copied per subclass, so a ``ForeignKeyField`` ``source_field`` no longer leaks into other models sharing it. (#2444)
+- ``TimeField(auto_now=True)`` / ``auto_now_add=True`` with ``use_tz=True`` now stores an aware UTC time on aware columns (PostgreSQL ``TIMETZ``, SQLite ``TIME``) instead of dropping the offset, which made asyncpg reject writes and SQLite / psycopg shift naive wall time by the configured ``TIMEZONE``. (#2446)
+- Fix ambiguous primary keys in ``QuerySet.contains()`` with related filters. Preserve joins when rebuilding queries after ``sql()`` or repeated execution, including filtered bulk updates. (#2456)
+- MySQL ``execute_query`` reads column names from ``cursor.description`` instead of the private ``cursor._result``, which asyncmy 0.3 may leave as ``None`` for buffered results. (#2461)
+- Automatic ``DatetimeField`` and ``TimeField`` values (``auto_now``/``auto_now_add``) now run custom validators before being assigned to the model. (#2462,#2457,#2410)
+- Cyclic migration dependencies now raise ``CircularDependencyError`` instead of hanging with unbounded stack growth in ``forwards_plan()`` / ``backwards_plan()``. (#2455)
+- ``UnionQuery.offset()`` without a preceding ``limit()`` no longer fails with a syntax error on SQLite and MySQL. (#2467)
+
+
+1.1
+===
 
 1.1.9
 -----
@@ -1400,8 +1435,8 @@ Breaking Changes:
 0.13.4
 ------
 - Assigning to the FK field will correctly set the associated db-field
-- Reading a nullalble FK field can now be None
-- Nullalble FK fields reverse-FK is now also nullable
+- Reading a nullable FK field can now be None
+- Nullable FK fields reverse-FK is now also nullable
 - Deleting a nullable FK field sets it to None
 
 0.13.3

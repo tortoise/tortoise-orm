@@ -11,7 +11,7 @@ from tests.testmodels import (
 from tortoise.contrib import test
 from tortoise.contrib.test.condition import NotEQ
 from tortoise.exceptions import ConfigurationError, FieldError
-from tortoise.expressions import Case, Q, When
+from tortoise.expressions import Case, F, Q, When
 from tortoise.functions import Count, Lower, Sum
 
 # ============================================================================
@@ -49,7 +49,7 @@ async def test_order_by_related(db):
 
 
 @pytest.mark.asyncio
-async def test_order_by_ambigious_field_name(db):
+async def test_order_by_ambiguous_field_name(db):
     tournament_first = await Tournament.create(name="Tournament 1", desc="d1")
     tournament_second = await Tournament.create(name="Tournament 2", desc="d2")
 
@@ -192,6 +192,28 @@ async def test_default_order_desc(db):
 
     instance_list = await DefaultOrderedDesc.all()
     assert [i.one for i in instance_list] == ["2", "1"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "expected"), [(DefaultOrdered, ("Zebra", 2)), (DefaultOrderedDesc, ("Ant", 1))]
+)
+@test.requireCapability(dialect=NotEQ("oracle"))
+async def test_last_with_default_ordering(db, model, expected):
+    assert await model.last() is None
+    first_inserted = await model.create(one="Zebra", second=1)
+    await model.create(one="Ant", second=1)
+    biggest = await model.create(one="Zebra", second=2)
+    last_inserted = await model.create(one="Mouse", second=1)
+
+    last = await model.all().last()
+    assert (last.one, last.second) == expected
+    assert await model.last() == last
+    assert await model.annotate(rank=F("second")).last() == last_inserted
+
+    # Ensure explicit ordering still works
+    assert await model.all().order_by("-id").last() == first_inserted
+    assert await model.annotate(rank=F("second")).order_by("rank").last() == biggest
 
 
 @pytest.mark.asyncio

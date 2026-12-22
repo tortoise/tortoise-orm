@@ -4,9 +4,11 @@ from hashlib import sha256
 from typing import cast
 
 from tortoise.backends.base.client import BaseDBAsyncClient
+from tortoise.exceptions import BaseORMException
 from tortoise.fields.base import Field
 from tortoise.fields.relational import ForeignKeyFieldInstance, ManyToManyFieldInstance
 from tortoise.indexes import Index
+from tortoise.log import logger
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.schema_editor.data import ModelSqlData
 from tortoise.models import Model
@@ -156,7 +158,7 @@ class BaseSchemaEditor(SchemaQuotingMixin):
 
         encoder = encoders.get(type(default))
         if encoder:
-            return str(encoder(default))  # type: ignore[operator]
+            return str(encoder(default))  # type:ignore
         return repr(default)
 
     @staticmethod
@@ -380,12 +382,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 )
 
             if field_object.has_db_default():
-                if hasattr(field_object.db_default, "get_sql"):
-                    field_creation_string += (
-                        f" DEFAULT {field_object.db_default.get_sql(dialect=self.DIALECT)}"
-                    )
+                db_default = field_object.db_default
+                if hasattr(db_default, "get_sql"):
+                    default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
+                    field_creation_string += f" DEFAULT {default_sql}"
                 else:
-                    db_val = field_object.to_db_value(field_object.db_default, model)
+                    db_val = field_object.to_db_value(db_default, model)
                     escaped = self._escape_default_value(db_val)
                     field_creation_string += f" DEFAULT {escaped}"
 
@@ -553,10 +555,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
             )
 
         if field.has_db_default():
-            if hasattr(field.db_default, "get_sql"):
-                field_definition += f" DEFAULT {field.db_default.get_sql(dialect=self.DIALECT)}"
+            db_default = field.db_default
+            if hasattr(db_default, "get_sql"):
+                default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
+                field_definition += f" DEFAULT {default_sql}"
             else:
-                db_val = field.to_db_value(field.db_default, model)
+                db_val = field.to_db_value(db_default, model)
                 escaped = self._escape_default_value(db_val)
                 field_definition += f" DEFAULT {escaped}"
 
@@ -673,10 +677,11 @@ class BaseSchemaEditor(SchemaQuotingMixin):
             and old_field.db_default != new_field.db_default
         ):
             if new_has_db_default:
-                if hasattr(new_field.db_default, "get_sql"):
-                    default_sql = new_field.db_default.get_sql(dialect=self.DIALECT)
+                db_default = new_field.db_default
+                if hasattr(db_default, "get_sql"):
+                    default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
                 else:
-                    db_val = new_field.to_db_value(new_field.db_default, model)
+                    db_val = new_field.to_db_value(db_default, model)
                     default_sql = self._escape_default_value(db_val)
                 changes = self.ALTER_FIELD_SET_DEFAULT_TEMPLATE.format(
                     column=new_db_field, default=default_sql
@@ -808,10 +813,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 )
                 if introspected:
                     return introspected[0]
-            except Exception:  # nosec B110
+            except (BaseORMException, AttributeError, ValueError):
                 # Introspection unavailable (FakeClient, no connection, etc.)
                 # Fall back to deterministic name
                 pass
+            except Exception as e:  # nosec B110
+                logger.debug("Introspection unavailable: %s", e)
         return deterministic_name
 
     async def add_index(self, model: type[Model], index: Index) -> None:

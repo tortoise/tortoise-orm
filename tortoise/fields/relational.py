@@ -310,7 +310,8 @@ class RelationalField(Field[MODEL]):
         if not isinstance(model_name, str):
             model_class: type[Model] = model_name
             try:
-                model_class._meta
+                # Probe for the attribute; the value itself is unused.
+                _ = model_class._meta
             except AttributeError:
                 raise ConfigurationError(
                     f"{cls.__name__}({model_name!r}) is invalid. model_name must be string or type[tortoise.models.Model]"
@@ -678,7 +679,19 @@ def ManyToManyField(
     )
 
 
-OneToOneNullableRelation = OneToOneFieldInstance[MODEL] | None
+class _NullableMixin(Generic[MODEL]):
+    if TYPE_CHECKING:
+
+        def __set__(self, instance: Model, value: MODEL | None) -> None: ...
+
+
+class _NullableOneToOneFieldInstance(_NullableMixin[MODEL], OneToOneFieldInstance[MODEL]): ...
+
+
+class _NullableForeignKeyFieldInstance(_NullableMixin[MODEL], ForeignKeyFieldInstance[MODEL]): ...
+
+
+OneToOneNullableRelation = _NullableOneToOneFieldInstance[MODEL] | None
 """
 Type hint for the result of accessing the :func:`.OneToOneField` field in the model
 when obtained model can be nullable.
@@ -689,7 +702,7 @@ OneToOneRelation = OneToOneFieldInstance[MODEL]
 Type hint for the result of accessing the :func:`.OneToOneField` field in the model.
 """
 
-ForeignKeyNullableRelation = ForeignKeyFieldInstance[MODEL] | None
+ForeignKeyNullableRelation = _NullableForeignKeyFieldInstance[MODEL] | None
 """
 Type hint for the result of accessing the :func:`.ForeignKeyField` field in the model
 when obtained model can be nullable.

@@ -26,7 +26,7 @@ async def test_empty(db):
 class MyPydanticModel(BaseModel):
     name: str
     idx: Index
-    model_config = dict(arbitrary_types_allowed=True)
+    model_config = {"arbitrary_types_allowed": True}
 
 
 @pytest.mark.asyncio
@@ -125,6 +125,7 @@ async def test_list_contains(db):
     """Test JSON contains filter on list."""
     await testmodels.JSONFields.create(data=["text", 3, {"msg": "msg2"}])
     obj = await testmodels.JSONFields.filter(data__contains=[{"msg": "msg2"}]).first()
+    assert obj is not None
     assert obj.data == ["text", 3, {"msg": "msg2"}]
     await obj.save()
     obj2 = await testmodels.JSONFields.get(id=obj.id)
@@ -143,6 +144,26 @@ async def test_list_contained_by(db):
     created_objs = {obj0, obj1, obj2}
     assert created_objs == objs
     assert obj3 not in objs
+
+
+@requireCapability(dialect=In("mysql", "postgres"))
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (["text", "tortoise"], [["text"], []]),
+        (["text", "other", "msg"], [["text"], ["text", "other"], []]),
+        ([], [[]]),
+        ({"a": 1, "b": 2, "c": 3}, [{"a": 1}, {"a": 1, "b": 2}]),
+        ({"a": 2, "b": 2}, []),
+    ],
+)
+async def test_contained_by_requires_every_item(db, value, expected):
+    """Test JSON contained_by excludes data with items missing from the value."""
+    for data in (["text"], ["text", "other"], [], {"a": 1}, {"a": 1, "b": 2}):
+        await testmodels.JSONFields.create(data=data)
+    objs = await testmodels.JSONFields.filter(data__contained_by=value).order_by("id")
+    assert [obj.data for obj in objs] == expected
 
 
 @requireCapability(dialect=In("mysql", "postgres"))
@@ -334,11 +355,13 @@ def test_unique_fail():
 
 def test_index_fail():
     """Test that JSONField cannot be indexed."""
-    with pytest.raises(ConfigurationError, match="can't be indexed"):
-        with pytest.warns(
+    with (
+        pytest.raises(ConfigurationError, match="can't be indexed"),
+        pytest.warns(
             DeprecationWarning, match="`index` is deprecated, please use `db_index` instead"
-        ):
-            JSONField(index=True)
+        ),
+    ):
+        JSONField(index=True)
     with pytest.raises(ConfigurationError, match="can't be indexed"):
         JSONField(db_index=True)
 

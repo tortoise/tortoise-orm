@@ -219,6 +219,7 @@ class PsycopgClient(postgres_client.BasePostgresClient):
         except (
             psycopg.errors.SyntaxErrorOrAccessRuleViolation,
             psycopg.errors.DataException,
+            psycopg.errors.UndefinedColumn,
             psycopg.errors.UndefinedTable,
         ) as exc:
             raise OperationalError(exc) from exc

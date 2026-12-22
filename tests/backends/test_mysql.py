@@ -2,6 +2,7 @@
 Test some mysql-specific features
 """
 
+import contextlib
 import copy
 import json
 import os
@@ -91,10 +92,8 @@ async def test_ssl_custom():
     db_config["connections"]["models"]["credentials"]["ssl"] = ssl_ctx
 
     async with TortoiseContext() as ctx:
-        try:
+        with contextlib.suppress(ConnectionError):
             await ctx.init(db_config, _create_db=True)
-        except ConnectionError:
-            pass
 
 
 @requireCapability(dialect="mysql")

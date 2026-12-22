@@ -45,9 +45,9 @@ def translate_exceptions(func: FuncType) -> FuncType:
             pyodbc.NotSupportedError,
             pyodbc.InterfaceError,
         ) as exc:
-            raise OperationalError(exc)
+            raise OperationalError(exc) from exc
         except (pyodbc.IntegrityError, pyodbc.Error) as exc:
-            raise IntegrityError(exc)
+            raise IntegrityError(exc) from exc
 
     return translate_exceptions_
 
@@ -93,8 +93,10 @@ class ODBCClient(BaseDBAsyncClient, ABC):
             )
             await self._post_connect()
             self.log.debug("Created connection %s pool with params: %s", self._pool, self._template)
-        except pyodbc.InterfaceError:
-            raise DBConnectionError(f"Can't establish connection to database {self.database}")
+        except pyodbc.InterfaceError as e:
+            raise DBConnectionError(
+                f"Can't establish connection to database {self.database}"
+            ) from e
 
     async def _expire_connections(self) -> None:
         if self._pool:  # pragma: nobranch
