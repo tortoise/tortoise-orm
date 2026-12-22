@@ -12,9 +12,9 @@ Unreleased
 
 Fixed
 ^^^^^
-- Long ``select_related()`` / ``only()`` aliases on PostgreSQL are now truncated to the 63-byte identifier limit with a deterministic hash suffix; truncated relation aliases are mapped back to original field names via ``related_alias_map`` so that, combined with the (also truncated) table alias, the relation path resolves correctly and prevents ``IndexError`` / ``AttributeError`` / column-key collisions. (#2459)
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
+- Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
 
 1.2.0
 -----

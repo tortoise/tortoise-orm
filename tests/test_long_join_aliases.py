@@ -30,6 +30,7 @@ class LongAliasBook(Model):
     author_model_relation_with_long_name: fields.ForeignKeyRelation[LongAliasAuthor] = (
         fields.ForeignKeyField("models.LongAliasAuthor", related_name="books")
     )
+    author_model_relation_with_long_name_id: int
 
     class Meta:
         table = "long_alias_book"
