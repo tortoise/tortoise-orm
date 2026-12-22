@@ -871,8 +871,13 @@ class Currency(str, Enum):
 
 
 class EnumFields(Model):
+    id: int
     service: Field[Service] = fields.IntEnumField(Service)
     currency: Field[Currency] = fields.CharEnumField(Currency, default=Currency.HUF)
+
+
+class EnumManualPk(Model):
+    id: Field[Service] = fields.IntEnumField(Service, primary_key=True, generated=False)
 
 
 class DoubleFK(Model):
