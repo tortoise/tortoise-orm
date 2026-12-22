@@ -14,6 +14,7 @@ Fixed
 ^^^^^
 - Long ``select_related()`` / ``only()`` aliases on PostgreSQL are now truncated to the 63-byte identifier limit with a deterministic hash suffix; truncated relation aliases are mapped back to original field names via ``related_alias_map`` so that, combined with the (also truncated) table alias, the relation path resolves correctly and prevents ``IndexError`` / ``AttributeError`` / column-key collisions. (#2459)
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+- ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
 
 1.2.0
 -----
@@ -1433,8 +1434,8 @@ Breaking Changes:
 0.13.4
 ------
 - Assigning to the FK field will correctly set the associated db-field
-- Reading a nullalble FK field can now be None
-- Nullalble FK fields reverse-FK is now also nullable
+- Reading a nullable FK field can now be None
+- Nullable FK fields reverse-FK is now also nullable
 - Deleting a nullable FK field sets it to None
 
 0.13.3

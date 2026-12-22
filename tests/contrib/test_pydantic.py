@@ -2057,7 +2057,7 @@ def test_optional_update(db_simple):
     ).model_dump() == {"username": "name", "mail": "a@example.com", "bio": ""}
 
 
-# Tests for TestPydanticMutlipleModelUses
+# Tests for TestPydanticMultipleModelUses
 def test_no_relations_model_reused(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel)
