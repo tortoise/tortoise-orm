@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import cast
 
+from tortoise.backends.base.client import TransactionalDBClient
+from tortoise.backends.sqlite.client import SqliteClient
+from tortoise.exceptions import OperationalError
 from tortoise.fields.base import DB_DEFAULT_NOT_SET
 from tortoise.fields.relational import (
     BackwardFKRelation,
@@ -240,6 +243,39 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
 
         await self._remake_table(model, alter_fields=[(old_field, new_field)])
 
+    async def _run_table_rebuild(self, db_table: str, statements: list[str]) -> None:
+        """Run a table rebuild without triggering ``ON DELETE`` on the referencing tables."""
+        if self.collect_sql:
+            statements = ["PRAGMA foreign_keys=OFF", *statements, "PRAGMA foreign_keys=ON"]
+        elif isinstance(self.client, TransactionalDBClient):
+            # Too late to turn foreign keys off, the executor has to do it before BEGIN
+            _, pragma = await self.client.execute_query("PRAGMA foreign_keys")
+            if pragma[0][0]:
+                _, references = await self.client.execute_query(
+                    'SELECT m.name, f."from"'
+                    " FROM sqlite_master AS m, pragma_foreign_key_list(m.name) AS f"
+                    " WHERE m.type = 'table' AND f.\"table\" = ? COLLATE NOCASE",
+                    [db_table],
+                )
+                for table, column in references:
+                    _, rows = await self.client.execute_query(
+                        f"SELECT 1 FROM {self.quote(table)}"  # nosec B608
+                        f" WHERE {self.quote(column)} IS NOT NULL LIMIT 1"
+                    )
+                    if rows:
+                        raise OperationalError(
+                            f"Cannot rebuild table {db_table!r} inside a transaction with foreign"
+                            " keys enabled, dropping it would run ON DELETE on referencing rows"
+                        )
+        elif isinstance(self.client, SqliteClient):
+            async with self.client._in_table_rebuild_transaction() as transaction:
+                for statement in statements:
+                    await transaction.execute_query(statement)
+            return
+
+        for statement in statements:
+            await self._run_sql(statement)
+
     async def _remake_table(
         self,
         model,
@@ -397,8 +433,7 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
 
         qualified_new = self._qualify_table_name(new_table_name, model._meta.schema)
         qualified_old = self._qualify_table_name(db_table, model._meta.schema)
-        create_sql = f"CREATE TABLE {qualified_new} ({', '.join(field_definitions)})"
-        await self._run_sql(create_sql)
+        statements = [f"CREATE TABLE {qualified_new} ({', '.join(field_definitions)})"]
 
         if column_mapping:
             columns = list(column_mapping.keys())
@@ -406,10 +441,11 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             insert_sql = f"""INSERT INTO {qualified_new} ({", ".join(self.quote(c) for c in columns)})
                 SELECT {", ".join(values)}
                 FROM {qualified_old}"""  # nosec B608
-            await self._run_sql(insert_sql)
+            statements.append(insert_sql)
 
-        await self._run_sql(f"DROP TABLE {qualified_old}")
-        await self._run_sql(f"ALTER TABLE {qualified_new} RENAME TO {qualified_old}")
+        statements.append(f"DROP TABLE {qualified_old}")
+        statements.append(f"ALTER TABLE {qualified_new} RENAME TO {qualified_old}")
+        await self._run_table_rebuild(db_table, statements)
 
     @staticmethod
     def _default_to_sql_literal(value) -> str:

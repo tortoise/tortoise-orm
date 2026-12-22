@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sqlite3
+from collections import Counter
 from collections.abc import Callable, Coroutine, Sequence
 from functools import wraps
 from itertools import count
@@ -124,6 +125,9 @@ class SqliteClient(BaseDBAsyncClient):
     def _in_transaction(self) -> TransactionContext:
         return SqliteTransactionContext(SqliteTransactionWrapper(self), self._lock)
 
+    def _in_table_rebuild_transaction(self) -> TransactionContext:
+        return SqliteTableRebuildContext(SqliteTransactionWrapper(self), self._lock)
+
     @translate_exceptions
     async def execute_insert(self, query: str, values: list) -> int:
         async with self.acquire_connection() as connection:
@@ -209,6 +213,115 @@ class SqliteTransactionContext(TransactionContext):
         finally:
             get_connections().reset(self.token)
             self._trxlock.release()
+
+
+class SqliteTableRebuildContext(SqliteTransactionContext):
+    """A transaction in which tables can be dropped and recreated without losing rows.
+
+    With ``foreign_keys`` on, ``DROP TABLE`` deletes the rows first, which runs the
+    ``ON DELETE`` actions of the tables referencing it. SQLite ignores the pragma inside
+    a transaction, so it is switched off before ``BEGIN`` and restored afterwards, both
+    while holding the connection lock. The transaction is rolled back if it adds foreign
+    key violations. See https://sqlite.org/lang_altertable.html#otheralter
+    """
+
+    __slots__ = ("_foreign_keys", "_violations")
+
+    async def __aenter__(self) -> TransactionalDBClient:
+        await self._trxlock.acquire()
+        self._foreign_keys = False
+        try:
+            await self.ensure_connection()
+            rows = await self._fetch("PRAGMA foreign_keys")
+            self._foreign_keys = bool(rows[0][0])
+            if self._foreign_keys:
+                await self._fetch("PRAGMA foreign_keys=OFF")
+            # Take the write lock now. The check below reads first, and SQLite does not wait
+            # to upgrade a read transaction if another connection wrote in the meantime
+            await self._fetch("BEGIN IMMEDIATE")
+            if self._foreign_keys:
+                self._violations = await self._foreign_key_violations()
+        except BaseException:
+            try:
+                await self._restore()
+            finally:
+                self._trxlock.release()
+            raise
+        self.token = get_connections().set(self.connection_name, self.connection)
+        return self.connection
+
+    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        try:
+            if not exc_type and not self.connection._finalized:
+                if self._foreign_keys:
+                    await self._check_new_violations()
+                await self.connection.commit()
+        finally:
+            try:
+                await self._restore()
+            finally:
+                get_connections().reset(self.token)
+                self._trxlock.release()
+
+    async def _fetch(self, query: str) -> list:
+        _, rows = await self.connection.execute_query(query)
+        return list(rows)
+
+    async def _restore(self) -> None:
+        """Roll back anything still open, then turn ``foreign_keys`` back on."""
+        if not self.connection._connection:
+            return
+        db = self.connection._connection
+        foreign_keys = self._foreign_keys
+
+        def restore() -> None:
+            db._conn.rollback()
+            if foreign_keys:
+                db._conn.execute("PRAGMA foreign_keys=ON").close()
+
+        # A single call, so that a cancellation cannot separate the two statements
+        await db._execute(restore)
+
+    async def _foreign_key_violations(self) -> Counter[tuple[str, str]]:
+        """Count the broken foreign keys per (table, referenced table).
+
+        Rows are not identified by rowid, which changes when a table is rebuilt.
+        """
+        try:
+            rows = await self._fetch("PRAGMA foreign_key_check")
+        except OperationalError:
+            # "foreign key mismatch" aborts the whole check, so go table by table
+            violations: Counter[tuple[str, str]] = Counter()
+            for (table,) in await self._fetch("SELECT name FROM sqlite_master WHERE type='table'"):
+                quoted = table.replace('"', '""')
+                try:
+                    rows = await self._fetch(f'PRAGMA foreign_key_check("{quoted}")')
+                except OperationalError:
+                    violations[table, "(foreign key mismatch)"] += 1
+                else:
+                    violations.update((row[0], row[2]) for row in rows)
+            return violations
+        return Counter((row[0], row[2]) for row in rows)
+
+    async def _check_new_violations(self) -> None:
+        violations = await self._foreign_key_violations()
+        new = violations - self._violations
+        if not new:
+            return
+        query = "SELECT name FROM sqlite_master WHERE type='table'"
+        tables = {row[0] for row in await self._fetch(query)}
+        # Violations which were already there move to another pair on a table rename
+        renamed = sum(
+            count
+            for (table, parent), count in (self._violations - violations).items()
+            if table not in tables or parent not in tables
+        )
+        if sum(new.values()) > renamed:
+            details = ", ".join(
+                f"{count} in {table!r} referencing {parent!r}"
+                for (table, parent), count in sorted(new.items())
+            )
+            raise IntegrityError(f"Rolled back, the changes would break foreign keys: {details}")
 
 
 class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):

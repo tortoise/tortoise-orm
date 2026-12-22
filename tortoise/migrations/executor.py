@@ -4,10 +4,23 @@ import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from tortoise.backends.base.client import BaseDBAsyncClient
+from tortoise.backends.base.client import (
+    BaseDBAsyncClient,
+    TransactionalDBClient,
+    TransactionContext,
+)
+from tortoise.backends.sqlite.client import SqliteClient
 from tortoise.migrations.graph import MigrationGraph, MigrationKey
 from tortoise.migrations.loader import MigrationLoader
 from tortoise.migrations.migration import Migration
+from tortoise.migrations.operations import (
+    AddConstraint,
+    AddField,
+    AlterField,
+    Operation,
+    RemoveConstraint,
+    RemoveField,
+)
 from tortoise.migrations.recorder import MigrationRecorder
 from tortoise.migrations.schema_editor import (
     AsyncpgSchemaEditor,
@@ -22,6 +35,14 @@ from tortoise.migrations.schema_editor import (
 from tortoise.migrations.schema_generator.state import State
 from tortoise.migrations.schema_generator.state_apps import StateApps
 from tortoise.transactions import in_transaction
+
+# Operations which may rebuild a table on SQLite
+_REBUILDING_OPERATIONS: tuple[type[Operation], ...] = (
+    AlterField,
+    RemoveField,
+    AddConstraint,
+    RemoveConstraint,
+)
 
 
 @dataclass(frozen=True)
@@ -92,7 +113,7 @@ class MigrationExecutor:
                     self._emit(progress, "rollback_start", key)
                     schema_editor = self._schema_editor(atomic=step.migration.atomic)
                     if schema_editor.atomic_migration:
-                        async with in_transaction(self.connection.connection_name) as txn_client:
+                        async with self._transaction(step, dry_run) as txn_client:
                             schema_editor.client = txn_client
                             await step.migration.unapply(
                                 state_before, dry_run=dry_run, schema_editor=schema_editor
@@ -113,7 +134,7 @@ class MigrationExecutor:
                     self._emit(progress, "apply_start", key)
                     schema_editor = self._schema_editor(atomic=step.migration.atomic)
                     if schema_editor.atomic_migration:
-                        async with in_transaction(self.connection.connection_name) as txn_client:
+                        async with self._transaction(step, dry_run) as txn_client:
                             schema_editor.client = txn_client
                             await step.migration.apply(
                                 state_cache, dry_run=dry_run, schema_editor=schema_editor
@@ -126,6 +147,20 @@ class MigrationExecutor:
                 if not dry_run:
                     await self.recorder.record_applied(key.app_label, key.name)
                 applied.add(key)
+
+    def _transaction(self, step: PlanStep, dry_run: bool) -> TransactionContext:
+        """The transaction for an atomic migration step."""
+        rebuilding = _REBUILDING_OPERATIONS
+        if step.backward:
+            rebuilding += (AddField,)
+        if (
+            not dry_run
+            and isinstance(self.connection, SqliteClient)
+            and not isinstance(self.connection, TransactionalDBClient)
+            and any(isinstance(operation, rebuilding) for operation in step.migration.operations)
+        ):
+            return self.connection._in_table_rebuild_transaction()
+        return in_transaction(self.connection.connection_name)
 
     async def plan(self, targets: Iterable[MigrationTarget] | None = None) -> list[PlanStep]:
         await self.loader.build_graph()
