@@ -31,7 +31,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
     if sys.version_info >= (3, 11):
         from typing import Self, TypedDict
     else:
-        # Under python 3.11, typing.TypedDict does not support multiple inheritance woth non-TypedDict
+        # Under python 3.11, typing.TypedDict does not support multiple inheritance with non-TypedDict
         # So for Generic, used typing-extensions for TypedDict
         from typing_extensions import Self, TypedDict
 

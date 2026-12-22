@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
 - ``select_related`` now maps JOIN columns by recorded field order instead of
   parsing aliases, so long relation/column names work on Postgres (63-byte
   identifier limit). (#1902)
