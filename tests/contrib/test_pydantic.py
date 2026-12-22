@@ -175,6 +175,16 @@ async def test_root_max_recursion_above_default_is_respected(db, monkeypatch):
     capped_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
     assert depth(capped_model) == 2
 
+    # A max_recursion inherited from a user-defined base meta is still user-specified.
+    class InheritedNestedMeta(NestedMetaWithExplicitLimit):
+        pass
+
+    monkeypatch.setattr(Employee, "PydanticMeta", InheritedNestedMeta, raising=False)
+    inherited_model = pydantic_model_creator(
+        Employee, name="EmployeeInheritedMeta", meta_override=DeepRootMeta
+    )
+    assert depth(inherited_model) == 2
+
 
 @pytest.mark.asyncio
 async def test_backward_relations_with_pydantic_meta(db, pydantic_setup):
