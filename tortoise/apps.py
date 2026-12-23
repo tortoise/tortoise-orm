@@ -286,7 +286,19 @@ class Apps:
                         related_model_table_name = (
                             related_model._meta.db_table or related_model.__name__.lower()
                         )
-                        m2m_object.through = f"{model._meta.db_table}_{related_model_table_name}"
+                        through = f"{model._meta.db_table}_{related_model_table_name}"
+                        for other_field in model._meta.m2m_fields - {field}:
+                            other = cast(
+                                ManyToManyFieldInstance, model._meta.fields_map[other_field]
+                            )
+                            if not other._generated and other.through == through:
+                                first, second = sorted((field, other_field))
+                                raise ConfigurationError(
+                                    f'ManyToMany fields "{first}" and "{second}" of model'
+                                    f' {model_name} use the same through table "{through}",'
+                                    " set a different `through` for each of them"
+                                )
+                        m2m_object.through = through
 
                     m2m_object.through_schema = model._meta.schema
 
