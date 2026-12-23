@@ -252,6 +252,7 @@ class Apps:
                 for field in model._meta.o2o_fields:
                     init_fk_o2o_field(model, field, is_o2o=True)
 
+                seen_through: dict[str, tuple[str, bool]] = {}
                 for field in list(model._meta.m2m_fields):
                     m2m_object = cast(ManyToManyFieldInstance, model._meta.fields_map[field])
                     if m2m_object._generated:
@@ -282,23 +283,25 @@ class Apps:
                             f" model {related_model_name}"
                         )
 
+                    defaulted = not m2m_object.through
                     if not m2m_object.through:
                         related_model_table_name = (
                             related_model._meta.db_table or related_model.__name__.lower()
                         )
-                        through = f"{model._meta.db_table}_{related_model_table_name}"
-                        for other_field in model._meta.m2m_fields - {field}:
-                            other = cast(
-                                ManyToManyFieldInstance, model._meta.fields_map[other_field]
+                        m2m_object.through = f"{model._meta.db_table}_{related_model_table_name}"
+
+                    # Two explicitly named relations may intentionally share a table.
+                    through = m2m_object.through
+                    if previous := seen_through.get(through):
+                        other_field, other_defaulted = previous
+                        if defaulted or other_defaulted:
+                            first, second = sorted((field, other_field))
+                            raise ConfigurationError(
+                                f'ManyToMany fields "{first}" and "{second}" of model'
+                                f' {model_name} use the same through table "{through}",'
+                                " set a different `through` for each of them"
                             )
-                            if not other._generated and other.through == through:
-                                first, second = sorted((field, other_field))
-                                raise ConfigurationError(
-                                    f'ManyToMany fields "{first}" and "{second}" of model'
-                                    f' {model_name} use the same through table "{through}",'
-                                    " set a different `through` for each of them"
-                                )
-                        m2m_object.through = through
+                    seen_through[through] = (field, defaulted)
 
                     m2m_object.through_schema = model._meta.schema
 
