@@ -6,6 +6,7 @@ from tests.testmodels import (
     DateFields,
     DatetimeFields,
     Drink,
+    Employee,
     Event,
     Flavor,
     IntFields,
@@ -647,3 +648,121 @@ async def test_m2m_filter_multiple_relations_to_same_table(db):
     # Filter that should return no results
     result = await Drink.filter(flavors__name="mint", toppings__name="vanilla")
     assert len(result) == 0
+
+
+@pytest.mark.asyncio
+async def test_m2m_filter_same_relation_twice(db):
+    """Each step of a nested path should join the through table again."""
+    anna, ben, cara, dan = [await Employee.create(name=name) for name in ("a", "b", "c", "d")]
+    await anna.talks_to.add(ben)
+    await ben.talks_to.add(cara)
+    await cara.talks_to.add(dan)
+
+    assert await Employee.filter(talks_to__talks_to__name="c") == [anna]
+    assert await Employee.filter(talks_to__talks_to=cara.id) == [anna]
+    assert await Employee.filter(talks_to__talks_to__talks_to__name="d") == [anna]
+    assert await Employee.filter(talks_to__name="c", gets_talked_to__name="a") == [ben]
+    assert await Employee.filter(talks_to=cara.id, gets_talked_to=anna.id) == [ben]
+    assert await anna.talks_to.filter(talks_to__name="c") == [ben]
+    assert await Employee.filter(id=anna.id).values_list(
+        "talks_to__name", "talks_to__talks_to__name"
+    ) == [("b", "c")]
+
+
+@pytest.mark.asyncio
+async def test_m2m_filter_back_through_same_relation(db):
+    """Going to the related model and back should reach the other rows that share it."""
+    vanilla = await Flavor.create(name="vanilla")
+    mint = await Flavor.create(name="mint")
+    latte = await Drink.create(name="Latte")
+    mocha = await Drink.create(name="Mocha")
+    tea = await Drink.create(name="Tea")
+    await latte.flavors.add(vanilla)
+    await mocha.flavors.add(vanilla)
+    await tea.flavors.add(mint)
+
+    assert await Drink.filter(flavors__drinks__name="Latte").order_by("id") == [latte, mocha]
+    assert await Drink.filter(flavors__drinks=latte.id).order_by("id") == [latte, mocha]
+    counts = Drink.annotate(count=Count("flavors__drinks", distinct=True)).order_by("id")
+    assert await counts.values_list("name", "count") == [("Latte", 2), ("Mocha", 2), ("Tea", 1)]
+
+
+@pytest.mark.asyncio
+async def test_m2m_filter_same_path_shares_join(db):
+    """Conditions on one relation should still apply to the same related row."""
+    vanilla = await Flavor.create(name="vanilla")
+    mint = await Flavor.create(name="mint")
+    latte = await Drink.create(name="Latte")
+    await latte.flavors.add(vanilla, mint)
+
+    assert await Drink.filter(flavors=vanilla.id, flavors__name="vanilla") == [latte]
+    assert await Drink.filter(flavors=vanilla.id, flavors__name="mint") == []
+    assert await Drink.filter(flavors__name="mint", flavors__in=[vanilla.id]) == []
+
+
+@pytest.mark.asyncio
+async def test_m2m_update_and_delete_back_through_same_relation(db):
+    vanilla = await Flavor.create(name="vanilla")
+    latte = await Drink.create(name="Latte")
+    mocha = await Drink.create(name="Mocha")
+    tea = await Drink.create(name="Tea")
+    await latte.flavors.add(vanilla)
+    await mocha.flavors.add(vanilla)
+
+    await Drink.filter(flavors__drinks=latte.id).update(name="Vanilla drink")
+    names = await Drink.all().order_by("id").values_list("name", flat=True)
+    assert names == ["Vanilla drink", "Vanilla drink", "Tea"]
+
+    await Drink.filter(flavors__drinks=latte.id).delete()
+    assert await Drink.all() == [tea]
+
+
+@pytest.mark.asyncio
+async def test_m2m_annotate_after_self_referencing_reverse_fk(db):
+    """An expression should use the same joins as other lookups on its path."""
+    boss = await Employee.create(name="boss")
+    member = await Employee.create(name="a", manager=boss)
+    ben, cara = [await Employee.create(name=name) for name in ("b", "c")]
+    await member.talks_to.add(ben)
+    await boss.talks_to.add(cara)
+
+    path = "team_members__talks_to__name"
+    query = Employee.filter(id=boss.id)
+    assert await query.annotate(x=F(path)).values_list(path, "x") == [("b", "b")]
+
+
+@pytest.mark.asyncio
+async def test_nested_self_referencing_reverse_fk(db):
+    """Filters and expressions on a nested reverse fk should share its join."""
+    boss = await Employee.create(name="boss")
+    member = await Employee.create(name="a", manager=boss)
+    ben = await Employee.create(name="b", manager=member)
+    await Employee.create(name="c", manager=member)
+
+    path = "team_members__team_members"
+    query = Employee.filter(**{path: ben.id})
+    assert await query.annotate(count=Count(path)).values_list("name", "count") == [("boss", 1)]
+    assert await query.annotate(x=F(f"{path}__name")).values_list("name", "x") == [("boss", "b")]
+    assert await Employee.filter(**{f"{path}__name": "b"}) == [boss]
+
+
+@pytest.mark.asyncio
+async def test_first_step_key_filter_keeps_its_own_join(db):
+    """Counting the relation after a key filter should still count all its rows."""
+    boss = await Employee.create(name="boss")
+    member = await Employee.create(name="a", manager=boss)
+    await Employee.create(name="b", manager=boss)
+
+    query = Employee.filter(team_members=member.id).annotate(n=Count("team_members"))
+    assert await query.values_list("name", "n") == [("boss", 2)]
+
+
+@pytest.mark.asyncio
+async def test_first_step_key_filter_ignores_a_leftover_alias(db, monkeypatch):
+    boss = await Employee.create(name="boss")
+    member = await Employee.create(name="a", manager=boss)
+    await Employee.create(name="b", manager=boss)
+
+    # a failed query can leave an alias behind on the shared table
+    monkeypatch.setattr(Employee._meta.basetable, "alias", "leftover")
+    assert await Employee.filter(team_members=member.id, team_members__name="b") == [boss]

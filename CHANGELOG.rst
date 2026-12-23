@@ -18,6 +18,8 @@ Fixed
 - Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
 - Honor explicit ``generated`` on enum primary keys instead of overriding it. Explicit ``generated=False`` may need a migration; omitted options keep previous defaults. (#2418)
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)
+- Join the through table once per relation path, so queries that use the same many-to-many relation more than once (``friends__friends``, ``tags__posts``) no longer match, update or delete the wrong rows. (#2484)
+- Filters and expressions that cross a self-referencing reverse foreign key, such as ``F("team_members__name")`` or ``team_members__team_members``, now read the right rows. ``Count()`` and ``F()`` on a foreign key or one-to-one relation name now read the related row. (#2484)
 
 1.2.0
 -----
