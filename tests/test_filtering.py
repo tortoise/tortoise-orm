@@ -15,6 +15,7 @@ from tests.testmodels import (
 )
 from tortoise.contrib import test
 from tortoise.contrib.test.condition import In, NotEQ
+from tortoise.exceptions import FieldError
 from tortoise.expressions import Case, F, Q, When
 from tortoise.functions import Coalesce, Count, Length, Lower, Max, Trim, Upper
 
@@ -647,3 +648,52 @@ async def test_m2m_filter_multiple_relations_to_same_table(db):
     # Filter that should return no results
     result = await Drink.filter(flavors__name="mint", toppings__name="vanilla")
     assert len(result) == 0
+
+
+@pytest.mark.asyncio
+async def test_annotation_does_not_replace_related_field_in_filter(db):
+    """`tournament__desc` is the tournament's field, even if the events have a `desc` annotation."""
+    first = await Tournament.create(name="First", desc="FINAL")
+    second = await Tournament.create(name="Final", desc="other")
+    event_first = await Event.create(name="1", tournament=first)
+    event_second = await Event.create(name="2", tournament=second)
+
+    events = Event.annotate(desc=Upper("name"))
+    assert await events.filter(tournament__desc="FINAL") == [event_first]
+    assert await events.exclude(tournament__desc="FINAL") == [event_second]
+    assert await events.filter(tournament__desc="FINAL").count() == 1
+    # The annotation itself can still be combined with the related field
+    assert await events.filter(desc="1", tournament__desc="FINAL") == [event_first]
+    assert await events.filter(desc="2", tournament__desc="FINAL") == []
+
+
+@pytest.mark.asyncio
+async def test_annotation_does_not_replace_backward_related_field_in_filter(db):
+    first = await Tournament.create(name="First")
+    second = await Tournament.create(name="Second")
+    await Event.create(name="abc", alias=1, tournament=first)
+    await Event.create(name="d", alias=3, tournament=second)
+
+    tournaments = Tournament.annotate(alias=Length("name"))
+    assert await tournaments.filter(events__alias=3) == [second]
+    assert await tournaments.filter(events__alias__lt=3) == [first]
+
+
+@pytest.mark.asyncio
+async def test_annotation_does_not_replace_related_field_in_delete_and_update(db):
+    first = await Tournament.create(name="First", desc="FINAL")
+    second = await Tournament.create(name="Final", desc="other")
+    event_first = await Event.create(name="1", tournament=first)
+    event_second = await Event.create(name="2", tournament=second)
+
+    query = Event.annotate(desc=Upper("name")).filter(tournament__desc="FINAL")
+    assert await query.update(alias=7) == 1
+    assert await Event.filter(alias=7) == [event_first]
+    assert await query.delete() == 1
+    assert await Event.all() == [event_second]
+
+
+@pytest.mark.asyncio
+async def test_annotation_is_not_available_through_relation(db):
+    with pytest.raises(FieldError, match="Unknown filter param 'name_upper'"):
+        await Event.annotate(name_upper=Upper("name")).filter(tournament__name_upper="FINAL")
