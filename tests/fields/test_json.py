@@ -2,8 +2,10 @@ from decimal import Decimal
 
 import pytest
 from pydantic import BaseModel
+from pypika_tortoise.terms import ValueWrapper
 
 from tests import testmodels
+from tortoise.contrib.mysql.json_functions import JSONContains
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import In
 from tortoise.exceptions import (
@@ -164,6 +166,30 @@ async def test_contained_by_requires_every_item(db, value, expected):
         await testmodels.JSONFields.create(data=data)
     objs = await testmodels.JSONFields.filter(data__contained_by=value).order_by("id")
     assert [obj.data for obj in objs] == expected
+
+
+@requireCapability(dialect="mysql")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "candidate,path,expected",
+    [
+        ('{"a": [1]}', None, 1),
+        ("1", None, 0),
+        ("1", "$.a", 1),
+        ("1", "$.b", 0),
+    ],
+)
+async def test_mysql_json_contains_path(db, candidate, path, expected):
+    """Test JSONContains looks for the candidate at the path, if there is one."""
+    function = JSONContains(
+        ValueWrapper('{"a": [1, 2], "b": [3]}'),
+        ValueWrapper(candidate),
+        None if path is None else ValueWrapper(path),
+    )
+    conn = db.db()
+    sql = function.get_sql(conn.query_class.SQL_CONTEXT)
+    rows = await conn.execute_query_dict(f"SELECT {sql} AS result")
+    assert rows == [{"result": expected}]
 
 
 @requireCapability(dialect=In("mysql", "postgres"))
