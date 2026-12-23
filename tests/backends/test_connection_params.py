@@ -14,6 +14,7 @@ from tortoise import timezone
 from tortoise.backends.base.config_generator import expand_db_url
 from tortoise.backends.mysql.client import MySQLClient
 from tortoise.context import TortoiseContext
+from tortoise.exceptions import ConfigurationError
 
 
 @asynccontextmanager
@@ -362,8 +363,6 @@ async def test_psycopg_target_session_attrs_in_server_settings():
     [
         ("sslmode=disable", "disable"),
         ("sslmode=verify-full", "verify-full"),
-        ("ssl=false&sslmode=require", "require"),
-        ("ssl=true&sslmode=disable", True),
     ],
 )
 async def test_asyncpg_url_sslmode(query, expected):
@@ -391,8 +390,6 @@ async def test_asyncpg_url_sslmode(query, expected):
     [
         ("sslmode=disable", "disable"),
         ("sslmode=verify-full", "verify-full"),
-        ("ssl=false&sslmode=require", "require"),
-        ("ssl=true&sslmode=disable", "require"),
     ],
 )
 async def test_psycopg_url_sslmode(query, expected):
@@ -413,6 +410,42 @@ async def test_psycopg_url_sslmode(query, expected):
             assert f"sslmode={expected}" in create_pool.await_args.kwargs["conninfo"].split()
             assert "sslmode" not in create_pool.await_args.kwargs
             await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["ssl=true&sslmode=disable", "ssl=false&sslmode=require"])
+async def test_asyncpg_ssl_conflicts_with_sslmode(query):
+    try:
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient
+    except ImportError:
+        pytest.skip("asyncpg not installed")
+
+    credentials = expand_db_url(f"asyncpg://u:p@h1/test?{query}")["credentials"]
+    client = AsyncpgDBClient(connection_name="models", **credentials)
+    with (
+        patch.object(AsyncpgDBClient, "create_pool", new=AsyncMock()) as create_pool,
+        pytest.raises(ConfigurationError, match="Use either ssl or sslmode"),
+    ):
+        await client.create_connection(with_db=True)
+    create_pool.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["ssl=true&sslmode=disable", "ssl=false&sslmode=require"])
+async def test_psycopg_ssl_conflicts_with_sslmode(query):
+    try:
+        from tortoise.backends.psycopg.client import PsycopgClient
+    except ImportError:
+        pytest.skip("psycopg not installed")
+
+    credentials = expand_db_url(f"psycopg://u:p@h1/test?{query}")["credentials"]
+    client = PsycopgClient(connection_name="models", **credentials)
+    with (
+        patch.object(PsycopgClient, "create_pool", new=AsyncMock()) as create_pool,
+        pytest.raises(ConfigurationError, match="Use either ssl or sslmode"),
+    ):
+        await client.create_connection(with_db=True)
+    create_pool.assert_not_awaited()
 
 
 def test_postgres_client_keeps_single_host_types() -> None:

@@ -21,6 +21,7 @@ from tortoise.backends.base_postgres.client import (
     translate_exceptions,
 )
 from tortoise.exceptions import (
+    ConfigurationError,
     DBConnectionError,
     IntegrityError,
     OperationalError,
@@ -47,7 +48,12 @@ class AsyncpgDBClient(BasePostgresClient):
 
         extra = self.extra.copy()
         sslmode = extra.pop("sslmode", None)
-        if sslmode and not extra.get("ssl"):
+        if sslmode:
+            ssl = extra.get("ssl")
+            if ssl is not None and ssl != sslmode:
+                raise ConfigurationError(
+                    f"Use either ssl or sslmode, not both (got {ssl=} and {sslmode=})"
+                )
             # asyncpg.create_pool() takes the libpq sslmode names through its ssl argument
             extra["ssl"] = sslmode
 

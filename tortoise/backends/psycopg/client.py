@@ -20,6 +20,7 @@ import tortoise.backends.base_postgres.client as postgres_client
 from tortoise.backends.psycopg import executor
 from tortoise.backends.psycopg.schema_generator import PsycopgSchemaGenerator
 from tortoise.exceptions import (
+    ConfigurationError,
     DBConnectionError,
     IntegrityError,
     OperationalError,
@@ -100,10 +101,15 @@ class PsycopgClient(postgres_client.BasePostgresClient):
 
         extra = self.extra.copy()
         extra.setdefault("timeout", self.default_timeout)
-        if sslmode := extra.pop("sslmode", None):
-            self.server_settings["sslmode"] = sslmode
+        sslmode = extra.pop("sslmode", None)
         ssl: SSLContext = extra.pop("ssl", None)
-        if ssl:
+        if sslmode:
+            if ssl is not None and ssl != sslmode:
+                raise ConfigurationError(
+                    f"Use either ssl or sslmode, not both (got {ssl=} and {sslmode=})"
+                )
+            self.server_settings["sslmode"] = sslmode
+        elif ssl:
             if isinstance(ssl, SSLContext) and ssl.check_hostname:
                 self.server_settings["sslmode"] = "verify-full"
             else:
