@@ -242,7 +242,10 @@ async def test_explain_timing(db_simple):
 @pytest.mark.asyncio
 async def test_explain_memory(db_simple):
     await Tournament.create(name="Test")
-    result = await Tournament.all().explain(memory=True)
+    try:
+        result = await Tournament.all().explain(memory=True)
+    except OperationalError:
+        pytest.skip("Requires PostgreSQL v17+")
     query_plan = _get_query_plan(result)
     assert "Plan" in query_plan
     assert "Memory" in query_plan or "Memory" in str(query_plan)

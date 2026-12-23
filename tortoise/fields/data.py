@@ -598,6 +598,7 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             )
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
+            self.validate(now_python)
             setattr(instance, self.model_field_name, now_python)
             return now  # type:ignore
 
@@ -1083,7 +1084,7 @@ class IntEnumFieldInstance(SmallIntField):
         self,
         enum_type: type[IntEnum],
         description: str | None = None,
-        generated: bool = False,
+        generated: bool | None = None,
         **kwargs: Any,
     ) -> None:
         # Validate values
@@ -1091,7 +1092,7 @@ class IntEnumFieldInstance(SmallIntField):
         for item in enum_type:
             try:
                 value = int(item.value)
-            except ValueError as e:
+            except (TypeError, ValueError) as e:
                 raise ConfigurationError("IntEnumField only supports integer enums!") from e
             if not minimum <= value < 32768:
                 raise ConfigurationError(
@@ -1102,12 +1103,13 @@ class IntEnumFieldInstance(SmallIntField):
         if description is None:
             description = "\n".join(f"{e.name}: {int(e.value)}" for e in enum_type)[:2048]
 
+        if generated is not None:
+            kwargs["generated"] = generated
         super().__init__(description=description, **kwargs)
         self.enum_type = enum_type
 
     def to_python_value(self, value: int | None) -> IntEnum | None:
-        value = self.enum_type(value) if value is not None else None
-        return value
+        return self.enum_type(value) if value is not None else None
 
     def to_db_value(self, value: IntEnum | None | int, instance: type[Model] | Model) -> int | None:
         if isinstance(value, IntEnum):

@@ -105,7 +105,7 @@ The code below creates a connection to a SQLite DB database with the ``aiosqlite
     run_async(main())
 
 
-``run_async`` is a helper function to run simple Tortoise scripts. For production use, see :ref:`contrib_fastapi`, :ref:`contrib_sanic` and other integrations, as welll as check out :ref:`cleaningup`.
+``run_async`` is a helper function to run simple Tortoise scripts. For production use, see :ref:`contrib_fastapi`, :ref:`contrib_sanic` and other integrations, as well as check out :ref:`cleaningup`.
 
 With the Tortoise initialized, the models are available for use:
 

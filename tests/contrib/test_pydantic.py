@@ -131,6 +131,62 @@ async def test_nested_pydantic_recursion_limit_is_preserved(db, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_root_max_recursion_above_default_is_respected(db, monkeypatch):
+    """Root max_recursion > 3 should not be capped by nested default limits (#1287)."""
+
+    class DeepRootMeta:
+        allow_cycles = True
+        max_recursion = 4
+
+    class NestedMetaWithoutMaxRecursion:
+        allow_cycles = True
+        exclude = ("team_members", "talks_to", "gets_talked_to")
+
+    class NestedMetaWithExplicitLimit:
+        allow_cycles = True
+        exclude = ("team_members", "talks_to", "gets_talked_to")
+        max_recursion = 2
+
+    def depth(model_cls: type[PydanticModel]) -> int:
+        level = 0
+        current: Any = model_cls
+        while "manager" in current.model_fields:
+            level += 1
+            ann = current.model_fields["manager"].annotation
+            current = next(arg for arg in get_args(ann) if arg is not type(None))
+        return level
+
+    monkeypatch.setattr(Employee, "PydanticMeta", NestedMetaWithoutMaxRecursion, raising=False)
+
+    default_model = pydantic_model_creator(Employee)
+    assert depth(default_model) == 3
+
+    deep_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
+    assert depth(deep_model) == 4
+
+    emp = await Employee.create(name="L4")
+    for name in ("L3", "L2", "L1", "L0"):
+        emp = await Employee.create(name=name, manager=emp)
+    loaded = await deep_model.from_tortoise_orm(emp)
+    assert loaded.manager.manager.manager.manager.name == "L4"
+
+    # An explicit max_recursion on a nested model still caps recursion below the root limit.
+    monkeypatch.setattr(Employee, "PydanticMeta", NestedMetaWithExplicitLimit, raising=False)
+    capped_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
+    assert depth(capped_model) == 2
+
+    # A max_recursion inherited from a user-defined base meta is still user-specified.
+    class InheritedNestedMeta(NestedMetaWithExplicitLimit):
+        pass
+
+    monkeypatch.setattr(Employee, "PydanticMeta", InheritedNestedMeta, raising=False)
+    inherited_model = pydantic_model_creator(
+        Employee, name="EmployeeInheritedMeta", meta_override=DeepRootMeta
+    )
+    assert depth(inherited_model) == 2
+
+
+@pytest.mark.asyncio
 async def test_backward_relations_with_pydantic_meta(db, pydantic_setup):
     ModelTestPydanticMetaBackwardRelations1_Pydantic = pydantic_setup[
         "ModelTestPydanticMetaBackwardRelations1_Pydantic"
@@ -2057,7 +2113,7 @@ def test_optional_update(db_simple):
     ).model_dump() == {"username": "name", "mail": "a@example.com", "bio": ""}
 
 
-# Tests for TestPydanticMutlipleModelUses
+# Tests for TestPydanticMultipleModelUses
 def test_no_relations_model_reused(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel)

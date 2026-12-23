@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, cast
+
 import pytest
 import pytest_asyncio
 
@@ -497,7 +499,7 @@ async def test_latest(db, intfields_data):
         await IntFields.all().latest()
 
     with pytest.raises(FieldError):
-        await IntFields.all().latest("some_unkown_field")
+        await IntFields.all().latest("some_unknown_field")
 
 
 @pytest.mark.asyncio
@@ -528,7 +530,7 @@ async def test_earliest(db, intfields_data):
         await IntFields.all().earliest()
 
     with pytest.raises(FieldError):
-        await IntFields.all().earliest("some_unkown_field")
+        await IntFields.all().earliest("some_unknown_field")
 
 
 @pytest.mark.asyncio
@@ -1011,6 +1013,13 @@ async def test_f_annotation_referenced_in_annotation(db):
         .annotate(intnum_plus_1=F("intnum") + 1)
         .annotate(intnum_plus_2=F("intnum_plus_1") + 1)
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedIntFields(IntFields):
+            intnum_plus_1: int
+            intnum_plus_2: int
+
+        events = cast(list[AnnotatedIntFields], events)
     assert len(events) == 1
     assert events[0].intnum_plus_1 == 2
     assert events[0].intnum_plus_2 == 3
@@ -1019,6 +1028,8 @@ async def test_f_annotation_referenced_in_annotation(db):
     events = await IntFields.filter(id=instance.id).annotate(
         intnum_plus_1=F("intnum") + 1, intnum_plus_2=F("intnum_plus_1") + 1
     )
+    if TYPE_CHECKING:
+        events = cast(list[AnnotatedIntFields], events)
     assert len(events) == 1
     assert events[0].intnum_plus_1 == 2
     assert events[0].intnum_plus_2 == 3
@@ -1033,6 +1044,13 @@ async def test_rawsql_annotation_referenced_in_annotation(db):
         .annotate(ten=RawSQL("20 / 2"))
         .annotate(ten_plus_1=F("ten") + 1)
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedIntFields(IntFields):
+            ten: int
+            ten_plus_1: int
+
+        events = cast(list[AnnotatedIntFields], events)
 
     assert len(events) == 1
     assert events[0].ten == 10
@@ -1046,10 +1064,18 @@ async def test_joins_in_arithmetic_expressions(db):
     await Book.create(name="2", author=author, rating=5)
 
     ret = await Author.annotate(rating=Avg(F("books__rating") + 1))
+    if TYPE_CHECKING:
+
+        class AnnotatedAuthor(Author):
+            rating: float
+
+        ret = cast(list[AnnotatedAuthor], ret)
     assert len(ret) == 1
     assert ret[0].rating == 4.0
 
     ret = await Author.annotate(rating=Avg(F("books__rating") * 2 - F("books__rating")))
+    if TYPE_CHECKING:
+        ret = cast(list[AnnotatedAuthor], ret)
     assert len(ret) == 1
     assert ret[0].rating == 3.0
 
@@ -1179,32 +1205,53 @@ async def test_union_order_by_multiple_fields(db):
 
 @requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
-async def test_union_limit(db):
-    r1 = await Reporter.create(name="B")
-    t1 = await Tournament.create(name="A")
-    await Reporter.create(name="D")
-    await Tournament.create(name="C")
+class TestOffsetLimit:
+    async def test_union_limit(self, db):
+        r1 = await Reporter.create(name="B")
+        t1 = await Tournament.create(name="A")
+        await Reporter.create(name="D")
+        await Tournament.create(name="C")
 
-    qs1 = Tournament.all().only("id", "name")
-    qs2 = Reporter.all().only("id", "name")
+        qs1 = Tournament.all().only("id", "name")
+        qs2 = Reporter.all().only("id", "name")
 
-    result = await qs1.union(qs2).order_by("name").limit(2)
-    assert list(result) == [t1, r1]
+        result = await qs1.union(qs2).order_by("name").limit(2)
+        assert list(result) == [t1, r1]
 
+    async def test_union_offset(self, db):
+        await Tournament.create(name="T1")
+        await Tournament.create(name="T2")
+        t3 = await Tournament.create(name="T3")
+        t4 = await Tournament.create(name="T4")
 
-@requireCapability(dialect=NotEQ("mssql"))
-@pytest.mark.asyncio
-async def test_union_offset(db):
-    await Tournament.create(name="T1")
-    await Tournament.create(name="T2")
-    t3 = await Tournament.create(name="T3")
-    t4 = await Tournament.create(name="T4")
+        qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+        qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
 
-    qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
-    qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+        result = await qs1.union(qs2).order_by("name").limit(4).offset(2)
+        assert list(result) == [t3, t4]
 
-    result = await qs1.union(qs2).order_by("name").limit(4).offset(2)
-    assert list(result) == [t3, t4]
+    async def test_union_offset_without_limit(self, db):
+        await Tournament.create(name="T1")
+        await Tournament.create(name="T2")
+        t3 = await Tournament.create(name="T3")
+        t4 = await Tournament.create(name="T4")
+
+        qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+        qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+
+        result = await qs1.union(qs2).order_by("name").offset(2)
+        assert list(result) == [t3, t4]
+
+    async def test_union_offset_without_limit_count(self, db):
+        await Tournament.create(name="T1")
+        await Tournament.create(name="T2")
+        await Tournament.create(name="T3")
+        await Tournament.create(name="T4")
+
+        qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+        qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+
+        assert await qs1.union(qs2).offset(1).count() == 3
 
 
 @pytest.mark.asyncio
