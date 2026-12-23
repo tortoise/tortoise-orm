@@ -35,7 +35,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
     from tortoise.models import Model
 
 # Type alias for a single entry in the recursion stack: (model_class, field_name, max_recursion)
-StackEntry: TypeAlias = tuple["type[Model]", str, int]
+StackEntry: TypeAlias = tuple["type[Model]", str, int | None]
 
 # Type alias for property values stored in _properties.
 # Regular fields are stored as (type, FieldInfo) tuples; computed fields as decorator instances.
@@ -234,6 +234,10 @@ class PydanticModelCreator:
             meta_from_class = PydanticMetaData()
         if meta_override:
             meta_from_class = meta_from_class.construct_pydantic_meta(meta_override)
+        self._has_explicit_max_recursion: bool = bool(
+            (meta is not None and hasattr(meta, "max_recursion"))
+            or (meta_override is not None and hasattr(meta_override, "max_recursion"))
+        )
         self.meta = meta_from_class.finalize_meta(
             exclude=exclude,
             include=include,
@@ -559,12 +563,12 @@ class PydanticModelCreator:
 
         # Stack entries are (model_class, field_name, max_recursion), so [0][2]
         # is the root model's effective max_recursion, including meta_override.
-        if stack and len(stack) > stack[0][2]:
+        if stack and stack[0][2] is not None and len(stack) > stack[0][2]:
             return None
 
         level = 1
         for _, _, parent_max_recursion in stack[1:]:
-            if level >= parent_max_recursion:
+            if parent_max_recursion is not None and level >= parent_max_recursion:
                 return None
 
             level += 1
@@ -587,7 +591,14 @@ class PydanticModelCreator:
         """Get Pydantic model for the submodel"""
 
         if _model:
-            new_stack = self._stack + ((self._cls, field_name, self.meta.max_recursion),)
+            # Only carry max_recursion for the root model or nested models that
+            # explicitly configure it, so nested defaults don't cap a higher root limit.
+            stack_max_recursion = (
+                self.meta.max_recursion
+                if not self._stack or self._has_explicit_max_recursion
+                else None
+            )
+            new_stack = self._stack + ((self._cls, field_name, stack_max_recursion),)
 
             prefix_len = len(field_name) + 1
 
