@@ -222,7 +222,16 @@ async def test_psycopg_pool_checks_connection_health_on_checkout():
 
 
 @pytest.mark.asyncio
-async def test_mysql_session_timezone_uses_configured_tz():
+@pytest.mark.parametrize(
+    ("zone", "expected"),
+    [
+        ("Asia/Shanghai", "+8:00"),
+        ("Asia/Kathmandu", "+5:45"),
+        ("Etc/GMT+8", "-8:00"),
+        ("Pacific/Marquesas", "-9:30"),
+    ],
+)
+async def test_mysql_session_timezone_uses_configured_tz(zone, expected):
     """Test that MySQL session timezone reflects the configured timezone, not UTC.
 
     Regression test for https://github.com/tortoise/tortoise-orm/issues/2114
@@ -245,7 +254,7 @@ async def test_mysql_session_timezone_uses_configured_tz():
     old_tz = os.environ.get("TIMEZONE")
     try:
         os.environ["USE_TZ"] = "True"
-        os.environ["TIMEZONE"] = "Asia/Shanghai"
+        os.environ["TIMEZONE"] = zone
         timezone._reset_timezone_cache()
 
         with patch(
@@ -271,14 +280,11 @@ async def test_mysql_session_timezone_uses_configured_tz():
                 )
                 await ctx.connections.get("models").create_connection(with_db=True)
 
-                # Verify SET time_zone was called with Asia/Shanghai offset (+8:00)
                 tz_calls = [
                     call for call in mock_cursor.execute.await_args_list if "time_zone" in str(call)
                 ]
                 assert len(tz_calls) == 1, f"Expected 1 SET time_zone call, got {tz_calls}"
-                assert "+8:00" in str(tz_calls[0]), (
-                    f"Expected +8:00 for Asia/Shanghai, got {tz_calls[0]}"
-                )
+                assert tz_calls[0].args == (f"SET time_zone='{expected}';",)
     finally:
         if old_use_tz is not None:
             os.environ["USE_TZ"] = old_use_tz

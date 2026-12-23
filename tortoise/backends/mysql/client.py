@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
+from datetime import timedelta
 from functools import wraps
 from itertools import count
 from typing import Any, SupportsInt, TypeVar
@@ -42,6 +43,14 @@ from tortoise.timezone import get_default_timezone, get_use_tz
 
 T = TypeVar("T")
 FuncType = Callable[..., Coroutine[None, None, T]]
+
+
+def _format_utc_offset(offset: timedelta) -> str:
+    """Format a UTC offset as a MySQL ``time_zone`` value, e.g. ``-9:30``."""
+    total_seconds = int(offset.total_seconds())
+    sign = "-" if total_seconds < 0 else "+"
+    hours, minutes = divmod(abs(total_seconds) // 60, 60)
+    return f"{sign}{hours}:{minutes:02d}"
 
 
 def translate_exceptions(func: FuncType) -> FuncType:
@@ -142,10 +151,7 @@ class MySQLClient(BaseDBAsyncClient):
                         from datetime import datetime as _datetime
 
                         offset = _datetime.now(tz=get_default_timezone()).utcoffset()
-                        total_seconds = int(offset.total_seconds())  # type: ignore
-                        hours = total_seconds // 3600
-                        minutes = abs(total_seconds) % 3600 // 60
-                        tz = f"{hours:+d}:{minutes:02d}"
+                        tz = _format_utc_offset(offset)  # type: ignore
                         await cursor.execute(f"SET time_zone='{tz}';")
             await self._post_connect()
             self.log.debug("Created connection %s pool with params: %s", self._pool, self._template)
