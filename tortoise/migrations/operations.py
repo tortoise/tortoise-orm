@@ -248,6 +248,7 @@ class RenameModel(TortoiseOperation):
         state.models[(app_label, self.new_name)] = model_state_to_change
         old_model_reference = f"{app_label}.{self.old_name}"
         new_model_reference = f"{app_label}.{self.new_name}"
+        models_to_reload = {(app_label, self.new_name)}
 
         for model_state in state.models.values():
             for field_name, field in model_state.fields.items():
@@ -265,8 +266,14 @@ class RenameModel(TortoiseOperation):
                     new_field = deepcopy(field)
                     new_field.model_name = new_model_reference
                     model_state.fields[field_name] = new_field
+                    models_to_reload.add((model_state.app, model_state.name))
 
-        state.reload_model(app_label, self.new_name)
+        # Models the renamed one points to still hold the backward relations of the old class.
+        for field in model_state_to_change.fields.values():
+            if isinstance(field, DIRECT_RELATION_FIELDS):
+                models_to_reload.add(state.apps.split_reference(field.model_name))
+
+        state.reload_models(models_to_reload)
 
     async def database_forward(
         self,
