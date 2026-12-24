@@ -2492,3 +2492,79 @@ def test_pydantic_creator_cache_module(db_simple) -> None:
 
     cached_custom = pydantic_model_creator(Tournament, module="custom_module")
     assert cached_custom is custom_model
+
+
+@pytest.mark.asyncio
+async def test_from_tortoise_orm_skips_prefetched_relations(db) -> None:
+    import logging
+
+    tournament = await Tournament.create(name="Summit")
+    event = await Event.create(name="Conference", tournament=tournament)
+    team = await Team.create(name="Team A")
+    await event.participants.add(team)
+
+    event_pyd = pydantic_model_creator(
+        Event, name="EventPrefetched", exclude=("tournament", "address")
+    )
+    obj = await Event.get(pk=event.pk).prefetch_related("participants")
+
+    queries: list[str] = []
+
+    class _QueryCounter(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            queries.append(record.getMessage())
+
+    handler = _QueryCounter()
+    logger = logging.getLogger("tortoise.db_client")
+    prev_level = logger.level
+    logger.setLevel(logging.DEBUG)
+    logger.addHandler(handler)
+    try:
+        result = await event_pyd.from_tortoise_orm(obj)
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(prev_level)
+
+    assert queries == []
+    assert [p.name for p in result.participants] == ["Team A"]
+
+
+@pytest.mark.asyncio
+async def test_from_tortoise_orm_fetches_only_unfetched_relations(db) -> None:
+    from unittest.mock import patch
+
+    tournament = await Tournament.create(name="Cup")
+    event = await Event.create(name="Finals", tournament=tournament)
+    team = await Team.create(name="Team B")
+    await event.participants.add(team)
+
+    event_pyd = pydantic_model_creator(
+        Event,
+        name="EventPartialPrefetch",
+        exclude=("address", "reporter"),
+    )
+    obj = await Event.get(pk=event.pk).prefetch_related("participants")
+
+    with patch.object(obj, "fetch_related", wraps=obj.fetch_related) as spy:
+        result = await event_pyd.from_tortoise_orm(obj)
+
+    spy.assert_awaited_once_with("tournament")
+    assert result.tournament is not None
+    assert result.tournament.name == "Cup"
+    assert [p.name for p in result.participants] == ["Team B"]
+
+
+@pytest.mark.asyncio
+async def test_from_tortoise_orm_fetches_missing_nested_relation(db) -> None:
+    root = await Employee.create(name="Root")
+    member = await Employee.create(name="Member", manager=root)
+    await member.talks_to.add(root)
+
+    employee_pyd = pydantic_model_creator(
+        Employee, name="EmployeeNestedPrefetch", allow_cycles=True
+    )
+    obj = await Employee.get(pk=root.pk).prefetch_related("team_members")
+
+    result = await employee_pyd.from_tortoise_orm(obj)
+    assert len(result.team_members) == 1
+    assert result.team_members[0].name == "Member"
