@@ -18,6 +18,7 @@ Fixed
 - Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
 - Honor explicit ``generated`` on enum primary keys instead of overriding it. Explicit ``generated=False`` may need a migration; omitted options keep previous defaults. (#2418)
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)
+- Raise ``ConfigurationError`` when a ``ManyToManyField`` without ``through`` defaults to the through table of another field of the model, instead of silently mixing their rows. To keep an existing shared table, set the same ``through`` on both fields. (#2482)
 
 1.2.0
 -----
