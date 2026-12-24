@@ -16,7 +16,7 @@ from pypika_tortoise.utils import format_alias_sql
 
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
-from tortoise.fields.data import JSONField
+from tortoise.fields.data import DecimalField, JSONField
 from tortoise.fields.relational import RelationalField
 from tortoise.query_utils import (
     QueryModifier,
@@ -405,6 +405,8 @@ class Q:
                 if "value_encoder" in filter_info
                 else field_object.to_db_value(value, model)
             )
+        else:
+            field_object = model._meta.fields_map[filter_info["field"]]
         op = filter_info["operator"]
         term: Term = table[filter_info.get("source_field", filter_info["field"])]
         if field_object is not None:
@@ -413,6 +415,16 @@ class Q:
             )
             if func is not None:
                 term = func(field_object, term)
+                if (
+                    isinstance(field_object, DecimalField)
+                    and isinstance(value, Term)
+                    and value.find_(ArithmeticExpression)
+                ):
+                    # SQLite calculates with floats, so 100 * 1.1 is 110.00000000000001.
+                    # Round both sides, with four more places for a rate such as 1.0825.
+                    places = field_object.decimal_places + 4
+                    term = PypikaFunction("ROUND", term, places)
+                    value = PypikaFunction("ROUND", value, places)
         criterion = op(term, value)
         return criterion, join
 
