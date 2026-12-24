@@ -144,7 +144,10 @@ class F(Expression):
                 int(item) if item.isdigit() else str(item) for item in rest_name_parts.split("__")
             ]
             term = resolve_field_json_path(
-                PypikaField(resolve_context.model._meta.fields_db_projection[main_name_part]),
+                PypikaField(
+                    resolve_context.model._meta.fields_db_projection[main_name_part],
+                    table=resolve_context.table,
+                ),
                 key_parts,
             )
         elif self.name in resolve_context.annotations:
@@ -158,7 +161,10 @@ class F(Expression):
             # a regular model field, e.g. F("id")
             try:
                 meta = resolve_context.model._meta
-                term = PypikaField(meta.fields_db_projection[self.name])
+                # Joined tables can have a column of the same name, so keep the table.
+                term = PypikaField(
+                    meta.fields_db_projection[self.name], table=resolve_context.table
+                )
 
                 if (output_field := meta.fields_map.get(self.name, None)) and (
                     func := output_field.get_for_dialect(
