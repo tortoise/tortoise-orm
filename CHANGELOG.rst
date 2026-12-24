@@ -20,6 +20,7 @@ Fixed
 - Accept ``sslmode`` in PostgreSQL database URLs and credentials for ``asyncpg`` and ``psycopg``; it used to raise ``TypeError`` for an unexpected keyword argument. (#2481)
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)
 - Raise ``ConfigurationError`` when a ``ManyToManyField`` without ``through`` defaults to the through table of another field of the model, instead of silently mixing their rows. To keep an existing shared table, set the same ``through`` on both fields. (#2482)
+- ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)
 
 1.2.0
 -----
