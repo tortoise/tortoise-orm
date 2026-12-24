@@ -572,7 +572,7 @@ def test_generate_schema_postgres_partial_unique_index() -> None:
             ]
 
     client = FakeClient("postgres", inline_comment=False)
-    generator = BasePostgresSchemaGenerator(client)  # type: ignore[arg-type]
+    generator = BasePostgresSchemaGenerator(client)  # type:ignore
     sql = generator._get_table_sql(UserAccount, safe=False)["table_creation_string"]
 
     assert (
