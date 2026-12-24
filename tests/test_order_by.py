@@ -49,7 +49,7 @@ async def test_order_by_related(db):
 
 
 @pytest.mark.asyncio
-async def test_order_by_ambigious_field_name(db):
+async def test_order_by_ambiguous_field_name(db):
     tournament_first = await Tournament.create(name="Tournament 1", desc="d1")
     tournament_second = await Tournament.create(name="Tournament 2", desc="d2")
 
