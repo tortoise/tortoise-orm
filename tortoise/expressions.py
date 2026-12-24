@@ -345,8 +345,9 @@ class Q:
             ResolveContext(
                 model=related_field.related_model,
                 table=required_joins[-1][0],
-                annotations=resolve_context.annotations,
-                custom_filters=resolve_context.custom_filters,
+                # Annotations belong to the queryset's model, not to the related one
+                annotations={},
+                custom_filters={},
             )
         )
         return QueryModifier(joins=required_joins) & modifier
