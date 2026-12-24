@@ -1,8 +1,10 @@
 from typing import Any, cast
 
+import pytest
 import pytest_asyncio
 from pypika_tortoise import Table
 
+from tests.schema.models_schema_qualified import SchemaCategory
 from tortoise import fields
 from tortoise.context import tortoise_test_context
 from tortoise.models import Model
@@ -48,3 +50,24 @@ def test_get_table_default_schema(model_get_table_db):
     assert isinstance(table, Table)
     assert table.get_table_name() == DefaultSchemaModel._meta.db_table
     assert table._schema is None
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"products": 1},
+        {"products__not": 1},
+        {"products__in": [1]},
+        {"products__not_in": [1]},
+        {"products__isnull": True},
+        {"products__not_isnull": True},
+        {"products": 1, "products__name": "x"},
+    ],
+)
+@pytest.mark.asyncio
+async def test_reverse_fk_filter_uses_schema(filters):
+    async with tortoise_test_context(modules=["tests.schema.models_schema_qualified"]):
+        sql = SchemaCategory.filter(**filters).sql()
+
+    assert sql.count("JOIN") == 1
+    assert 'JOIN "custom"."product" ON "category"."id"="product"."category_id"' in sql
