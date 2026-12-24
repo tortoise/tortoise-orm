@@ -240,6 +240,23 @@ async def test_filter(db):
 
 @requireCapability(dialect=In("mysql", "postgres"))
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "key", ["first-name", "first name", "1st", "имя", "a.b", "a[0]", "*", 'say "hi"', "back\\slash"]
+)
+async def test_filter_key_with_special_characters(db, key):
+    """Test JSON filter with keys that are not plain identifiers."""
+    obj = await testmodels.JSONFields.create(data={key: "x", "nested": {key: ["y"]}})
+    other = await testmodels.JSONFields.create(
+        data={"a": {"b": "x"}, "nested": {"a": {"b": ["y"]}}}
+    )
+
+    assert await testmodels.JSONFields.filter(data__filter={key: "x"}) == [obj]
+    assert await testmodels.JSONFields.filter(data__filter={f"{key}__not": "x"}) == [other]
+    assert await testmodels.JSONFields.filter(data__filter={f"nested__{key}__0": "y"}) == [obj]
+
+
+@requireCapability(dialect=In("mysql", "postgres"))
+@pytest.mark.asyncio
 async def test_filter_not_condition(db):
     """Test JSON filter with not condition."""
     obj0 = await testmodels.JSONFields.create(

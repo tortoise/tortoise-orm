@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import operator
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -30,7 +31,7 @@ class JSONExtract(PypikaFunction):
         if isinstance(value, int):
             return f"[{value}]"
         if isinstance(value, str):
-            return f".{value}"
+            return "." + json.dumps(value, ensure_ascii=False)
         return str(value)
 
     def make_query(self, query_list: Sequence[int | str | Term]) -> str:
