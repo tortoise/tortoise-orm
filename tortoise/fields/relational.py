@@ -635,7 +635,8 @@ def ManyToManyField(
 
     ``through``:
         The DB table that represents the through table.
-        The default is normally safe.
+        The default is built from the two table names, so it must be set
+        when a model has several many to many fields to the same model.
     ``forward_key``:
         The forward lookup key on the through table.
         The default is normally safe.
