@@ -671,12 +671,12 @@ async def test_annotation_does_not_replace_related_field_in_filter(db):
 async def test_annotation_does_not_replace_backward_related_field_in_filter(db):
     first = await Tournament.create(name="First")
     second = await Tournament.create(name="Second")
-    await Event.create(name="abc", alias=1, tournament=first)
-    await Event.create(name="d", alias=3, tournament=second)
+    await Event.create(name="b", token="A", tournament=first)
+    await Event.create(name="a", token="B", tournament=second)
 
-    tournaments = Tournament.annotate(alias=Length("name"))
-    assert await tournaments.filter(events__alias=3) == [second]
-    assert await tournaments.filter(events__alias__lt=3) == [first]
+    tournaments = Tournament.annotate(token=Upper("name"))
+    assert await tournaments.filter(events__token="A") == [first]
+    assert await tournaments.filter(events__token__startswith="B") == [second]
 
 
 @pytest.mark.asyncio
