@@ -108,10 +108,15 @@ class OperationGenerator:
         return result
 
     @staticmethod
-    def _collect_schemas(state: State) -> set[str]:
-        """Collect all unique schema names used in a state."""
+    def _collect_schemas(state: State, keys: Iterable[ModelKey] | None = None) -> set[str]:
+        """Collect all unique schema names used in a state (optionally limited to `keys`)."""
         schemas: set[str] = set()
-        for model_state in state.models.values():
+        models = (
+            (state.models[key] for key in keys if key in state.models)
+            if keys is not None
+            else state.models.values()
+        )
+        for model_state in models:
             schema = model_state.options.get("schema")
             if schema:
                 schemas.add(schema)
@@ -126,9 +131,11 @@ class OperationGenerator:
         operations: list[TortoiseOperation] = []
 
         # Detect new schemas that need creation (before any CreateModel)
-        old_schemas = self._collect_schemas(self.old_state)
-        new_schemas = self._collect_schemas(self.new_state)
-        for schema in sorted(new_schemas - old_schemas):
+        old_all_schemas = self._collect_schemas(self.old_state)
+        new_all_schemas = self._collect_schemas(self.new_state)
+        old_app_schemas = self._collect_schemas(self.old_state, old_keys)
+        new_app_schemas = self._collect_schemas(self.new_state, new_keys)
+        for schema in sorted(new_app_schemas - old_all_schemas):
             operations.append(CreateSchema(schema_name=schema))
 
         for new_key, old_key in sorted(renamed_models.items()):
@@ -147,13 +154,16 @@ class OperationGenerator:
             )
             operations.extend(model_diff.generate_operations())
 
-        for old_key in old_keys:
-            if old_key in new_keys or old_key in renamed_old_keys:
-                continue
+        removed_keys = [
+            old_key
+            for old_key in old_keys
+            if old_key not in new_keys and old_key not in renamed_old_keys
+        ]
+        for old_key in reversed(self._sort_by_dependencies(removed_keys, self.old_state)):
             operations.append(DeleteModel(name=old_key[1]))
 
         # Detect schemas no longer used (after all DeleteModel)
-        for schema in sorted(old_schemas - new_schemas):
+        for schema in sorted(old_app_schemas - new_all_schemas):
             operations.append(DropSchema(schema_name=schema))
 
         return operations

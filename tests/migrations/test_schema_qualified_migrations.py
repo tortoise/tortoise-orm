@@ -605,6 +605,74 @@ def test_autodetector_multiple_schemas_sorted() -> None:
     assert schema_ops[1].schema_name == "warehouse"
 
 
+def test_operation_generator_scopes_schema_ops_to_app_labels() -> None:
+    """CreateSchema/DropSchema must not leak to unrelated apps when filtering by app_labels."""
+    old_state = State(models={}, apps=StateApps())
+    new_state = State(models={}, apps=StateApps())
+
+    # `accounts` is unchanged and does not use any custom schema.
+    CreateModel(
+        name="User",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "user", "app": "accounts"},
+    ).state_forward("accounts", old_state)
+    CreateModel(
+        name="User",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "user", "app": "accounts"},
+    ).state_forward("accounts", new_state)
+
+    # `billing` adds a model in schema "billing_schema".
+    CreateModel(
+        name="Invoice",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "invoice", "app": "billing", "schema": "billing_schema"},
+    ).state_forward("billing", new_state)
+
+    assert OperationGenerator(old_state, new_state).generate(app_labels=["accounts"]) == []
+    billing_ops = OperationGenerator(old_state, new_state).generate(app_labels=["billing"])
+    assert [type(op) for op in billing_ops] == [CreateSchema, CreateModel]
+    assert isinstance(billing_ops[0], CreateSchema)
+    assert billing_ops[0].schema_name == "billing_schema"
+
+    # Reverse: `billing` removes its model; `accounts` still gets no DropSchema.
+    assert OperationGenerator(new_state, old_state).generate(app_labels=["accounts"]) == []
+    billing_drop_ops = OperationGenerator(new_state, old_state).generate(app_labels=["billing"])
+    assert [type(op) for op in billing_drop_ops] == [DeleteModel, DropSchema]
+    assert isinstance(billing_drop_ops[1], DropSchema)
+    assert billing_drop_ops[1].schema_name == "billing_schema"
+
+
+def test_operation_generator_shared_schema_across_apps() -> None:
+    """A schema already created or still used by another app is not re-created or dropped."""
+    old_state = State(models={}, apps=StateApps())
+    new_state = State(models={}, apps=StateApps())
+
+    # `billing` already uses "shared" in old_state; `accounts` adds a model to "shared".
+    CreateModel(
+        name="Invoice",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "invoice", "app": "billing", "schema": "shared"},
+    ).state_forward("billing", old_state)
+    CreateModel(
+        name="Invoice",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "invoice", "app": "billing", "schema": "shared"},
+    ).state_forward("billing", new_state)
+    CreateModel(
+        name="Profile",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "profile", "app": "accounts", "schema": "shared"},
+    ).state_forward("accounts", new_state)
+
+    accounts_ops = OperationGenerator(old_state, new_state).generate(app_labels=["accounts"])
+    assert [type(op) for op in accounts_ops] == [CreateModel]
+
+    # When `accounts` drops Profile while `billing` still uses "shared", do not drop "shared".
+    accounts_drop_ops = OperationGenerator(new_state, old_state).generate(app_labels=["accounts"])
+    assert [type(op) for op in accounts_drop_ops] == [DeleteModel]
+
+
 # ---------------------------------------------------------------------------
 # 5. MigrationWriter serialization
 # ---------------------------------------------------------------------------

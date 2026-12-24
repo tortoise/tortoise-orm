@@ -487,3 +487,102 @@ def test_generate_alter_field_and_remove_constraint_in_correct_order() -> None:
     assert len(operations) == 2
     assert isinstance(operations[0], RemoveConstraint)
     assert isinstance(operations[1], RemoveField)
+
+
+def test_generate_delete_models_in_reverse_dependency_order() -> None:
+    """Dependent models (FK, OneToOne, M2M) must be deleted before models they reference."""
+    old_state = State(models={}, apps=StateApps())
+    CreateModel(
+        name="Author",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "author", "app": "models"},
+    ).state_forward("models", old_state)
+    CreateModel(
+        name="Book",
+        fields=[
+            ("id", fields.IntField(pk=True)),
+            ("author", fields.ForeignKeyField("models.Author", related_name="books")),
+        ],
+        options={"table": "book", "app": "models"},
+    ).state_forward("models", old_state)
+    CreateModel(
+        name="Chapter",
+        fields=[
+            ("id", fields.IntField(pk=True)),
+            ("book", fields.OneToOneField("models.Book", related_name="chapter")),
+        ],
+        options={"table": "chapter", "app": "models"},
+    ).state_forward("models", old_state)
+    CreateModel(
+        name="Tag",
+        fields=[("id", fields.IntField(pk=True))],
+        options={"table": "tag", "app": "models"},
+    ).state_forward("models", old_state)
+    CreateModel(
+        name="TaggedBook",
+        fields=[
+            ("id", fields.IntField(pk=True)),
+            ("tags", fields.ManyToManyField("models.Tag", related_name="tagged_books")),
+        ],
+        options={"table": "tagged_book", "app": "models"},
+    ).state_forward("models", old_state)
+
+    new_state = State(models={}, apps=StateApps())
+    operations = OperationGenerator(old_state, new_state).generate()
+
+    deleted_names = [op.name for op in operations if isinstance(op, DeleteModel)]
+    assert len(deleted_names) == 5
+    assert deleted_names.index("Chapter") < deleted_names.index("Book")
+    assert deleted_names.index("Book") < deleted_names.index("Author")
+    assert deleted_names.index("TaggedBook") < deleted_names.index("Tag")
+
+    # Replaying state_forward on the generated operations must not raise IncompatibleStateError
+    replay_state = old_state.clone()
+    for op in operations:
+        op.state_forward("models", replay_state)
+    assert replay_state.models == {}
+
+
+@pytest.mark.asyncio
+async def test_delete_dependent_models_runs_on_sqlite_with_foreign_keys() -> None:
+    """Generated DeleteModel operations execute cleanly on SQLite with foreign_keys enabled."""
+    from tortoise.backends.sqlite.client import SqliteClient
+    from tortoise.migrations.schema_editor.sqlite import SqliteSchemaEditor
+
+    old_state = State(models={}, apps=StateApps())
+    CreateModel(
+        name="Author",
+        fields=[("id", fields.IntField(pk=True)), ("name", fields.CharField(max_length=50))],
+        options={"table": "author", "app": "models"},
+    ).state_forward("models", old_state)
+    CreateModel(
+        name="Book",
+        fields=[
+            ("id", fields.IntField(pk=True)),
+            ("author", fields.ForeignKeyField("models.Author", related_name="books")),
+        ],
+        options={"table": "book", "app": "models"},
+    ).state_forward("models", old_state)
+
+    empty_state = State(models={}, apps=StateApps())
+    create_ops = OperationGenerator(empty_state, old_state).generate()
+    delete_ops = OperationGenerator(old_state, empty_state).generate()
+
+    conn = SqliteClient(":memory:", connection_name="default")
+    await conn.create_connection(with_db=True)
+    try:
+        await conn.execute_script("PRAGMA foreign_keys = ON;")
+        editor = SqliteSchemaEditor(conn, atomic=False)
+        live_state = State(models={}, apps=StateApps())
+        for op in create_ops:
+            await op.run("models", live_state, dry_run=False, state_editor=editor)
+
+        await conn.execute_query('INSERT INTO "author" ("id", "name") VALUES (1, \'Alice\')')
+        await conn.execute_query('INSERT INTO "book" ("id", "author_id") VALUES (1, 1)')
+
+        for op in delete_ops:
+            await op.run("models", live_state, dry_run=False, state_editor=editor)
+
+        assert live_state.models == {}
+    finally:
+        await conn.close()
