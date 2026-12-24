@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import pytest
 
+from tortoise.backends.base.client import _asyncio_shield_call
 from tortoise.backends.sqlite.client import SqliteClient
 
 
@@ -16,6 +17,29 @@ class _AsyncContextManager:
 
     async def __aexit__(self, exc_type, exc, tb):
         return False
+
+
+@pytest.mark.asyncio
+async def test_asyncio_shield_call_waits_for_cleanup_after_cancellation():
+    cleanup_started = asyncio.Event()
+    finish_cleanup = asyncio.Event()
+    cleanup_completed = False
+
+    async def cleanup():
+        nonlocal cleanup_completed
+        cleanup_started.set()
+        await finish_cleanup.wait()
+        cleanup_completed = True
+
+    task = asyncio.create_task(_asyncio_shield_call(cleanup))
+    await cleanup_started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+
+    assert not task.done()
+    finish_cleanup.set()
+    await task
+    assert cleanup_completed is True
 
 
 @pytest.mark.asyncio

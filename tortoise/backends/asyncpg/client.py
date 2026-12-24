@@ -15,6 +15,7 @@ from tortoise.backends.base.client import (
     TransactionalDBClient,
     TransactionContext,
     TransactionContextPooled,
+    shield_call,
 )
 from tortoise.backends.base_postgres.client import (
     BasePostgresClient,
@@ -123,10 +124,7 @@ class AsyncpgDBClient(BasePostgresClient):
             try:
                 await connection.executemany(query, values)
             except BaseException:
-                from anyio import CancelScope
-
-                with CancelScope(shield=True):
-                    await transaction.rollback()
+                await shield_call(transaction.rollback)
                 raise
             else:
                 await transaction.commit()
