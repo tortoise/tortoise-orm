@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Fixed ``exclude()`` and negated ``Q`` objects across reverse foreign key and many-to-many relations returning rows that match the condition, dropping rows without related rows, and returning duplicates.
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
 - ``JSONContains`` for MySQL now takes ``target``, ``candidate`` and an optional ``path``, like ``JSON_CONTAINS()``. (#2478)

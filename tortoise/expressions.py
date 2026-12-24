@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pypika_tortoise import Case as PypikaCase
 from pypika_tortoise import Field as PypikaField
-from pypika_tortoise import SqlContext, Table
+from pypika_tortoise import JoinType, SqlContext, Table
 from pypika_tortoise.functions import AggregateFunction, DistinctOptionFunction
 from pypika_tortoise.terms import ArithmeticExpression, Criterion, Term, ValueWrapper
 from pypika_tortoise.terms import Function as PypikaFunction
@@ -17,7 +17,12 @@ from pypika_tortoise.utils import format_alias_sql
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
 from tortoise.fields.data import JSONField
-from tortoise.fields.relational import RelationalField
+from tortoise.fields.relational import (
+    BackwardFKRelation,
+    BackwardOneToOneRelation,
+    ManyToManyFieldInstance,
+    RelationalField,
+)
 from tortoise.query_utils import (
     QueryModifier,
     get_joins_for_related_field,
@@ -245,6 +250,32 @@ class RawSQL(Term):
         if ctx.with_alias:
             return format_alias_sql(sql=self.sql, alias=self.alias, ctx=ctx)
         return self.sql
+
+
+def _lookup_crosses_multivalued_relation(model: type[Model], key: str) -> bool:
+    """Whether a filter key walks through a reverse FK or a many-to-many relation."""
+    parts = key.split("__")
+    current = model
+    for index, part in enumerate(parts):
+        fields_map = current._meta.fields_map
+        if part not in fields_map:
+            return False
+        field = fields_map[part]
+        if isinstance(field, ManyToManyFieldInstance) or (
+            isinstance(field, BackwardFKRelation)
+            and not isinstance(field, BackwardOneToOneRelation)
+        ):
+            return True
+        if index == len(parts) - 1 or not isinstance(field, RelationalField):
+            return False
+        current = field.related_model
+    return False
+
+
+def _q_crosses_multivalued_relation(node: Q, model: type[Model]) -> bool:
+    if any(_lookup_crosses_multivalued_relation(model, key) for key in node.filters):
+        return True
+    return any(_q_crosses_multivalued_relation(child, model) for child in node.children)
 
 
 class Q:
@@ -530,9 +561,44 @@ class Q:
         :param table: ``pypika_tortoise.Table`` to keep track of the virtual SQL table
             (to allow self referential joins)
         """
+        if self._is_negated and _q_crosses_multivalued_relation(self, resolve_context.model):
+            return self._resolve_negated_multivalued(resolve_context)
         if self.filters:
             return self._resolve_kwargs(resolve_context)
         return self._resolve_children(resolve_context)
+
+    def _resolve_negated_multivalued(self, resolve_context: ResolveContext) -> QueryModifier:
+        # NOT (condition) across a reverse FK or many-to-many relation: negating the
+        # joined condition directly keeps a row when any joined row fails it, and drops
+        # rows without related rows. Exclude the primary keys that match the positive
+        # condition instead, so a row is kept only when none of its related rows match.
+        model = resolve_context.model
+        positive = ~self
+        base_table = model._meta.basetable
+        modifier = positive.resolve(
+            ResolveContext(
+                model=model,
+                table=base_table,
+                annotations=resolve_context.annotations,
+                custom_filters=resolve_context.custom_filters,
+            )
+        )
+
+        subquery = model._meta.db.query_class.from_(base_table)
+        seen_joins: list[Table] = []
+        for join_table, criterion in modifier.joins:
+            if join_table not in seen_joins:
+                subquery = subquery.join(join_table, how=JoinType.left_outer).on(criterion)
+                seen_joins.append(join_table)
+        if modifier.where_criterion:
+            subquery = subquery.where(modifier.where_criterion)
+        pk_column = model._meta.db_pk_column
+        if modifier.having_criterion:
+            subquery = subquery.groupby(base_table[pk_column]).having(modifier.having_criterion)
+        subquery = subquery.select(base_table[pk_column])
+
+        outer_pk = resolve_context.table[pk_column]
+        return QueryModifier(where_criterion=outer_pk.notin(subquery))
 
 
 class Function(Expression):
