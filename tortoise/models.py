@@ -962,6 +962,8 @@ class Model(metaclass=ModelMeta):
                 obj.pk = None
         else:
             obj.pk = pk
+        if self._meta.pk.generated:
+            obj._custom_generated_pk = obj.pk is not None
         obj._saved_in_db = False
         return obj
 
