@@ -138,11 +138,10 @@ class SqliteClient(BaseDBAsyncClient):
             await connection.execute("BEGIN")
             try:
                 await connection.executemany(query, values)
+                await connection.commit()
             except Exception:
                 await connection.rollback()
                 raise
-            else:
-                await connection.commit()
 
     @translate_exceptions
     async def execute_query(
@@ -205,7 +204,12 @@ class SqliteTransactionContext(TransactionContext):
                     if exc_type is not TransactionManagementError:
                         await self.connection.rollback()
                 else:
-                    await self.connection.commit()
+                    try:
+                        await self.connection.commit()
+                    except Exception:
+                        # SQLite can keep the transaction open when COMMIT fails.
+                        await self.connection.rollback()
+                        raise
         finally:
             get_connections().reset(self.token)
             self._trxlock.release()
