@@ -28,7 +28,7 @@ from tortoise.exceptions import (
     ParamsError,
 )
 from tortoise.expressions import F, RawSQL, Subquery, Value
-from tortoise.functions import Avg
+from tortoise.functions import Avg, Count
 
 # TODO: Test the many exceptions in QuerySet
 # TODO: .filter(intnum_null=None) does not work as expected
@@ -86,6 +86,48 @@ async def test_contains(db, intfields_data):
     assert await IntFields.filter(intnum__lt=50).contains(obj)
 
     assert not await IntFields.filter(intnum__gt=50).contains(obj)
+
+
+@pytest.mark.asyncio
+async def test_contains_with_limit_and_offset(db, intfields_data):
+    first = await IntFields.get(intnum=10)
+    second = await IntFields.get(intnum=13)
+    last = await IntFields.get(intnum=97)
+
+    qs = IntFields.all().order_by("intnum")
+    assert await qs.limit(1).contains(first)
+    assert await qs.limit(1).contains(second) is False
+    assert await qs.offset(1).contains(first) is False
+    assert await qs.offset(1).contains(second)
+    assert await qs.offset(1).limit(1).contains(second)
+    assert await qs.offset(1).limit(1).contains(last) is False
+    assert await qs.limit(0).contains(first) is False
+    assert await qs.filter(intnum__gt=10).limit(1).contains(second)
+
+    qs = IntFields.all().order_by("-intnum")
+    assert await qs.limit(1).contains(last)
+    assert await qs.limit(1).contains(first) is False
+
+
+@pytest.mark.asyncio
+async def test_contains_with_limit_and_related_ordering(db):
+    alice = await Author.create(name="Alice")
+    bob = await Author.create(name="Bob")
+    by_bob = await Book.create(name="First", author=bob, rating=4)
+    by_alice = await Book.create(name="Second", author=alice, rating=5)
+
+    books = Book.all().order_by("author__name").limit(1)
+    assert await books.contains(by_alice)
+    assert await books.contains(by_bob) is False
+
+    await Book.create(name="Third", author=bob, rating=3)
+    authors = Author.annotate(books_count=Count("books")).order_by("-books_count").limit(1)
+    assert await authors.contains(bob)
+    assert await authors.contains(alice) is False
+
+    authors = Author.filter(books__rating__gt=0).order_by("-name").distinct().limit(2)
+    assert await authors.contains(bob)
+    assert await authors.contains(alice)
 
 
 @pytest.mark.asyncio
