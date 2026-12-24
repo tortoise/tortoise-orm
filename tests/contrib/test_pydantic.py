@@ -2526,7 +2526,8 @@ async def test_from_tortoise_orm_skips_prefetched_relations(db) -> None:
         logger.setLevel(prev_level)
 
     assert queries == []
-    assert [p.name for p in result.participants] == ["Team A"]
+    data = result.model_dump()
+    assert [p["name"] for p in data["participants"]] == ["Team A"]
 
 
 @pytest.mark.asyncio
@@ -2549,9 +2550,10 @@ async def test_from_tortoise_orm_fetches_only_unfetched_relations(db) -> None:
         result = await event_pyd.from_tortoise_orm(obj)
 
     spy.assert_awaited_once_with("tournament")
-    assert result.tournament is not None
-    assert result.tournament.name == "Cup"
-    assert [p.name for p in result.participants] == ["Team B"]
+    data = result.model_dump()
+    assert data["tournament"] is not None
+    assert data["tournament"]["name"] == "Cup"
+    assert [p["name"] for p in data["participants"]] == ["Team B"]
 
 
 @pytest.mark.asyncio
@@ -2566,5 +2568,6 @@ async def test_from_tortoise_orm_fetches_missing_nested_relation(db) -> None:
     obj = await Employee.get(pk=root.pk).prefetch_related("team_members")
 
     result = await employee_pyd.from_tortoise_orm(obj)
-    assert len(result.team_members) == 1
-    assert result.team_members[0].name == "Member"
+    data = result.model_dump()
+    assert len(data["team_members"]) == 1
+    assert data["team_members"][0]["name"] == "Member"
