@@ -30,7 +30,7 @@ class _NoopRecorder(MigrationRecorder):
     async def applied_migrations(self) -> list[MigrationKey]:
         return []
 
-    async def ensure_schema(self, _schema_editor) -> None:
+    async def ensure_schema(self, schema_editor) -> None:
         return None
 
 

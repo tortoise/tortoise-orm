@@ -27,8 +27,7 @@ class SchemaQuotingMixin:
 class MySQLQuotingMixin:
     """MySQL quoting using backticks."""
 
-    @staticmethod
-    def quote(val: str) -> str:
+    def quote(self, val: str) -> str:
         return f"`{val}`"
 
     def _qualify_table_name(self, table_name: str, schema: str | None = None) -> str:
@@ -40,8 +39,7 @@ class MySQLQuotingMixin:
 class MSSQLQuotingMixin:
     """MSSQL quoting using square brackets."""
 
-    @staticmethod
-    def quote(val: str) -> str:
+    def quote(self, val: str) -> str:
         return f"[{val}]"
 
     def _qualify_table_name(self, table_name: str, schema: str | None = None) -> str:
