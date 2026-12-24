@@ -15,6 +15,23 @@ def test_max_length_bad():
         fields.CharField(max_length=0)
 
 
+def test_shared_validators_list_is_not_modified():
+    def not_blank(value):
+        if not value.strip():
+            raise ValidationError("blank")
+
+    shared = [not_blank]
+    title = fields.CharField(max_length=100, validators=shared)
+    code = fields.CharField(max_length=3, validators=shared)
+
+    assert shared == [not_blank]
+    title.validate("a" * 100)
+    with pytest.raises(ValidationError):
+        title.validate("a" * 101)
+    with pytest.raises(ValidationError):
+        code.validate("a" * 4)
+
+
 @pytest.mark.asyncio
 async def test_empty(db):
     with pytest.raises(ValidationError):

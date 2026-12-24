@@ -21,6 +21,7 @@ Fixed
 - ``JSONContains`` for MySQL now takes ``target``, ``candidate`` and an optional ``path``, like ``JSON_CONTAINS()``. (#2478)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+- Fields no longer modify the list passed as ``validators``. Sharing one list between several ``CharField`` made each of them enforce the smallest ``max_length``.
 
 1.2.0
 -----

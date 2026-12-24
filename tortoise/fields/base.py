@@ -355,7 +355,7 @@ class Field(Generic[VALUE], metaclass=_FieldMeta):
         self.model_field_name = ""
         self.description = description
         self.docstring: str | None = None
-        self.validators: list[Validator | Callable] = validators or []
+        self.validators: list[Validator | Callable] = list(validators or [])
         # TODO: consider making this not be set from constructor
         self.model: type[Model] = model  # type: ignore
         self.reference: Field | None = None
