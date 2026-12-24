@@ -1,5 +1,6 @@
 import pytest
 
+from tests.model_setup.models_m2m_through import MergeRequest, User
 from tortoise.context import TortoiseContext
 from tortoise.exceptions import ConfigurationError
 
@@ -28,7 +29,6 @@ async def test_explicit_through_tables():
             modules={"models": ["tests.model_setup.models_m2m_through"]},
         )
         await ctx.generate_schemas()
-        from tests.model_setup.models_m2m_through import MergeRequest, User
 
         assignee = await User.create(name="assignee")
         reviewer = await User.create(name="reviewer")
