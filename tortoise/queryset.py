@@ -71,7 +71,7 @@ class QuerySetSingle(Protocol[T_co]):
     # pylint: disable=W0104
     def __await__(self) -> Generator[Any, None, T_co]: ...  # pragma: nocoverage
 
-    def sql(self, params_inline=False) -> str: ...  # pragma: nocoverage
+    def sql(self, params_inline: bool = False) -> str: ...  # pragma: nocoverage
 
     def prefetch_related(
         self, *args: str | Prefetch
@@ -346,7 +346,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         return any(info.term.is_aggregate for info in annotation_info.values())
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         """
         Returns the SQL query that will be executed. By default, it will return the query with
         placeholders, but if you set `params_inline=True`, it will inline the parameters.
@@ -2215,7 +2215,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         queries = self._make_queries()
         return self._execute_many(queries).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
         queries = self._make_queries(params_inline=params_inline)
         return ";".join(sql for sql, _ in queries)
@@ -2422,7 +2422,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             insert_sql, insert_sql_all, effective_columns, effective_columns_all
         ).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
         self._executor = self._db.executor_class(model=self.model, db=self._db)
         self._objects = list(self._objects)
