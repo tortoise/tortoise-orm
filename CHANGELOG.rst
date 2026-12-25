@@ -13,6 +13,8 @@ Unreleased
 Fixed
 ^^^^^
 - ``.only()`` now also selects the fields that ``prefetch_related()`` matches objects by. Leaving them out raised ``AttributeError``, or returned no objects for many-to-many relations. (#2511)
+- Roll back a SQLite transaction when its ``COMMIT`` fails, for example with ``database is locked``. It used to stay open, so later writes on the connection could be lost. (#2496)
+- Fixed ``bulk_update(...).sql(params_inline=True)`` returning placeholders instead of inline values in ``CASE`` expressions and filters. (#2471)
 - Fields no longer modify the list passed as ``validators``. Sharing one list between several ``CharField`` made each of them enforce the smallest ``max_length``. (#2495)
 - ``pydantic_model_creator`` models with a ``CharEnumField`` no longer raise ``TypeError`` on every value when the enum isn't a ``str`` subclass. (#2499)
 - Roll back the explicit transaction in ``execute_many()`` on ``BaseException`` (including ``asyncio.CancelledError``) with ``shield_call()`` across the SQLite, asyncpg, MySQL, and ODBC backends. (#2469)
