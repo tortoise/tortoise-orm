@@ -3,6 +3,7 @@ import pytest
 from tests import testmodels_postgres as testmodels
 from tortoise.contrib.test import requireCapability
 from tortoise.exceptions import IntegrityError
+from tortoise.expressions import F
 
 
 @requireCapability(dialect="postgres")
@@ -191,3 +192,17 @@ async def test_array_length(db_array_fields):
 
     found = await testmodels.ArrayFields.filter(array__len=0).values_list("array", flat=True)
     assert list(found) == []
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_array_length_empty(db_array_fields):
+    empty = await testmodels.ArrayFields.create(id=0, array=[], array_null=[])
+    matrix = await testmodels.ArrayFields.create(id=2, array=[[1, 2, 3], [4, 5, 6]])
+
+    assert await testmodels.ArrayFields.filter(array__len=0) == [empty]
+    assert await testmodels.ArrayFields.filter(array_null__len=0) == [empty]
+    assert await testmodels.ArrayFields.filter(array__len=2) == [matrix]
+    assert await testmodels.ArrayFields.exclude(array__len=2) == [empty]
+    assert await testmodels.ArrayFields.exclude(array_null__len=2) == [empty]
+    assert await testmodels.ArrayFields.filter(array__len=F("id")).order_by("id") == [empty, matrix]

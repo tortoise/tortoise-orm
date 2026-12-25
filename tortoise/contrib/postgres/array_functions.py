@@ -1,5 +1,6 @@
 from enum import Enum
 
+from pypika_tortoise.functions import Coalesce
 from pypika_tortoise.terms import BasicCriterion, Criterion, Function, Term
 
 
@@ -26,6 +27,15 @@ def postgres_array_overlap(field: Term, value: Term) -> Criterion:
     return BasicCriterion(PostgresArrayOperators.OVERLAP, field, value)
 
 
-def postgres_array_length(field: Term, value: int) -> Criterion:
-    """Returns a criterion that checks if array length equals the given value"""
-    return Function("array_length", field, 1).eq(value)
+def postgres_array_length(field: Term, value: int | Term) -> Criterion:
+    """Compare the first dimension, treating an empty array as length zero."""
+    length = Function("array_length", field, 1)
+    # array_length returns NULL for both [] and NULL. Only [] has cardinality zero.
+    size = Function("cardinality", field)
+    if isinstance(value, Term):
+        return Coalesce(length, size).eq(value)
+    if value == 0:
+        return size.eq(0)
+    # Keep the array_length predicate indexable and make it false for [] even
+    # under exclude(), where negating NULL would still discard the row.
+    return length.eq(value) & size.ne(0)
