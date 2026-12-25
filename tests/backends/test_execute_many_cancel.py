@@ -1,7 +1,6 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import anyio
 import pytest
 
 from tortoise.backends.sqlite.client import SqliteClient
@@ -54,6 +53,7 @@ async def test_sqlite_execute_many_rolls_back_on_cancelled_error():
 
 @pytest.mark.asyncio
 async def test_sqlite_execute_many_shields_rollback_in_cancelled_anyio_scope():
+    anyio = pytest.importorskip("anyio")
     client = SqliteClient(":memory:", connection_name="default")
     await client.create_connection(with_db=True)
     try:
