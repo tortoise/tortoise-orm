@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Roll back the explicit transaction in ``execute_many()`` on ``BaseException`` (including ``asyncio.CancelledError``) with ``shield_call()`` across the SQLite, asyncpg, MySQL, and ODBC backends. (#2469)
 - Filters on a related model's field (e.g. ``tournament__desc``) no longer use an annotation of the queryset with the same name (``desc``), which could return, update or delete the wrong rows. (#2486)
 - Raise ``ConfigurationError`` when a ``ManyToManyField`` without ``through`` defaults to the through table of another field of the model, instead of silently mixing their rows. To keep an existing shared table, set the same ``through`` on both fields. (#2482)
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)
