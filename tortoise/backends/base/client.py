@@ -6,6 +6,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Generic, TypeAlias, TypeVar, cast
 
+from anyio import CancelScope
 from pypika_tortoise import Query
 
 from tortoise.backends.base.executor import BaseExecutor
@@ -17,29 +18,10 @@ from tortoise.log import db_client_logger
 T_conn = TypeVar("T_conn")  # Instance of client connection, such as: asyncpg.Connection()
 
 
-async def _asyncio_shield_call(func: Callable[[], Awaitable[Any]]) -> None:
-    """Wait for a cleanup call to finish despite cancellation of the caller."""
-    task = asyncio.ensure_future(func())
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            continue
-    task.result()
-
-
-try:
-    from anyio import CancelScope
-except ImportError:
-
-    async def shield_call(func: Callable[[], Awaitable[Any]]) -> None:
-        await _asyncio_shield_call(func)
-
-else:
-
-    async def shield_call(func: Callable[[], Awaitable[Any]]) -> None:
-        with CancelScope(shield=True):
-            await func()
+async def shield_call(func: Callable[[], Awaitable[Any]]) -> None:
+    """Run cleanup in a shielded scope so cancellation doesn't interrupt it."""
+    with CancelScope(shield=True):
+        await func()
 
 
 #: A callable returning a password, awaited first if it returns an awaitable.
