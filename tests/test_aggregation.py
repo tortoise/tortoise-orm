@@ -15,7 +15,7 @@ from tortoise.contrib import test
 from tortoise.contrib.test.condition import In
 from tortoise.exceptions import FieldError
 from tortoise.expressions import F, Q
-from tortoise.functions import Avg, Coalesce, Concat, Count, Lower, Max, Min, Sum, Trim
+from tortoise.functions import Avg, Coalesce, Concat, Count, Length, Lower, Max, Min, Sum, Trim
 
 
 @pytest.mark.asyncio
@@ -195,6 +195,27 @@ async def test_nested_functions(db):
     await Book.create(name="Third!", author=author, rating=3)
     ret = await Book.all().annotate(max_name=Lower(Max("name"))).values("max_name")
     assert ret == [{"max_name": "third!"}]
+
+
+@pytest.mark.asyncio
+async def test_aggregate_of_length(db):
+    author = await Author.create(name="Some One")
+    await Book.create(name="First!", author=author, rating=4)
+    await Book.create(name="Second!", author=author, rating=3)
+    ret = (
+        await Author.all()
+        .annotate(total=Sum(Length("books__name")), longest=Max(Length("books__name")))
+        .values("total", "longest")
+    )
+    assert ret == [{"total": 13, "longest": 7}]
+
+
+@pytest.mark.asyncio
+async def test_length_plus_integer_field(db):
+    author = await Author.create(name="Some One")
+    await Book.create(name="First!", author=author, rating=4)
+    ret = await Book.annotate(num=F("author_id") + Length("name")).values_list("num", flat=True)
+    assert ret == [author.id + 6]
 
 
 @test.requireCapability(dialect=In("postgres", "mssql"))
