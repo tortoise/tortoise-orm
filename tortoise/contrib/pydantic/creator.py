@@ -503,7 +503,9 @@ class PydanticModelCreator:
             del constraints["readOnly"]
         fconfig.update(constraints)
         python_type: type[Enum | IntEnum] | type
-        if isinstance(field, (IntEnumFieldInstance, CharEnumFieldInstance)):
+        if isinstance(field, IntEnumFieldInstance):
+            python_type = field.enum_type
+        elif isinstance(field, CharEnumFieldInstance):
             python_type = field.enum_type
             if not issubclass(python_type, str):
                 # Pydantic can't take the length of a plain enum member
