@@ -12,6 +12,8 @@ from tortoise.contrib.test import init_memory_sqlite, requireCapability
 @requireCapability(dialect="sqlite")
 async def test_basic_example_script(db) -> None:
     """Test that the basic example script runs successfully."""
+    # The `run_async` function in basic.py requires anyio
+    pytest.importorskip("anyio")
     # Set PYTHONPATH to use local source instead of installed package
     env = os.environ.copy()
     env["PYTHONPATH"] = os.getcwd()

@@ -28,6 +28,7 @@ from tortoise.backends.base.client import (
     TransactionalDBClient,
     TransactionContext,
     TransactionContextPooled,
+    shield_call,
 )
 from tortoise.backends.mysql.executor import MySQLExecutor
 from tortoise.backends.mysql.schema_generator import MySQLSchemaGenerator
@@ -209,8 +210,8 @@ class MySQLClient(BaseDBAsyncClient):
                     await connection.begin()
                     try:
                         await cursor.executemany(query, values)
-                    except Exception:
-                        await connection.rollback()
+                    except BaseException:
+                        await shield_call(connection.rollback)
                         raise
                     else:
                         await connection.commit()
