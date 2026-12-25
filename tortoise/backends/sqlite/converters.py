@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, time
+from typing import Any
 
 
 def format_datetime(val: datetime) -> str:
@@ -12,7 +14,15 @@ def format_time(val: time) -> str:
     return val.isoformat("microseconds")
 
 
-SQLITE_ENCODERS = {
-    datetime: format_datetime,
-    time: format_time,
+def quote_datetime(val: datetime) -> str:
+    return f"'{format_datetime(val)}'"
+
+
+def quote_time(val: time) -> str:
+    return f"'{format_time(val)}'"
+
+
+SQLITE_ENCODERS: dict[type, Callable[[Any], str]] = {
+    datetime: quote_datetime,
+    time: quote_time,
 }
