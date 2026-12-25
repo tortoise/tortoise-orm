@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Callable, Coroutine, Sequence
 from functools import wraps
 from itertools import count
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import aiosqlite
 from pypika_tortoise import SQLLiteQuery
@@ -31,6 +31,9 @@ from tortoise.exceptions import (
     OperationalError,
     TransactionManagementError,
 )
+
+if TYPE_CHECKING:
+    from types import TracebackType
 
 T = TypeVar("T")
 FuncType = Callable[..., Coroutine[None, None, T]]
@@ -197,19 +200,24 @@ class SqliteTransactionContext(TransactionContext):
         await self.connection.begin()
         return self.connection
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         try:
             if not self.connection._finalized:
                 if exc_type:
                     # Can't rollback a transaction that already failed.
                     if exc_type is not TransactionManagementError:
-                        await self.connection.rollback()
+                        await shield_call(self.connection.rollback)
                 else:
                     try:
                         await self.connection.commit()
-                    except Exception:
+                    except BaseException:
                         # SQLite can keep the transaction open when COMMIT fails.
-                        await self.connection.rollback()
+                        await shield_call(self.connection.rollback)
                         raise
         finally:
             get_connections().reset(self.token)
