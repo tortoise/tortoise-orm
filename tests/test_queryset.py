@@ -333,6 +333,25 @@ async def test_distinct_count_with_m2m_join(db):
 
 
 @pytest.mark.asyncio
+async def test_distinct_exists_with_offset_and_m2m_join(db):
+    tournament = await Tournament.create(name="Tournament")
+    event = await Event.create(name="Event", tournament=tournament)
+    first = await Team.create(name="Team A")
+    second = await Team.create(name="Team B")
+    await event.participants.add(first, second)
+
+    joined = Event.filter(participants__name__in=[first.name, second.name])
+    assert await joined.offset(1).exists()
+    distinct = joined.distinct()
+    assert await distinct.offset(1).exists() is False
+
+    other = await Event.create(name="Other", tournament=tournament)
+    await other.participants.add(first)
+    assert await distinct.offset(1).exists()
+    assert await distinct.offset(2).exists() is False
+
+
+@pytest.mark.asyncio
 async def test_limit_offset_values_list(db, intfields_data):
     # Test limit/offset/ordering values_list
     assert await IntFields.all().order_by("intnum").limit(10).values_list("intnum", flat=True) == [
