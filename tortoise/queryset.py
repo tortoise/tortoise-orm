@@ -2197,7 +2197,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                             else self.query._wrapper_cls(field_value)
                         ),
                     )
-                query = query.set(field, case)
+                source_field = self.model._meta.fields_map[field].source_field or field
+                query = query.set(source_field, case)
             query = query.where(pk.isin(pk_list))
             self._queries.append(query)
         return [query.get_parameterized_sql() for query in self._queries]
