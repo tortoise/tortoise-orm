@@ -261,18 +261,16 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             db_field = field.source_field or field.model_field_name
             column_mapping[db_field] = self.quote(db_field)
 
-        if create_field:
-            if not isinstance(
-                create_field,
-                (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation),
-            ):
-                db_field = create_field.source_field or create_field.model_field_name
-                if create_field.default is not None:
-                    default_value = create_field.default
-                    default_val = self._default_to_sql_literal(default_value)
-                    column_mapping[db_field] = default_val
-                else:
-                    column_mapping[db_field] = "NULL"
+        if create_field and not isinstance(
+            create_field, (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation)
+        ):
+            db_field = create_field.source_field or create_field.model_field_name
+            if create_field.default is not None:
+                default_value = create_field.default
+                default_val = self._default_to_sql_literal(default_value)
+                column_mapping[db_field] = default_val
+            else:
+                column_mapping[db_field] = "NULL"
 
         for old_field, new_field in alter_fields:
             old_db_field = old_field.source_field or old_field.model_field_name
@@ -287,10 +285,9 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             else:
                 column_mapping[new_db_field] = self.quote(old_db_field)
 
-        if delete_field:
-            if not isinstance(delete_field, ManyToManyFieldInstance):
-                db_field = delete_field.source_field or delete_field.model_field_name
-                column_mapping.pop(db_field, None)
+        if delete_field and not isinstance(delete_field, ManyToManyFieldInstance):
+            db_field = delete_field.source_field or delete_field.model_field_name
+            column_mapping.pop(db_field, None)
 
         fields_by_db_column = {}
         for field in model._meta.fields_map.values():

@@ -96,13 +96,19 @@ testall: deps _testall
 
 ci: check _testall
 
-docs: deps
+.PHONY: docs build
+
+docs:
 	rm -fR ./build
+	uv sync --frozen --inexact --no-dev --no-install-project --group docs
 	uv run --frozen sphinx-build -M html docs build
 
 build: deps
 	rm -fR dist/
 	uv build
+
+_build:
+	uv build --offline --clear
 
 publish: deps _build
 	uv run --frozen twine upload dist/*

@@ -29,13 +29,14 @@ from tortoise.fields.relational import (
     OneToOneFieldInstance,
     RelationalField,
 )
-from tortoise.filters import FilterInfoDict
 from tortoise.query_utils import (
+    MAX_IDENTIFIER_BYTES,
     Prefetch,
     QueryModifier,
     TableCriterionTuple,
     expand_lookup_expression,
     get_joins_for_related_field,
+    truncate_identifier,
 )
 from tortoise.router import router
 from tortoise.utils import chunk
@@ -45,7 +46,16 @@ from tortoise.utils import chunk
 QUERY: QueryBuilder = QueryBuilder()
 
 if TYPE_CHECKING:  # pragma: nocoverage
-    from tortoise.models import Model
+    # TypeVar defaults (PEP 696) are only needed by type checkers, so
+    # ``ValuesListQuery[X]`` keeps meaning a query that is not flat.
+    from typing_extensions import TypeVar as _TypeVarWithDefault
+
+    from .filters import FilterInfoDict
+    from .models import Model
+
+    FLAT = _TypeVarWithDefault("FLAT", bound=bool, default=Literal[False])
+else:
+    FLAT = TypeVar("FLAT", bound=bool)
 
 MODEL = TypeVar("MODEL", bound="Model")
 PRIMARY_KEY = TypeVar("PRIMARY_KEY")
@@ -61,7 +71,7 @@ class QuerySetSingle(Protocol[T_co]):
     # pylint: disable=W0104
     def __await__(self) -> Generator[Any, None, T_co]: ...  # pragma: nocoverage
 
-    def sql(self, params_inline=False) -> str: ...  # pragma: nocoverage
+    def sql(self, params_inline: bool = False) -> str: ...  # pragma: nocoverage
 
     def prefetch_related(
         self, *args: str | Prefetch
@@ -75,9 +85,22 @@ class QuerySetSingle(Protocol[T_co]):
 
     def only(self, *fields_for_select: str) -> QuerySetSingle[T_co]: ...  # pragma: nocoverage
 
+    @overload
+    def values_list(
+        self, *fields_: str, flat: Literal[False] = False
+    ) -> ValuesListQuery[Literal[True], Literal[False]]: ...
+
+    @overload
+    def values_list(
+        self, *fields_: str, flat: Literal[True]
+    ) -> ValuesListQuery[Literal[True], Literal[True]]: ...
+
+    @overload
+    def values_list(self, *fields_: str, flat: bool) -> ValuesListQuery[Literal[True], bool]: ...
+
     def values_list(
         self, *fields_: str, flat: bool = False
-    ) -> ValuesListQuery[Literal[True]]: ...  # pragma: nocoverage
+    ) -> ValuesListQuery[Literal[True], Any]: ...  # pragma: nocoverage
 
     def values(
         self, *args: str, **kwargs: str
@@ -106,14 +129,14 @@ class _ChooseDBMixin(Generic[MODEL]):
 
 class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
     __slots__ = (
-        "query",
-        "model",
-        "_joined_tables",
-        "_db",
-        "_capabilities",
         "_annotations",
+        "_capabilities",
         "_custom_filters",
+        "_db",
+        "_joined_tables",
         "_q_objects",
+        "model",
+        "query",
     )
 
     def __init__(self, model: type[MODEL]) -> None:
@@ -220,7 +243,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         self,
         model: type[Model],
         table: Table,
-        orderings: Iterable[tuple[str, str | Order]],
+        orderings: Collection[tuple[str, str | Order]],
         annotations: dict[str, Term | Expression],
         fields_for_select: Collection[str] | None = None,
     ) -> None:
@@ -323,7 +346,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         return any(info.term.is_aggregate for info in annotation_info.values())
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         """
         Returns the SQL query that will be executed. By default, it will return the query with
         placeholders, but if you set `params_inline=True`, it will inline the parameters.
@@ -348,29 +371,30 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
 class QuerySet(AwaitableQuery[MODEL]):
     __slots__ = (
-        "fields",
-        "_prefetch_map",
-        "_prefetch_queries",
-        "_single",
-        "_raise_does_not_exist",
         "_db",
-        "_limit",
-        "_offset",
+        "_distinct",
         "_fields_for_select",
         "_filter_kwargs",
-        "_orderings",
-        "_distinct",
-        "_having",
+        "_force_indexes",
         "_group_bys",
+        "_having",
+        "_limit",
+        "_offset",
+        "_orderings",
+        "_prefetch_map",
+        "_prefetch_queries",
+        "_raise_does_not_exist",
+        "_related_alias_map",
         "_select_for_update",
-        "_select_for_update_nowait",
-        "_select_for_update_skip_locked",
-        "_select_for_update_of",
         "_select_for_update_no_key",
+        "_select_for_update_nowait",
+        "_select_for_update_of",
+        "_select_for_update_skip_locked",
         "_select_related",
         "_select_related_idx",
+        "_single",
         "_use_indexes",
-        "_force_indexes",
+        "fields",
     )
 
     def __init__(self, model: type[MODEL]) -> None:
@@ -397,11 +421,13 @@ class QuerySet(AwaitableQuery[MODEL]):
         self._select_related_idx: list[
             tuple[type[Model], int, Table | str, type[Model], Iterable[str | None]]
         ] = []  # format with: model,idx,model_name,parent_model
+        self._related_alias_map: dict[str, str] = {}
         self._force_indexes: set[str] = set()
         self._use_indexes: set[str] = set()
 
     def _clone(self) -> QuerySet[MODEL]:
-        queryset = self.__class__.__new__(self.__class__)
+        cls = self.__class__
+        queryset = cls.__new__(cls)
         queryset.fields = self.fields
         queryset.model = self.model
         queryset.query = self.query
@@ -430,6 +456,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._select_for_update_no_key = self._select_for_update_no_key
         queryset._select_related = self._select_related
         queryset._select_related_idx = self._select_related_idx
+        queryset._related_alias_map = copy(self._related_alias_map)
         queryset._force_indexes = self._force_indexes
         queryset._use_indexes = self._use_indexes
         return queryset
@@ -439,16 +466,11 @@ class QuerySet(AwaitableQuery[MODEL]):
         for arg in args:
             if not isinstance(arg, Q):
                 raise TypeError("expected Q objects as args")
-            if negate:
-                queryset._q_objects.append(~arg)
-            else:
-                queryset._q_objects.append(arg)
+            queryset._q_objects.append(~arg if negate else arg)
 
         for key, value in kwargs.items():
-            if negate:
-                queryset._q_objects.append(~Q(**{key: value}))
-            else:
-                queryset._q_objects.append(Q(**{key: value}))
+            q = Q(**{key: value})
+            queryset._q_objects.append(~q if negate else q)
 
         return queryset
 
@@ -621,7 +643,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._distinct = True
         return queryset
 
-    def union(self, *other_qs: QuerySet[MODEL], all: bool = False) -> UnionQuery[MODEL]:
+    def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
         """
         Return the union of QuerySets.
 
@@ -694,7 +716,22 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._group_bys = fields
         return queryset
 
-    def values_list(self, *fields_: str, flat: bool = False) -> ValuesListQuery[Literal[False]]:
+    @overload
+    def values_list(
+        self, *fields_: str, flat: Literal[False] = False
+    ) -> ValuesListQuery[Literal[False], Literal[False]]: ...
+
+    @overload
+    def values_list(
+        self, *fields_: str, flat: Literal[True]
+    ) -> ValuesListQuery[Literal[False], Literal[True]]: ...
+
+    @overload
+    def values_list(self, *fields_: str, flat: bool) -> ValuesListQuery[Literal[False], bool]: ...
+
+    def values_list(
+        self, *fields_: str, flat: bool = False
+    ) -> ValuesListQuery[Literal[False], Any]:
         """
         Make QuerySet returns list of tuples for given args instead of objects.
 
@@ -709,7 +746,9 @@ class QuerySet(AwaitableQuery[MODEL]):
             raise ValueError(".values_list() cannot be used with .only()")
 
         fields_for_select_list = fields_ or [
-            field for field in self.model._meta.fields_map if field in self.model._meta.db_fields
+            field
+            for field in self.model._meta.fields_map
+            if field in self.model._meta.fields_db_projection
         ] + list(self._annotations.keys())
         return ValuesListQuery(
             db=self._db,
@@ -851,6 +890,8 @@ class QuerySet(AwaitableQuery[MODEL]):
             custom_filters=self._custom_filters,
             force_indexes=self._force_indexes,
             use_indexes=self._use_indexes,
+            limit=self._limit,
+            offset=self._offset,
         )
 
     def contains(self, obj: MODEL) -> ContainsQuery:
@@ -904,10 +945,14 @@ class QuerySet(AwaitableQuery[MODEL]):
         """
         queryset = self._clone()
 
-        if queryset._orderings:
+        orderings = queryset._orderings
+        if not orderings and not queryset._annotations:
+            orderings = list(self.model._meta.ordering)
+
+        if orderings:
             new_ordering = [
                 (field, Order.desc if order_type == Order.asc else Order.asc)
-                for field, order_type in queryset._orderings
+                for field, order_type in orderings
             ]
         elif pk := self.model._meta.pk:
             new_ordering = [(pk.model_field_name, Order.desc)]
@@ -932,10 +977,10 @@ class QuerySet(AwaitableQuery[MODEL]):
         self, id_list: Iterable[PRIMARY_KEY], field_name: str
     ) -> dict[PRIMARY_KEY, MODEL]:
         """
-        Return a dictionary mapping each of the given IDs to the object with
-        that ID. If `id_list` isn't provided, evaluate the entire QuerySet.
+        Return a dictionary mapping matching field values to their objects.
+        Values with no match are omitted. An empty iterable returns an empty dictionary.
 
-        :param id_list: A list of field values
+        :param id_list: An iterable of field values to look up
         :param field_name: Must be a unique field
         """
         objs = await self.filter(**{f"{field_name}__in": id_list})
@@ -997,6 +1042,7 @@ class QuerySet(AwaitableQuery[MODEL]):
 
         :raises ValueError: If objects have no primary key set
         """
+        objects = tuple(objects)
         if any(obj.pk is None for obj in objects):
             raise ValueError("All bulk_update() objects must have a primary key set.")
         return BulkUpdateQuery(
@@ -1008,7 +1054,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             limit=self._limit,
             orderings=self._orderings,
             objects=objects,
-            fields=fields,
+            fields=tuple(fields),
             batch_size=batch_size,
         )
 
@@ -1147,6 +1193,20 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._db = _db if _db else queryset._db
         return queryset
 
+    def _make_related_column_alias(self, table: Table, field_name: str) -> str:
+        table_name = table.get_table_name()
+        alias = f"{table_name}.{field_name}"
+        if len(alias.encode("utf-8")) <= MAX_IDENTIFIER_BYTES:
+            return alias
+        # Keep "." in the shortened alias so it stays distinct from base column names.
+        short_alias = truncate_identifier(alias, separator=".")
+        counter = 0
+        while short_alias in self._related_alias_map:
+            counter += 1
+            short_alias = truncate_identifier(f"{alias}#{counter}", separator=".")
+        self._related_alias_map[short_alias] = field_name
+        return short_alias
+
     def _join_select_related(self, lookup_expression: str) -> tuple[type[Model], Table]:
         fields = expand_lookup_expression(self.model, lookup_expression)
         model = self.model
@@ -1172,12 +1232,14 @@ class QuerySet(AwaitableQuery[MODEL]):
             model = field.related_model
             if append_item not in self._select_related_idx:
                 self._select_related_idx.append(append_item)
-            self.query = self.query.select(
-                *[
-                    table[related_field].as_(f"{table.get_table_name()}.{related_field}")
-                    for related_field in related_fields
-                ]
-            )
+                self.query = self.query.select(
+                    *[
+                        table[related_field].as_(
+                            self._make_related_column_alias(table, related_field)
+                        )
+                        for related_field in related_fields
+                    ]
+                )
         return model, table
 
     def _resolve_only(self, only_lookup_expressions: tuple[str, ...]) -> None:
@@ -1262,12 +1324,16 @@ class QuerySet(AwaitableQuery[MODEL]):
                 )
                 added_paths.add(path)
             self.query = self.query.select(
-                *[table[field].as_(f"{table.get_table_name()}.{field}") for field in data_fields]
+                *[
+                    table[field].as_(self._make_related_column_alias(table, field))
+                    for field in data_fields
+                ]
             )
 
     def _make_query(self) -> None:
         # clean tmp records first
         self._select_related_idx = []
+        self._related_alias_map = {}
         self._joined_tables = []
         table = self.model._meta.basetable
         if self._fields_for_select:
@@ -1333,6 +1399,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             prefetch_map=self._prefetch_map,
             prefetch_queries=self._prefetch_queries,
             select_related_idx=self._select_related_idx,  # type: ignore
+            related_alias_map=self._related_alias_map,
         ).execute_select(
             *self.query.get_parameterized_sql(),
             custom_fields=list(self._annotations.keys()),
@@ -1350,9 +1417,9 @@ class QuerySet(AwaitableQuery[MODEL]):
 
 class UpdateQuery(AwaitableQuery):
     __slots__ = (
-        "update_kwargs",
-        "_orderings",
         "_limit",
+        "_orderings",
+        "update_kwargs",
         "values",
     )
 
@@ -1377,6 +1444,7 @@ class UpdateQuery(AwaitableQuery):
         self._orderings = orderings
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         table = self.model._meta.basetable
         # Resolve filters on a SELECT-shaped query first: filters on related fields add
         # JOINs, which are not valid in UPDATE statements on most backends, so the target
@@ -1387,10 +1455,10 @@ class UpdateQuery(AwaitableQuery):
             self.resolve_ordering(self.model, table, self._orderings, self._annotations)
 
         self.resolve_filters()
+        update_query = self._db.query_class.update(table)
         if self.query._joins:
-            self.query = self._db.query_class.update(table).where(self._pk_in_subquery(table))
+            self.query = update_query.where(self._pk_in_subquery(table))
         else:
-            update_query = self._db.query_class.update(table)
             update_query._wheres = self.query._wheres
             update_query._havings = self.query._havings
             update_query._orderbys = self.query._orderbys
@@ -1445,8 +1513,8 @@ class DeleteQuery(AwaitableQuery):
     __slots__ = (
         "_annotations",
         "_custom_filters",
-        "_orderings",
         "_limit",
+        "_orderings",
     )
 
     def __init__(
@@ -1468,6 +1536,7 @@ class DeleteQuery(AwaitableQuery):
         self._orderings = orderings
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         table = self.model._meta.basetable
         self.query = copy(self.model._meta.basequery)
         if self.capabilities.support_update_limit_order_by and self._limit:
@@ -1484,7 +1553,6 @@ class DeleteQuery(AwaitableQuery):
                 self._pk_in_subquery(table)
             )
         self.query._delete_from = True
-        return
 
     def __await__(self) -> Generator[Any, None, int]:
         self._choose_db_if_not_chosen(True)
@@ -1498,6 +1566,8 @@ class DeleteQuery(AwaitableQuery):
 class ExistsQuery(AwaitableQuery):
     __slots__ = (
         "_force_indexes",
+        "_limit",
+        "_offset",
         "_use_indexes",
     )
 
@@ -1510,6 +1580,8 @@ class ExistsQuery(AwaitableQuery):
         custom_filters: dict[str, FilterInfoDict],
         force_indexes: set[str],
         use_indexes: set[str],
+        limit: int | None = None,
+        offset: int | None = None,
     ) -> None:
         super().__init__(model)
         self._q_objects = q_objects
@@ -1518,11 +1590,16 @@ class ExistsQuery(AwaitableQuery):
         self._custom_filters = custom_filters
         self._force_indexes = force_indexes
         self._use_indexes = use_indexes
+        self._limit = limit
+        self._offset = offset
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         self.query._limit = self.query._wrapper_cls(1)
+        if self._offset:
+            self.query._offset = self.query._wrapper_cls(self._offset)
         self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
 
         if self._force_indexes:
@@ -1537,9 +1614,9 @@ class ExistsQuery(AwaitableQuery):
         self._make_query()
         return self._execute().__await__()
 
-    async def _execute(
-        self,
-    ) -> bool:
+    async def _execute(self) -> bool:
+        if self._limit == 0:
+            return False
         result, _ = await self._db.execute_query(*self.query.get_parameterized_sql())
         return bool(result)
 
@@ -1555,18 +1632,18 @@ class ContainsQuery(ExistsQuery):
 
     def _make_query(self) -> None:
         super()._make_query()
-        pk_field = Field(self.model._meta.db_pk_column)
+        pk_field: Field = self.model._meta.basetable[self.model._meta.db_pk_column]
         pk_value = self.model._meta.pk.to_db_value(self._obj.pk, self._obj)
         self.query = self.query.where(pk_field.eq(pk_value))
 
 
 class CountQuery(AwaitableQuery):
     __slots__ = (
+        "_distinct",
+        "_force_indexes",
         "_limit",
         "_offset",
-        "_force_indexes",
         "_use_indexes",
-        "_distinct",
     )
 
     def __init__(
@@ -1594,6 +1671,7 @@ class CountQuery(AwaitableQuery):
         self._distinct = distinct
 
     def _make_query(self) -> None:
+        self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
         self.resolve_filters()
         count_term: Function
@@ -1631,7 +1709,7 @@ class CountQuery(AwaitableQuery):
         # COUNT(*) ignores LIMIT/OFFSET, so the offset is applied here. Clamp at
         # 0: when the offset is past the total, SQL would return 0 rows, not a
         # negative count.
-        count = max(0, list(dict(result[0]).values())[0] - self._offset)
+        count = max(0, next(iter(dict(result[0]).values())) - self._offset)
         # Use ``is not None`` so an explicit ``limit(0)`` clamps to 0 instead of
         # being treated as "no limit" by a truthiness check.
         if self._limit is not None and count > self._limit:
@@ -1751,21 +1829,21 @@ class FieldSelectQuery(AwaitableQuery):
         return group_bys
 
 
-class ValuesListQuery(FieldSelectQuery, Generic[SINGLE]):
+class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
     __slots__ = (
-        "fields",
+        "_distinct",
+        "_fields_for_select_list",
+        "_fields_to_select_sql",
+        "_flat",
+        "_force_indexes",
+        "_group_bys",
         "_limit",
         "_offset",
-        "_distinct",
         "_orderings",
-        "_single",
         "_raise_does_not_exist",
-        "_fields_for_select_list",
-        "_flat",
-        "_group_bys",
-        "_force_indexes",
+        "_single",
         "_use_indexes",
-        "_fields_to_select_sql",
+        "fields",
     )
 
     def __init__(
@@ -1845,20 +1923,38 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE]):
 
     @overload
     def __await__(
-        self: ValuesListQuery[Literal[False]],
+        self: ValuesListQuery[Literal[False], Literal[False]],
     ) -> Generator[Any, None, list[tuple[Any, ...]]]: ...
 
     @overload
     def __await__(
-        self: ValuesListQuery[Literal[True]],
+        self: ValuesListQuery[Literal[True], Literal[False]],
     ) -> Generator[Any, None, tuple[Any, ...]]: ...
+
+    @overload
+    def __await__(
+        self: ValuesListQuery[Literal[False], Literal[True]],
+    ) -> Generator[Any, None, list[Any]]: ...
+
+    @overload
+    def __await__(
+        self: ValuesListQuery[Literal[True], Literal[True]],
+    ) -> Generator[Any, None, Any]: ...
+
+    @overload
+    def __await__(
+        self: ValuesListQuery[Literal[False], bool],
+    ) -> Generator[Any, None, list[Any]]: ...
+
+    @overload
+    def __await__(self: ValuesListQuery[Literal[True], bool]) -> Generator[Any, None, Any]: ...
 
     def __await__(self) -> Generator[Any, None, list[Any] | tuple[Any, ...]]:
         self._choose_db_if_not_chosen()
         self._make_query()
         return self._execute().__await__()  # pylint: disable=E1101
 
-    async def __aiter__(self: ValuesListQuery[Any]) -> AsyncIterator[Any]:
+    async def __aiter__(self: ValuesListQuery[Any, Any]) -> AsyncIterator[Any]:
         for val in await self:
             yield val
 
@@ -1870,11 +1966,11 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE]):
         ]
         if self._flat:
             func = columns[0][1]
-            flatmap = lambda entry: func(entry["0"])  # noqa
-            lst_values = list(map(flatmap, result))
+            lst_values = [func(entry["0"]) for entry in result]
         else:
-            listmap = lambda entry: tuple(func(entry[column]) for column, func in columns)  # noqa
-            lst_values = list(map(listmap, result))
+            lst_values = [
+                tuple(func(entry[column]) for column, func in columns) for entry in result
+            ]
 
         if self._single:
             if len(lst_values) == 1:
@@ -1889,15 +1985,15 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE]):
 
 class ValuesQuery(FieldSelectQuery, Generic[SINGLE]):
     __slots__ = (
+        "_distinct",
         "_fields_for_select",
+        "_force_indexes",
+        "_group_bys",
         "_limit",
         "_offset",
-        "_distinct",
         "_orderings",
-        "_single",
         "_raise_does_not_exist",
-        "_group_bys",
-        "_force_indexes",
+        "_single",
         "_use_indexes",
     )
 
@@ -2020,7 +2116,7 @@ class ValuesQuery(FieldSelectQuery, Generic[SINGLE]):
 
 
 class RawSQLQuery(AwaitableQuery):
-    __slots__ = ("_sql", "_db")
+    __slots__ = ("_db", "_sql")
 
     def __init__(self, model: type[MODEL], db: BaseDBAsyncClient, sql: str) -> None:
         super().__init__(model)
@@ -2040,7 +2136,7 @@ class RawSQLQuery(AwaitableQuery):
 
 
 class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
-    __slots__ = ("fields", "_objects", "_batch_size", "_queries")
+    __slots__ = ("_batch_size", "_objects", "_queries", "fields")
 
     def __init__(
         self,
@@ -2070,29 +2166,22 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         self._batch_size = batch_size
         self._queries: list[QueryBuilder] = []
 
-    def _make_queries(self) -> list[tuple[str, list[Any]]]:
-        table = self.model._meta.basetable
-        self.query = self._db.query_class.update(table)
-        if self.capabilities.support_update_limit_order_by and self._limit:
-            self.query._limit = self.query._wrapper_cls(self._limit)
-            self.resolve_ordering(
-                model=self.model,
-                table=table,
-                orderings=self._orderings,
-                annotations=self._annotations,
-            )
-
-        self.resolve_filters()
+    def _make_queries(self, *, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
+        if not self._objects or not self.fields:
+            return []
+        self._queries = []
+        # Reuse the filtered UPDATE, including the primary key subquery for joins.
+        super()._make_query()
         pk_attr = self.model._meta.pk_attr
-        source_pk_attr = self.model._meta.fields_map[pk_attr].source_field or pk_attr
+        model_pk_field = self.model._meta.fields_map[pk_attr]
+        source_pk_attr = model_pk_field.source_field or pk_attr
         pk = Field(source_pk_attr)
         for objects_item in chunk(self._objects, self._batch_size):
             query = copy(self.query)
+            pk_list = [model_pk_field.to_db_value(obj.pk, None) for obj in objects_item]
             for field in self.fields:
                 case = Case()
-                pk_list = []
-                for obj in objects_item:
-                    pk_value = self.model._meta.fields_map[pk_attr].to_db_value(obj.pk, None)
+                for obj, pk_value in zip(objects_item, pk_list, strict=False):
                     field_obj = obj._meta.fields_map[field]
                     field_value = field_obj.to_db_value(getattr(obj, field), obj)
                     case.when(
@@ -2108,10 +2197,11 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                             else self.query._wrapper_cls(field_value)
                         ),
                     )
-                    pk_list.append(pk_value)
                 query = query.set(field, case)
-                query = query.where(pk.isin(pk_list))
+            query = query.where(pk.isin(pk_list))
             self._queries.append(query)
+        if params_inline:
+            return [(query.get_sql(), []) for query in self._queries]
         return [query.get_parameterized_sql() for query in self._queries]
 
     async def _execute_many(self, queries_with_params: list[tuple[str, list[Any]]]) -> int:
@@ -2125,21 +2215,21 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         queries = self._make_queries()
         return self._execute_many(queries).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
-        queries = self._make_queries()
-        return ";".join([sql for sql, _ in queries])
+        queries = self._make_queries(params_inline=params_inline)
+        return ";".join(sql for sql, _ in queries)
 
 
 class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
     __slots__ = (
-        "_objects",
-        "_ignore_conflicts",
         "_batch_size",
         "_db",
         "_executor",
-        "_update_fields",
+        "_ignore_conflicts",
+        "_objects",
         "_on_conflict",
+        "_update_fields",
     )
 
     def __init__(
@@ -2332,7 +2422,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             insert_sql, insert_sql_all, effective_columns, effective_columns_all
         ).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
         self._executor = self._db.executor_class(model=self.model, db=self._db)
         self._objects = list(self._objects)
@@ -2346,11 +2436,11 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
         if all(not o._custom_generated_pk for o in self._objects):
             return insert_sql
 
-        return ";".join([insert_sql, insert_sql_all])
+        return insert_sql + ";" + insert_sql_all
 
 
 class UnionCountQuery(AwaitableQuery):
-    __slots__ = ("_union_query", "_db")
+    __slots__ = ("_db", "_union_query")
 
     def __init__(
         self,
@@ -2377,22 +2467,22 @@ class UnionCountQuery(AwaitableQuery):
         _, result = await self._db.execute_query(self.query.get_sql())
         if not result:
             return 0
-        return list(dict(result[0]).values())[0]
+        return next(iter(dict(result[0]).values()))
 
 
 class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
     __slots__ = (
+        "_all",
+        "_db",
+        "_limit",
+        "_models",
+        "_offset",
+        "_orderings",
+        "_qs",
+        "_selects",
+        "_union_query",
         "model",
         "query",
-        "_models",
-        "_union_query",
-        "_selects",
-        "_db",
-        "_qs",
-        "_all",
-        "_orderings",
-        "_limit",
-        "_offset",
     )
 
     TORTOISE_APP_FIELD = "tortoise_app"
@@ -2463,6 +2553,9 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             self._union_query = self._union_query.limit(self._limit)
 
         if self._offset is not None:
+            # SQLite and MySQL need a LIMIT for OFFSET to be valid, same as QuerySet.offset()
+            if self._limit is None and self._choose_db().capabilities.requires_limit:
+                self._union_query = self._union_query.limit(1000000)
             self._union_query = self._union_query.offset(self._offset)
 
     def __await__(self) -> Generator[Any, None, Sequence[MODEL]]:
@@ -2486,7 +2579,8 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         return instance_list
 
     def _clone(self) -> UnionQuery[MODEL]:
-        union = self.__class__.__new__(self.__class__)
+        cls = self.__class__
+        union = cls.__new__(cls)
         union.model = self.model
         union._models = self._models
         union._union_query = None
@@ -2506,7 +2600,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             new_ordering.append(QuerySet._resolve_ordering_string(ordering))
         return new_ordering
 
-    def union(self, *other_qs: QuerySet[Model], all: bool = False) -> UnionQuery[MODEL]:
+    def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
         """
         Return the union of QuerySets.
 

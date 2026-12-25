@@ -6,14 +6,18 @@ from typing import cast
 
 import pytest
 
+from tests.utils.multiline import multiline_code
+from tests.utils.purge import purge_app_modules
 from tortoise.backends.base.client import BaseDBAsyncClient, Capabilities
 from tortoise.context import TortoiseContext
+from tortoise.migrations.exceptions import CircularDependencyError, TortoiseMigrationError
 from tortoise.migrations.executor import MigrationExecutor, MigrationTarget
 from tortoise.migrations.graph import MigrationGraph, MigrationKey
 from tortoise.migrations.loader import MigrationLoader
 from tortoise.migrations.migration import Migration
 from tortoise.migrations.operations import TortoiseOperation
 from tortoise.migrations.recorder import MigrationRecorder
+from tortoise.migrations.schema_editor.base import BaseSchemaEditor
 from tortoise.migrations.schema_generator.state import State
 from tortoise.migrations.schema_generator.state_apps import StateApps
 
@@ -40,25 +44,35 @@ class FakeConnection:
         self.executed_scripts.append(query)
 
 
-def _write_migrations(
-    tmp_path: Path, app_label: str, migrations: list[tuple[str, list[tuple[str, str]]]]
-) -> str:
+MigrationSpec = (
+    tuple[str, list[tuple[str, str]]] | tuple[str, list[tuple[str, str]], list[tuple[str, str]]]
+)
+
+
+def _write_migrations(tmp_path: Path, app_label: str, migrations: list[MigrationSpec]) -> str:
+    purge_app_modules(app_label)
     package_dir = tmp_path / app_label
     migrations_dir = package_dir / "migrations"
-    migrations_dir.mkdir(parents=True)
+    migrations_dir.mkdir(parents=True, exist_ok=True)
     (package_dir / "__init__.py").write_text("", encoding="ascii")
     (migrations_dir / "__init__.py").write_text("", encoding="ascii")
-    for name, dependencies in migrations:
-        content = [
-            "from tortoise import migrations",
-            "",
-            "class Migration(migrations.Migration):",
-            f"    dependencies = {dependencies!r}",
-            "",
-            "    operations = []",
-            "",
-        ]
-        (migrations_dir / f"{name}.py").write_text("\n".join(content), encoding="ascii")
+    for item in migrations:
+        if len(item) == 3:
+            name, dependencies, run_before = item
+        else:
+            name, dependencies = item
+            run_before = []
+        text = multiline_code(
+            f"""
+            from tortoise import migrations
+
+            class Migration(migrations.Migration):
+                dependencies = {dependencies!r}
+                run_before = {run_before!r}
+                operations = []
+            """
+        )
+        (migrations_dir / f"{name}.py").write_text(text, encoding="ascii")
     return f"{app_label}.migrations"
 
 
@@ -70,86 +84,83 @@ def _write_runpython_migrations(tmp_path: Path, app_label: str) -> str:
     (migrations_dir / "__init__.py").write_text("", encoding="ascii")
 
     (migrations_dir / "0001_initial.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise import fields",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = []",
-                "",
-                "    operations = [",
-                "        ops.CreateModel(",
-                "            name='Post',",
-                "            fields=[",
-                "                ('id', fields.IntField(pk=True)),",
-                "                ('title', fields.CharField(max_length=200)),",
-                "                ('summary', fields.TextField(null=True)),",
-                "            ],",
-                "        ),",
-                "    ]",
-                "",
-            ]
+        multiline_code(
+            """
+            from tortoise import migrations
+            from tortoise import fields
+            from tortoise.migrations import operations as ops
+
+            class Migration(migrations.Migration):
+                dependencies = []
+
+                operations = [
+                    ops.CreateModel(
+                        name='Post',
+                        fields=[
+                            ('id', fields.IntField(pk=True)),
+                            ('title', fields.CharField(max_length=200)),
+                            ('summary', fields.TextField(null=True)),
+                        ],
+                    ),
+                ]
+            """
         ),
         encoding="ascii",
     )
 
     (migrations_dir / "0002_runpython.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise.expressions import F",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "CALLS = []",
-                "",
-                "",
-                "async def populate_summary(apps, schema_editor) -> None:",
-                "    CALLS.append('forward')",
-                "    Post = apps.get_model('blog.Post')",
-                "    await Post.filter(summary=None).update(summary=F('title'))",
-                "",
-                "",
-                "async def reset_summary(apps, schema_editor) -> None:",
-                "    CALLS.append('reverse')",
-                "    Post = apps.get_model('blog.Post')",
-                "    await Post.all().update(summary=None)",
-                "",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = [('blog', '0001_initial')]",
-                "",
-                "    operations = [",
-                "        ops.RunPython(",
-                "            code=populate_summary,",
-                "            reverse_code=reset_summary,",
-                "        ),",
-                "    ]",
-                "",
-            ]
+        multiline_code(
+            """
+            from tortoise import migrations
+            from tortoise.expressions import F
+            from tortoise.migrations import operations as ops
+
+            CALLS = []
+
+
+            async def populate_summary(apps, schema_editor) -> None:
+                CALLS.append('forward')
+                Post = apps.get_model('blog.Post')
+                await Post.filter(summary=None).update(summary=F('title'))
+
+
+            async def reset_summary(apps, schema_editor) -> None:
+                CALLS.append('reverse')
+                Post = apps.get_model('blog.Post')
+                await Post.all().update(summary=None)
+
+
+            class Migration(migrations.Migration):
+                dependencies = [('blog', '0001_initial')]
+
+                operations = [
+                    ops.RunPython(
+                        code=populate_summary,
+                        reverse_code=reset_summary,
+                    ),
+                ]
+            """
         ),
         encoding="ascii",
     )
 
     (migrations_dir / "0003_rename_excerpt.py").write_text(
-        "\n".join(
-            [
-                "from tortoise import migrations",
-                "from tortoise.migrations import operations as ops",
-                "",
-                "class Migration(migrations.Migration):",
-                "    dependencies = [('blog', '0002_runpython')]",
-                "",
-                "    operations = [",
-                "        ops.RenameField(",
-                "            model_name='Post',",
-                "            old_name='summary',",
-                "            new_name='excerpt',",
-                "        ),",
-                "    ]",
-                "",
-            ]
+        multiline_code(
+            """
+            from tortoise import migrations
+            from tortoise.migrations import operations as ops
+
+            class Migration(migrations.Migration):
+                dependencies = [('blog', '0002_runpython')]
+
+                operations = [
+                    ops.RenameField(
+                        model_name='Post',
+                        old_name='summary',
+                        new_name='excerpt',
+                    ),
+                ]
+            """
         ),
         encoding="ascii",
     )
@@ -354,13 +365,26 @@ async def test_migration_apply_and_unapply_flags() -> None:
         def state_forward(self, app_label: str, state: State) -> None:
             self.calls.append("state_forward")
 
-        async def database_forward(self, app_label, old_state, new_state, state_editor):
+        async def database_forward(
+            self,
+            app_label: str,
+            old_state: State,
+            new_state: State,
+            state_editor: BaseSchemaEditor | None = None,
+        ):
             self.calls.append("database_forward")
 
-        async def database_backward(self, app_label, old_state, new_state, state_editor):
+        async def database_backward(
+            self,
+            app_label: str,
+            old_state: State,
+            new_state: State,
+            state_editor: BaseSchemaEditor | None = None,
+        ):
             self.calls.append("database_backward")
 
     class TestMigration(Migration):
+        __test__ = False
         operations = [MarkerOperation()]
 
     migration = TestMigration("0001_initial", "models")
@@ -381,6 +405,7 @@ async def test_migration_unapply_requires_reversible() -> None:
         reversible = False
 
     class TestMigration(Migration):
+        __test__ = False
         operations = [IrreversibleOperation()]
 
     migration = TestMigration("0001_initial", "models")
@@ -464,3 +489,202 @@ async def test_runpython_historical_models_survive_schema_change(
         assert module.CALLS == ["forward", "reverse", "forward"]
 
         await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_loader_run_before_transitive_dependency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_a_module = _write_migrations(
+        tmp_path,
+        "app_a",
+        [("0001_initial", [], [("app_b", "0001_initial")])],
+    )
+    app_b_module = _write_migrations(
+        tmp_path,
+        "app_b",
+        [("0001_initial", [])],
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    apps_config = {
+        "app_a": {"models": [], "default_connection": "default", "migrations": app_a_module}
+    }
+    all_apps_config = {
+        "app_a": {"models": [], "default_connection": "default", "migrations": app_a_module},
+        "app_b": {"models": [], "default_connection": "default", "migrations": app_b_module},
+    }
+
+    class FakeRecorder:
+        async def applied_migrations(self):
+            return []
+
+    loader = MigrationLoader(
+        apps_config,
+        cast(MigrationRecorder, FakeRecorder()),
+        load=False,
+        all_apps_config=all_apps_config,
+    )
+    await loader.build_graph()
+
+    assert "app_b" in loader.migrated_apps
+
+    key_a = MigrationKey(app_label="app_a", name="0001_initial")
+    key_b = MigrationKey(app_label="app_b", name="0001_initial")
+    assert key_a in loader.graph.nodes
+    assert key_b in loader.graph.nodes
+    assert loader.graph.forwards_plan(key_b) == [key_a, key_b]
+
+
+@pytest.mark.asyncio
+async def test_loader_cyclic_dependencies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app_a_module = _write_migrations(
+        tmp_path,
+        "app_a",
+        [("0001_initial", [("app_b", "0001_initial")])],
+    )
+    app_b_module = _write_migrations(
+        tmp_path,
+        "app_b",
+        [("0001_initial", [("app_a", "0001_initial")])],
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    apps_config = {
+        "app_a": {"models": [], "default_connection": "default", "migrations": app_a_module}
+    }
+    all_apps_config = {
+        "app_a": {"models": [], "default_connection": "default", "migrations": app_a_module},
+        "app_b": {"models": [], "default_connection": "default", "migrations": app_b_module},
+    }
+
+    class FakeRecorder:
+        async def applied_migrations(self):
+            return []
+
+    loader = MigrationLoader(
+        apps_config,
+        cast(MigrationRecorder, FakeRecorder()),
+        load=False,
+        all_apps_config=all_apps_config,
+    )
+    # Verify load_disk() alone before build_graph() runs it again internally.
+    loader.load_disk()
+
+    assert "app_a" in loader.migrated_apps
+    assert "app_b" in loader.migrated_apps
+    assert len(loader.disk_migrations) == 2
+    await loader.build_graph()
+
+    key_a = MigrationKey(app_label="app_a", name="0001_initial")
+    key_b = MigrationKey(app_label="app_b", name="0001_initial")
+    assert key_a in loader.graph.nodes
+    assert key_b in loader.graph.nodes
+
+
+def test_graph_circular_dependency_raises() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="a")
+    b = MigrationKey(app_label="x", name="b")
+    graph.add_node(a, Migration(a.name, a.app_label))
+    graph.add_node(b, Migration(b.name, b.app_label))
+    graph.add_dependency(a, a, b)
+    graph.add_dependency(b, b, a)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.b -> x\.a") as exc_info:
+        graph.forwards_plan(a)
+    assert isinstance(exc_info.value, TortoiseMigrationError)
+    assert isinstance(exc_info.value, ValueError)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.b -> x\.a"):
+        graph.backwards_plan(a)
+
+
+def test_graph_self_dependency_raises() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="a")
+    graph.add_node(a, Migration(a.name, a.app_label))
+    graph.add_dependency(a, a, a)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.a"):
+        graph.forwards_plan(a)
+
+    with pytest.raises(CircularDependencyError, match=r"x\.a -> x\.a"):
+        graph.backwards_plan(a)
+
+
+def test_graph_cycle_with_stem_reports_cycle_only() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="a")
+    b = MigrationKey(app_label="x", name="b")
+    c = MigrationKey(app_label="x", name="c")
+    for key in (a, b, c):
+        graph.add_node(key, Migration(key.name, key.app_label))
+    graph.add_dependency(c, c, b)
+    graph.add_dependency(b, b, a)
+    graph.add_dependency(a, a, b)
+
+    with pytest.raises(CircularDependencyError) as exc_info:
+        graph.forwards_plan(c)
+    message = str(exc_info.value)
+    assert "x.b -> x.a -> x.b" in message
+    assert "x.c" not in message
+
+
+def test_graph_diamond_dag_succeeds() -> None:
+    graph = MigrationGraph()
+    a = MigrationKey(app_label="x", name="0001_a")
+    b = MigrationKey(app_label="x", name="0002_b")
+    c = MigrationKey(app_label="x", name="0003_c")
+    d = MigrationKey(app_label="x", name="0004_d")
+    for key in (a, b, c, d):
+        graph.add_node(key, Migration(key.name, key.app_label))
+    graph.add_dependency(b, b, a)
+    graph.add_dependency(c, c, a)
+    graph.add_dependency(d, d, b)
+    graph.add_dependency(d, d, c)
+    # Also add a direct shortcut edge d -> a to ensure shared ancestors already on stack don't false-trigger.
+    graph.add_dependency(d, d, a)
+
+    forward = graph.forwards_plan(d)
+    assert set(forward) == {a, b, c, d}
+    assert forward.index(a) < forward.index(b) < forward.index(d)
+    assert forward.index(a) < forward.index(c) < forward.index(d)
+
+    backward = graph.backwards_plan(a)
+    assert set(backward) == {a, b, c, d}
+    assert backward.index(d) < backward.index(b) < backward.index(a)
+    assert backward.index(d) < backward.index(c) < backward.index(a)
+
+
+@pytest.mark.asyncio
+async def test_executor_plan_circular_dependency_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_a_module = _write_migrations(
+        tmp_path,
+        "cycle_a",
+        [("0001_initial", [("cycle_b", "0001_initial")])],
+    )
+    app_b_module = _write_migrations(
+        tmp_path,
+        "cycle_b",
+        [("0001_initial", [("cycle_a", "0001_initial")])],
+    )
+    app_c_module = _write_migrations(
+        tmp_path,
+        "cycle_c",
+        [("0001_initial", [("cycle_b", "0001_initial")])],
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    apps_config = {
+        "cycle_a": {"models": [], "default_connection": "default", "migrations": app_a_module},
+        "cycle_b": {"models": [], "default_connection": "default", "migrations": app_b_module},
+        "cycle_c": {"models": [], "default_connection": "default", "migrations": app_c_module},
+    }
+    connection = cast(BaseDBAsyncClient, FakeConnection())
+    executor = MigrationExecutor(connection, apps_config)
+
+    with pytest.raises(CircularDependencyError):
+        await executor.plan()

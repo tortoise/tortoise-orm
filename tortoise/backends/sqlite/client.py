@@ -18,6 +18,7 @@ from tortoise.backends.base.client import (
     NestedTransactionContext,
     TransactionalDBClient,
     TransactionContext,
+    shield_call,
 )
 from tortoise.backends.sqlite.executor import SqliteExecutor
 from tortoise.backends.sqlite.schema_generator import SqliteSchemaGenerator
@@ -41,9 +42,9 @@ def translate_exceptions(func: FuncType) -> FuncType:
         try:
             return await func(self, query, *args)
         except sqlite3.OperationalError as exc:
-            raise OperationalError(exc)
+            raise OperationalError(exc) from exc
         except sqlite3.IntegrityError as exc:
-            raise IntegrityError(exc)
+            raise IntegrityError(exc) from exc
 
     return translate_exceptions_
 
@@ -138,8 +139,8 @@ class SqliteClient(BaseDBAsyncClient):
             await connection.execute("BEGIN")
             try:
                 await connection.executemany(query, values)
-            except Exception:
-                await connection.rollback()
+            except BaseException:
+                await shield_call(connection.rollback)
                 raise
             else:
                 await connection.commit()
@@ -238,7 +239,7 @@ class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
             await self._connection.commit()
             await self._connection.execute("BEGIN")
         except sqlite3.OperationalError as exc:  # pragma: nocoverage
-            raise TransactionManagementError(exc)
+            raise TransactionManagementError(exc) from exc
 
     async def rollback(self) -> None:
         if self._finalized:

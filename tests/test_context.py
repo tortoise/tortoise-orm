@@ -162,7 +162,7 @@ class TestConnectionHandlerIsolation:
         # Context's ConnectionHandler should be completely independent
         # It should not have any config yet
         with pytest.raises(ConfigurationError):
-            ctx.connections.db_config
+            _ = ctx.connections.db_config
 
 
 class TestAsyncContextManager:
@@ -326,7 +326,7 @@ class TestInit:
         config_file.write_text(serializer(config_dict))
 
         async with TortoiseContext() as ctx:
-            await ctx.init(config_file=str(config_file))
+            await ctx.init(config_file=config_file)
 
             assert ctx.inited is True
             assert ctx._connections is not None

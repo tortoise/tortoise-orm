@@ -135,6 +135,8 @@ PostgreSQL
 
 DB URL is typically in the form of :samp:`postgres://postgres:pass@db.host:5432/somedb`, or, if connecting via Unix domain socket :samp:`postgres:///somedb`.
 
+To fail over between several servers, list the hosts separated by commas, each with an optional port: :samp:`postgres://postgres:pass@host1:5432,host2:5433/somedb?target_session_attrs=read-write`. This works with both ``asyncpg`` and ``psycopg``.
+
 Required Parameters
 -------------------
 
@@ -166,6 +168,8 @@ PostgreSQL optional parameters are pass-though parameters to the driver, see `he
     A specific schema to use by default.
 ``ssl`` (defaults to ''False``):
     Either ``True`` or a custom SSL context for self-signed certificates. See :ref:`db_ssl` for more info.
+``sslmode`` (defaults to the driver's own default):
+    One of the libpq modes ``disable``, ``allow``, ``prefer``, ``require``, ``verify-ca`` or ``verify-full``, e.g. ``?sslmode=disable`` in the DB URL. Use either ``ssl`` or ``sslmode``: setting both raises ``ConfigurationError``.
 
 In case any of ``user``, ``password``, ``host``, ``port`` parameters is missing, we are letting ``asyncpg``/``psycopg`` retrieve it from default sources (standard PostgreSQL environment variables or default values).
 

@@ -1,4 +1,5 @@
 import datetime
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -15,6 +16,7 @@ from tests.testmodels import (
 )
 from tortoise.contrib import test
 from tortoise.contrib.test.condition import In, NotEQ
+from tortoise.exceptions import FieldError
 from tortoise.expressions import Case, F, Q, When
 from tortoise.functions import Coalesce, Count, Length, Lower, Max, Trim, Upper
 
@@ -75,9 +77,11 @@ async def test_q_object_backward_related_query(db):
     tournament = await Tournament.create(name="Tournament")
     event = await Event.create(name="1", tournament=tournament)
     fetched_tournament = await Tournament.filter(events=event.event_id).first()
+    assert fetched_tournament is not None
     assert fetched_tournament.id == tournament.id
 
     fetched_tournament = await Tournament.filter(Q(events=event.event_id)).first()
+    assert fetched_tournament is not None
     assert fetched_tournament.id == tournament.id
 
 
@@ -89,12 +93,15 @@ async def test_q_object_related_query(db):
     await Event.create(name="1", tournament=tournament_first)
 
     fetched_event = await Event.filter(tournament=tournament_second).first()
+    assert fetched_event is not None
     assert fetched_event.pk == event.pk
 
     fetched_event = await Event.filter(Q(tournament=tournament_second)).first()
+    assert fetched_event is not None
     assert fetched_event.pk == event.pk
 
     fetched_event = await Event.filter(Q(tournament=tournament_second.id)).first()
+    assert fetched_event is not None
     assert fetched_event.pk == event.pk
 
 
@@ -166,6 +173,18 @@ async def test_filter_not(db):
     tournaments = await Tournament.filter(~Q(name="1"))
     assert len(tournaments) == 1
     assert tournaments[0].name == "0"
+
+
+@pytest.mark.asyncio
+async def test_filter_double_negation(db):
+    await Tournament.create(name="0")
+    await Tournament.create(name="1")
+
+    tournaments = await Tournament.filter(~~Q(name="1"))
+    assert [t.name for t in tournaments] == ["1"]
+
+    tournaments = await Tournament.exclude(~Q(name="1"))
+    assert [t.name for t in tournaments] == ["1"]
 
 
 @pytest.mark.asyncio
@@ -375,6 +394,13 @@ async def test_filter_by_aggregation_field_trim(db):
     await Tournament.create(name="2  ")
 
     tournaments = await Tournament.annotate(trimmed_name=Trim("name")).filter(trimmed_name="1")
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            trimmed_name: str
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
+
     assert len(tournaments) == 1
     assert {(t.name, t.trimmed_name) for t in tournaments} == {("  1 ", "1")}
 
@@ -399,6 +425,13 @@ async def test_filter_by_aggregation_field_coalesce(db):
     tournaments = await Tournament.annotate(clean_desc=Coalesce("desc", "demo")).filter(
         clean_desc="demo"
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            clean_desc: str
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
+
     assert len(tournaments) == 2
     assert {(t.name, t.clean_desc) for t in tournaments} == {("1", "demo"), ("2", "demo")}
 
@@ -411,6 +444,13 @@ async def test_filter_by_aggregation_field_coalesce_numeric(db):
     ints = await IntFields.annotate(clean_intnum_null=Coalesce("intnum_null", 0)).filter(
         clean_intnum_null__in=(0, 10)
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedIntFields(IntFields):
+            clean_intnum_null: int
+
+        ints = cast(list[AnnotatedIntFields], ints)
+
     assert len(ints) == 2
     assert {(i.intnum_null, i.clean_intnum_null) for i in ints} == {(None, 0), (10, 10)}
 
@@ -424,6 +464,13 @@ async def test_filter_by_aggregation_field_comparison_coalesce_numeric(db):
     ints = await IntFields.annotate(clean_intnum_null=Coalesce("intnum_null", 0)).filter(
         clean_intnum_null__gt=0
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedIntFields(IntFields):
+            clean_intnum_null: int
+
+        ints = cast(list[AnnotatedIntFields], ints)
+
     assert len(ints) == 2
     assert {i.clean_intnum_null for i in ints} == {10, 4}
 
@@ -452,6 +499,13 @@ async def test_filter_by_annotation_lower(db):
     await Tournament.create(name="Tournament")
     await Tournament.create(name="NEW Tournament")
     tournaments = await Tournament.annotate(name_lower=Lower("name"))
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            name_lower: str
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
+
     assert len(tournaments) == 2
     assert {t.name_lower for t in tournaments} == {"tournament", "new tournament"}
 
@@ -461,6 +515,13 @@ async def test_filter_by_annotation_upper(db):
     await Tournament.create(name="ToUrnAmEnT")
     await Tournament.create(name="new TOURnament")
     tournaments = await Tournament.annotate(name_upper=Upper("name"))
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            name_upper: str
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
+
     assert len(tournaments) == 2
     assert {t.name_upper for t in tournaments} == {"TOURNAMENT", "NEW TOURNAMENT"}
 
@@ -472,6 +533,13 @@ async def test_order_by_annotation(db):
     await Event.create(name="event2", tournament=t1)
 
     res = await Event.filter(tournament=t1).annotate(max_id=Max("event_id")).order_by("-event_id")
+    if TYPE_CHECKING:
+
+        class AnnotatedEvent(Event):
+            max_id: int
+
+        res = cast(list[AnnotatedEvent], res)
+
     assert len(res) == 2
     assert res[0].event_id > res[1].event_id
     assert res[0].max_id == res[0].event_id
@@ -519,6 +587,14 @@ async def test_annotation_in_case_when(db):
         .annotate(is_tournament=Case(When(Q(name_lower="tournament"), then="yes"), default="no"))
         .filter(is_tournament="yes")
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            name_lower: str
+            is_tournament: str
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
+
     assert len(tournaments) == 1
     assert tournaments[0].name == "Tournament"
     assert tournaments[0].name_lower == "tournament"
@@ -635,3 +711,52 @@ async def test_m2m_filter_multiple_relations_to_same_table(db):
     # Filter that should return no results
     result = await Drink.filter(flavors__name="mint", toppings__name="vanilla")
     assert len(result) == 0
+
+
+@pytest.mark.asyncio
+async def test_annotation_does_not_replace_related_field_in_filter(db):
+    """`tournament__desc` is the tournament's field, even if the events have a `desc` annotation."""
+    first = await Tournament.create(name="First", desc="FINAL")
+    second = await Tournament.create(name="Final", desc="other")
+    event_first = await Event.create(name="1", tournament=first)
+    event_second = await Event.create(name="2", tournament=second)
+
+    events = Event.annotate(desc=Upper("name"))
+    assert await events.filter(tournament__desc="FINAL") == [event_first]
+    assert await events.exclude(tournament__desc="FINAL") == [event_second]
+    assert await events.filter(tournament__desc="FINAL").count() == 1
+    # The annotation itself can still be combined with the related field
+    assert await events.filter(desc="1", tournament__desc="FINAL") == [event_first]
+    assert await events.filter(desc="2", tournament__desc="FINAL") == []
+
+
+@pytest.mark.asyncio
+async def test_annotation_does_not_replace_backward_related_field_in_filter(db):
+    first = await Tournament.create(name="First")
+    second = await Tournament.create(name="Second")
+    await Event.create(name="b", token="A", tournament=first)
+    await Event.create(name="a", token="B", tournament=second)
+
+    tournaments = Tournament.annotate(token=Upper("name"))
+    assert await tournaments.filter(events__token="A") == [first]
+    assert await tournaments.filter(events__token__startswith="B") == [second]
+
+
+@pytest.mark.asyncio
+async def test_annotation_does_not_replace_related_field_in_delete_and_update(db):
+    first = await Tournament.create(name="First", desc="FINAL")
+    second = await Tournament.create(name="Final", desc="other")
+    event_first = await Event.create(name="1", tournament=first)
+    event_second = await Event.create(name="2", tournament=second)
+
+    query = Event.annotate(desc=Upper("name")).filter(tournament__desc="FINAL")
+    assert await query.update(alias=7) == 1
+    assert await Event.filter(alias=7) == [event_first]
+    assert await query.delete() == 1
+    assert await Event.all() == [event_second]
+
+
+@pytest.mark.asyncio
+async def test_annotation_is_not_available_through_relation(db):
+    with pytest.raises(FieldError, match="Unknown filter param 'name_upper'"):
+        await Event.annotate(name_upper=Upper("name")).filter(tournament__name_upper="FINAL")
