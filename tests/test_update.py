@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from pypika_tortoise.terms import Function as PupikaFunction
@@ -22,7 +23,7 @@ from tests.testmodels import (
     Tournament,
     UUIDFields,
 )
-from tortoise import timezone
+from tortoise import connections, timezone
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import In, NotEQ
 from tortoise.expressions import Case, F, Q, Subquery, When
@@ -361,10 +362,18 @@ async def test_bulk_update_sql_preview_does_not_duplicate_execution(db):
         obj.name = "new"
 
     query = Tournament.bulk_update(objects, fields=["name"])
-    sql1 = query.sql()
-    sql2 = query.sql()
-    assert sql1 == sql2
-    rows = await query
+    parameterized = query.sql()
+    assert query.sql(params_inline=True) != parameterized
+    assert query.sql() == parameterized
+
+    connection = connections.get("models")
+    with patch.object(connection, "execute_query", wraps=connection.execute_query) as execute:
+        rows = await query
+
+    first, second = objects
+    execute.assert_awaited_once_with(
+        parameterized, [first.pk, "new", second.pk, "new", first.pk, second.pk]
+    )
     assert rows == 2
     assert (await Tournament.get(pk=objects[0].pk)).name == "new"
     assert (await Tournament.get(pk=objects[1].pk)).name == "new"

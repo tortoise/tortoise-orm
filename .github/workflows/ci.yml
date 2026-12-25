@@ -91,6 +91,14 @@ jobs:
           TORTOISE_TEST_POETRY_ADD: 1
           PYTHONDEVMODE: 1
           PYTEST_ARGS: "-n auto --cov=tortoise --cov-append --cov-branch --tb=native -q"
+      - name: Test without anyio
+        if: matrix.python-version == '3.15'
+        run: |
+          uv pip uninstall anyio
+          uv run --no-sync pytest $PYTEST_ARGS tests
+        env:
+          PYTHONDEVMODE: 1
+          PYTEST_ARGS: "-n auto --cov=tortoise --cov-append --cov-branch --tb=native -q"
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
