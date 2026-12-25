@@ -268,6 +268,52 @@ async def test_only_related_just_related(db):
     assert ret[1].tournament.name == "New Tournament"
 
 
+@pytest.mark.asyncio
+async def test_only_related_source_field(db):
+    root = await SourceFields.create(chars="root")
+    parent = await SourceFields.create(chars="parent", fk=root)
+    await SourceFields.create(chars="child", fk=parent)
+
+    child = await SourceFields.get(chars="child").only("chars", "fk__chars", "fk__fk__chars")
+
+    assert child.chars == "child"
+    assert child.fk.chars == "parent"
+    assert child.fk.fk.chars == "root"
+    with pytest.raises(AttributeError):
+        _ = child.fk.blip
+
+
+@pytest.mark.asyncio
+async def test_only_related_source_field_reverse_one_to_one(db):
+    target = await SourceFields.create(chars="target")
+    source = await SourceFields.create(chars="source", o2o=target)
+
+    ret = await SourceFields.get(chars="target").only("eyedee", "o2o_rev__eyedee", "o2o_rev__blip")
+
+    assert ret.o2o_rev.eyedee == source.eyedee
+    assert ret.o2o_rev.blip == "BLIP"
+
+
+@pytest.mark.asyncio
+async def test_only_related_source_field_can_be_updated(db):
+    parent = await SourceFields.create(chars="parent")
+    await SourceFields.create(chars="child", fk=parent)
+
+    child = await SourceFields.get(chars="child").only("eyedee", "fk__eyedee", "fk__chars")
+    child.fk.chars = "changed"
+    await child.fk.save(update_fields=["chars"])
+
+    await parent.refresh_from_db()
+    assert parent.chars == "changed"
+    assert parent.blip == "BLIP"
+
+
+@pytest.mark.asyncio
+async def test_only_related_unknown_field(db):
+    with pytest.raises(FieldError, match='Unknown field "unknown" for model "Tournament"'):
+        await Event.all().only("name", "tournament__unknown")
+
+
 # ============================================================================
 # Fixture for TestOnlyAdvanced tests
 # ============================================================================
