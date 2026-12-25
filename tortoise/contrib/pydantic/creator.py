@@ -7,7 +7,7 @@ from collections.abc import Iterator, MutableMapping
 from copy import copy
 from enum import Enum, IntEnum
 from hashlib import sha3_224
-from typing import TYPE_CHECKING, Any, TypeAlias, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, TypeAlias, Union, cast, get_args, get_origin
 
 from pydantic import ConfigDict, computed_field, create_model
 from pydantic import Field as PydanticField
@@ -456,8 +456,6 @@ class PydanticModelCreator:
             return self._process_single_field_relation(field_name, field, json_schema_extra), True
         elif isinstance(field, (BackwardFKRelation, ManyToManyFieldInstance)):
             return self._process_many_field_relation(field_name, field), False
-        elif field.field_type is JSONField:
-            return Any, False
         return self._process_data_field(field_name, field, json_schema_extra, fconfig), False
 
     def _process_single_field_relation(
@@ -497,6 +495,13 @@ class PydanticModelCreator:
         fconfig: dict[str, Any],
     ) -> Any | None:
         annotation = self._annotations.get(field_name, None)
+        is_json_field = isinstance(field, JSONField)
+        if is_json_field and annotation is not None:
+            if annotation is JSONField:
+                annotation = None
+            elif get_origin(annotation) is JSONField:
+                args = get_args(annotation)
+                annotation = args[0] if args else None
         constraints = copy(field.constraints)
         if "readOnly" in constraints:
             json_schema_extra["readOnly"] = constraints["readOnly"]
@@ -510,10 +515,18 @@ class PydanticModelCreator:
         ptype = python_type
         if field.null:
             json_schema_extra["nullable"] = True
-        if not field.pk and (field_name in self._optional or field.null):
+        is_optional = not field.pk and (field_name in self._optional or field.null)
+        if is_optional:
             ptype = ptype | None
         if not (self._exclude_read_only and json_schema_extra.get("readOnly") is True):
-            return annotation or ptype
+            if annotation is not None:
+                if is_json_field and is_optional:
+                    try:
+                        return annotation | None
+                    except TypeError:
+                        return Union[annotation, None]  # noqa: UP007
+                return annotation
+            return ptype
         return None
 
     def _process_computed_field(
