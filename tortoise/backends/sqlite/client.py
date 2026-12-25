@@ -18,6 +18,7 @@ from tortoise.backends.base.client import (
     NestedTransactionContext,
     TransactionalDBClient,
     TransactionContext,
+    shield_call,
 )
 from tortoise.backends.sqlite.executor import SqliteExecutor
 from tortoise.backends.sqlite.schema_generator import SqliteSchemaGenerator
@@ -139,8 +140,8 @@ class SqliteClient(BaseDBAsyncClient):
             try:
                 await connection.executemany(query, values)
                 await connection.commit()
-            except Exception:
-                await connection.rollback()
+            except BaseException:
+                await shield_call(connection.rollback)
                 raise
 
     @translate_exceptions

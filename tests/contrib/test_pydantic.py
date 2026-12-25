@@ -1,4 +1,5 @@
 import copy
+from enum import Enum
 from typing import Annotated, Any, Literal, get_args
 
 import pytest
@@ -2316,6 +2317,29 @@ def test_enum(db_simple):
         "title": "EnumFields",
         "type": "object",
     }
+
+
+def test_plain_enum():
+    """CharEnumField also takes enums whose members are not strings."""
+
+    class Color(Enum):
+        RED = "red"
+        BLUE = "blue"
+
+    class Paint(Model):
+        id = fields.IntField(primary_key=True)
+        color = fields.CharEnumField(Color, default=Color.RED)
+        accent = fields.CharEnumField(Color, null=True)
+
+    Paint_Pydantic = pydantic_model_creator(Paint)
+    from_values = Paint_Pydantic.model_validate({"id": 1, "color": "blue", "accent": "red"})
+    from_model = Paint_Pydantic.model_validate(Paint(id=1, color=Color.BLUE, accent=Color.RED))
+
+    assert from_values == from_model
+    assert from_model.color is Color.BLUE
+    assert from_model.model_dump(mode="json") == {"id": 1, "color": "blue", "accent": "red"}
+    with pytest.raises(ValidationError, match="Input should be 'red' or 'blue'"):
+        Paint_Pydantic.model_validate({"id": 1, "color": "green"})
 
 
 def test_nullable_fk_not_required(db):

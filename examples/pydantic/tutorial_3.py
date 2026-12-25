@@ -6,6 +6,8 @@ Here we introduce:
 * Early model init
 """
 
+import json
+
 from tortoise import Tortoise, fields, run_async
 from tortoise.contrib.pydantic import pydantic_model_creator
 from tortoise.models import Model
@@ -39,7 +41,7 @@ class Event(Model):
 # Early model, does not include relations
 Tournament_Pydantic_Early = pydantic_model_creator(Tournament)
 # Print JSON-schema
-print(Tournament_Pydantic_Early.schema_json(indent=4))
+print(json.dumps(Tournament_Pydantic_Early.model_json_schema(), indent=4))
 
 
 # Initialise model structure early. This does not init any database structures
@@ -49,12 +51,12 @@ Tortoise.init_models(["__main__"], "models")
 # We now have a complete model
 Tournament_Pydantic = pydantic_model_creator(Tournament)
 # Print JSON-schema
-print(Tournament_Pydantic.schema_json(indent=4))
+print(json.dumps(Tournament_Pydantic.model_json_schema(), indent=4))
 
 # Note how both schema's don't follow relations back.
 Event_Pydantic = pydantic_model_creator(Event)
 # Print JSON-schema
-print(Event_Pydantic.schema_json(indent=4))
+print(json.dumps(Event_Pydantic.model_json_schema(), indent=4))
 
 
 async def run():
