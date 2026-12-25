@@ -21,6 +21,7 @@ from tortoise.exceptions import (
     MultipleObjectsReturned,
     OperationalError,
     ParamsError,
+    UnSupportedError,
 )
 from tortoise.expressions import Expression, Q, RawSQL, ResolveContext, ResolveResult, Value
 from tortoise.fields.base import DatabaseDefault
@@ -50,6 +51,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
     # ``ValuesListQuery[X]`` keeps meaning a query that is not flat.
     from typing_extensions import TypeVar as _TypeVarWithDefault
 
+    from .backends.base.executor import BaseExecutor
     from .filters import FilterInfoDict
     from .models import Model
 
@@ -986,6 +988,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         objs = await self.filter(**{f"{field_name}__in": id_list})
         return {getattr(obj, field_name): obj for obj in objs}
 
+    @overload
     def bulk_create(
         self,
         objects: Iterable[MODEL],
@@ -993,7 +996,44 @@ class QuerySet(AwaitableQuery[MODEL]):
         ignore_conflicts: bool = False,
         update_fields: Iterable[str] | None = None,
         on_conflict: Iterable[str] | None = None,
-    ) -> BulkCreateQuery[MODEL]:
+        *,
+        return_objects: Literal[False] = False,
+    ) -> BulkCreateQuery[MODEL]: ...
+
+    @overload
+    def bulk_create(
+        self,
+        objects: Iterable[MODEL],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_fields: Iterable[str] | None = None,
+        on_conflict: Iterable[str] | None = None,
+        *,
+        return_objects: Literal[True],
+    ) -> BulkCreateReturningQuery[MODEL]: ...
+
+    @overload
+    def bulk_create(
+        self,
+        objects: Iterable[MODEL],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_fields: Iterable[str] | None = None,
+        on_conflict: Iterable[str] | None = None,
+        *,
+        return_objects: bool,
+    ) -> BulkCreateQuery[MODEL] | BulkCreateReturningQuery[MODEL]: ...
+
+    def bulk_create(
+        self,
+        objects: Iterable[MODEL],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_fields: Iterable[str] | None = None,
+        on_conflict: Iterable[str] | None = None,
+        *,
+        return_objects: bool = False,
+    ) -> BulkCreateQuery[MODEL] | BulkCreateReturningQuery[MODEL]:
         """
         This method inserts the provided list of objects into the database in an efficient manner
         (generally only 1 query, no matter how many objects there are).
@@ -1007,16 +1047,39 @@ class QuerySet(AwaitableQuery[MODEL]):
         :param ignore_conflicts: Ignore conflicts when inserting
         :param objects: List of objects to bulk create
         :param batch_size: How many objects are created in a single query
+        :param return_objects: Return the list of saved objects, in the order they were passed,
+            with their database-generated values (generated primary key, ``db_default`` fields)
+            filled in. Only for databases that support ``INSERT ... RETURNING``
+            (PostgreSQL and SQLite). By default nothing is returned and no values are read back.
+
+            With ``ignore_conflicts``, objects skipped because of a conflict are not part of the
+            returned list, and get no values from the database. With ``update_fields``, objects
+            that updated an existing row are returned with the primary key of that row, and with
+            its values for the ``db_default`` fields that were left unset. Other fields that are
+            not in ``update_fields`` keep the value they have on the object. Both need a statement
+            per object, so they are slower than a plain insert.
 
         :raises ValueError: If params do not meet specifications
         :raises OperationalError: If a ``db_default`` field has mixed usage across
             instances (some provide a value, others rely on the database default).
+        :raises UnSupportedError: If ``return_objects`` is used on a database without support
+            for ``INSERT ... RETURNING``.
         """
         if ignore_conflicts:
             if update_fields:
                 raise ValueError("ignore_conflicts and update_fields are mutually exclusive.")
         elif (update_fields and not on_conflict) or (on_conflict and not update_fields):
             raise ValueError("update_fields and on_conflict need set in same time.")
+        if return_objects:
+            return BulkCreateReturningQuery(
+                db=self._db,
+                model=self.model,
+                objects=objects,
+                batch_size=batch_size,
+                ignore_conflicts=ignore_conflicts,
+                update_fields=update_fields,
+                on_conflict=on_conflict,
+            )
         return BulkCreateQuery(
             db=self._db,
             model=self.model,
@@ -2219,7 +2282,9 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         return ";".join(sql for sql, _ in queries)
 
 
-class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
+class _BulkInsertQuery(AwaitableQuery, Generic[MODEL]):
+    """Parameters and column handling shared by the ``bulk_create`` queries."""
+
     __slots__ = (
         "_batch_size",
         "_db",
@@ -2229,6 +2294,8 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
         "_on_conflict",
         "_update_fields",
     )
+
+    _executor: BaseExecutor
 
     def __init__(
         self,
@@ -2321,6 +2388,10 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             insert_query = insert_query.do_update(update_field)
             insert_query_all = insert_query_all.do_update(update_field)
         return insert_query, insert_query_all
+
+
+class BulkCreateQuery(_BulkInsertQuery[MODEL]):
+    __slots__ = ()
 
     def _make_queries(self, omit_fields: set[str] | None = None) -> tuple[str, str]:
         if omit_fields is None:
@@ -2435,6 +2506,156 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             return insert_sql
 
         return insert_sql + ";" + insert_sql_all
+
+
+class BulkCreateReturningQuery(_BulkInsertQuery[MODEL]):
+    """
+    ``bulk_create(..., return_objects=True)``: awaiting it resolves to the list of saved objects,
+    with their database-generated values read back by ``INSERT ... RETURNING``.
+    """
+
+    __slots__ = ()
+
+    # asyncpg accepts up to 32767 bind parameters per statement, SQLite up to 32766.
+    _MAX_PARAMETERS = 32766
+
+    def _prepare(self) -> set[str]:
+        """Resolve the executor and the objects, and return the fields to omit."""
+        self._choose_db_if_not_chosen(True)
+        if not self._db.capabilities.support_returning:
+            raise UnSupportedError(
+                "bulk_create() with return_objects=True needs a database that supports"
+                f" INSERT ... RETURNING, {self._db.capabilities.dialect} does not"
+            )
+        self._executor = self._db.executor_class(model=self.model, db=self._db)
+        # Materialize everything that is read more than once
+        self._objects = list(self._objects)
+        self._update_fields = list(self._update_fields or ())
+        self._on_conflict = list(self._on_conflict or ())
+        return self._analyze_db_default_fields(self._executor.regular_columns)
+
+    def _insert_fields(self, custom_pk: bool, omit_fields: set[str]) -> list[str]:
+        """Names of the fields inserted for objects with (or without) an explicit generated pk."""
+        executor = self._executor
+        field_names = executor.regular_columns_all if custom_pk else executor.regular_columns
+        return [name for name in field_names if name not in omit_fields]
+
+    def _make_insert_sql(
+        self, field_names: list[str], omit_fields: set[str], row_count: int = 1
+    ) -> str:
+        meta = self.model._meta
+        query = self._db.query_class.into(meta.basetable)
+        if field_names:
+            width = len(field_names)
+            query = query.columns(*[meta.fields_db_projection[name] for name in field_names])
+            query = query.insert(
+                *[
+                    tuple(self._executor.parameter(row * width + i) for i in range(width))
+                    for row in range(row_count)
+                ]
+            )
+            if self._ignore_conflicts:
+                query = query.on_conflict().do_nothing()
+            elif self._update_fields:
+                query, _ = self._apply_on_conflict(query, query, self._update_fields, omit_fields)
+        else:
+            query = query.default_values()
+
+        # The pk is always read back: an upsert may resolve to a row whose pk differs from
+        # the one on the object, and a returned row is what tells that an object was saved.
+        db_default_columns = [
+            column
+            for name, column in meta.fields_db_projection.items()
+            if name in omit_fields and column != meta.db_pk_column
+        ]
+        query = self._executor._add_returning_to_insert(
+            query, has_generated=True, db_default_columns=[meta.db_pk_column, *db_default_columns]
+        )
+        return query.get_sql()
+
+    async def _insert(
+        self,
+        connection: BaseDBAsyncClient,
+        objects: list[MODEL],
+        field_names: list[str],
+        omit_fields: set[str],
+    ) -> list[dict | None]:
+        """Insert the objects, and return the row of each one, ``None`` if it was skipped."""
+        may_skip_rows = bool(self._ignore_conflicts or self._update_fields)
+        if may_skip_rows or not field_names:
+            # A skipped row is simply missing from the RETURNING rows, and one statement can't
+            # upsert the same row twice, so on conflict handling needs a statement per object.
+            # DEFAULT VALUES inserts a single row by definition.
+            rows_per_statement = 1
+        else:
+            rows_per_statement = max(self._MAX_PARAMETERS // len(field_names), 1)
+
+        fields_map = self.model._meta.fields_map
+        fields = [(name, fields_map[name]) for name in field_names]
+        statements: dict[int, str] = {}
+        result: list[dict | None] = []
+        for start in range(0, len(objects), rows_per_statement):
+            instances = objects[start : start + rows_per_statement]
+            row_count = len(instances)
+            if row_count not in statements:
+                statements[row_count] = self._make_insert_sql(field_names, omit_fields, row_count)
+            values = [
+                field.to_db_value(getattr(instance, name), instance)
+                for instance in instances
+                for name, field in fields
+            ]
+            rows = await connection.execute_query_dict(statements[row_count], values)
+            if len(rows) == row_count:
+                # Rows are matched by position. Neither PostgreSQL nor SQLite guarantees the order
+                # of RETURNING rows, but both emit them in the order of VALUES for a plain insert.
+                result.extend(rows)
+            elif may_skip_rows:
+                result.append(None)
+            else:
+                raise OperationalError(
+                    f"bulk_create() inserted {row_count} {self.model.__name__} objects, but the"
+                    f" database returned {len(rows)} rows, can't match them with the objects"
+                )
+        return result
+
+    async def _insert_all(self, omit_fields: set[str]) -> list[MODEL]:
+        saved: list[MODEL] = []
+        if not self._objects:
+            return saved
+        for instance_chunk in chunk(self._objects, self._batch_size):
+            batch: list[MODEL] = list(instance_chunk)
+            rows: dict[int, dict | None] = {}
+            async with self._db._in_transaction() as connection:
+                for custom_pk in (True, False):
+                    positions = [
+                        i for i, obj in enumerate(batch) if obj._custom_generated_pk is custom_pk
+                    ]
+                    group_rows = await self._insert(
+                        connection,
+                        [batch[i] for i in positions],
+                        self._insert_fields(custom_pk, omit_fields),
+                        omit_fields,
+                    )
+                    rows.update(zip(positions, group_rows, strict=True))
+            # Only fill in the objects once the whole batch is stored
+            for i, instance in enumerate(batch):
+                row = rows[i]
+                if row is not None:
+                    await self._executor._process_insert_result(instance, row)
+                    instance._saved_in_db = True
+                    saved.append(instance)
+        return saved
+
+    def __await__(self) -> Generator[Any, None, list[MODEL]]:
+        return self._insert_all(self._prepare()).__await__()
+
+    def sql(self, params_inline=False) -> str:
+        """Return the statement(s) used, as they are for a single object."""
+        omit_fields = self._prepare()
+        return ";".join(
+            self._make_insert_sql(self._insert_fields(custom_pk, omit_fields), omit_fields)
+            for custom_pk in sorted({obj._custom_generated_pk for obj in self._objects})
+        )
 
 
 class UnionCountQuery(AwaitableQuery):

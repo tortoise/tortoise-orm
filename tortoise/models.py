@@ -6,7 +6,7 @@ import re
 from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator
 from copy import copy, deepcopy
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypedDict, TypeVar, cast, overload
 
 from pypika_tortoise import Order, Query, Table
 
@@ -41,6 +41,7 @@ from tortoise.indexes import Index
 from tortoise.manager import Manager
 from tortoise.queryset import (
     BulkCreateQuery,
+    BulkCreateReturningQuery,
     BulkUpdateQuery,
     ExistsQuery,
     Q,
@@ -1470,6 +1471,7 @@ class Model(metaclass=ModelMeta):
         """
         return await cls._db_queryset(using_db).in_bulk(id_list, field_name)
 
+    @overload
     @classmethod
     def bulk_create(
         cls: type[Self],
@@ -1479,7 +1481,50 @@ class Model(metaclass=ModelMeta):
         update_fields: Iterable[str] | None = None,
         on_conflict: Iterable[str] | None = None,
         using_db: BaseDBAsyncClient | None = None,
-    ) -> BulkCreateQuery[Self]:
+        *,
+        return_objects: Literal[False] = False,
+    ) -> BulkCreateQuery[Self]: ...
+
+    @overload
+    @classmethod
+    def bulk_create(
+        cls: type[Self],
+        objects: Iterable[Self],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_fields: Iterable[str] | None = None,
+        on_conflict: Iterable[str] | None = None,
+        using_db: BaseDBAsyncClient | None = None,
+        *,
+        return_objects: Literal[True],
+    ) -> BulkCreateReturningQuery[Self]: ...
+
+    @overload
+    @classmethod
+    def bulk_create(
+        cls: type[Self],
+        objects: Iterable[Self],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_fields: Iterable[str] | None = None,
+        on_conflict: Iterable[str] | None = None,
+        using_db: BaseDBAsyncClient | None = None,
+        *,
+        return_objects: bool,
+    ) -> BulkCreateQuery[Self] | BulkCreateReturningQuery[Self]: ...
+
+    @classmethod
+    def bulk_create(
+        cls: type[Self],
+        objects: Iterable[Self],
+        batch_size: int | None = None,
+        ignore_conflicts: bool = False,
+        update_fields: Iterable[str] | None = None,
+        on_conflict: Iterable[str] | None = None,
+        using_db: BaseDBAsyncClient | None = None,
+        *,
+        return_objects: bool = False,
+    ) -> BulkCreateQuery[Self] | BulkCreateReturningQuery[Self]:
         """
         Bulk insert operation:
 
@@ -1488,7 +1533,8 @@ class Model(metaclass=ModelMeta):
             created in the DB has all the defaults and generated fields set,
             but may be incomplete reference in Python.
 
-            e.g. ``IntField`` primary keys will not be populated.
+            e.g. ``IntField`` primary keys will not be populated,
+            unless ``return_objects=True`` is passed.
 
         This is recommended only for throw away inserts where you want to ensure optimal
         insert performance.
@@ -1513,11 +1559,35 @@ class Model(metaclass=ModelMeta):
         :param objects: List of objects to bulk create
         :param batch_size: How many objects are created in a single query
         :param using_db: Specific DB connection to use instead of default bound
+        :param return_objects: Return the list of saved objects, in the order they were passed,
+            with their database-generated values (generated primary key, ``db_default`` fields)
+            filled in. Only for databases that support ``INSERT ... RETURNING``
+            (PostgreSQL and SQLite). By default nothing is returned and no values are read back.
+
+            With ``ignore_conflicts``, objects skipped because of a conflict are not part of the
+            returned list, and get no values from the database. With ``update_fields``, objects
+            that updated an existing row are returned with the primary key of that row, and with
+            its values for the ``db_default`` fields that were left unset. Other fields that are
+            not in ``update_fields`` keep the value they have on the object. Both need a statement
+            per object, so they are slower than a plain insert.
 
         :raises OperationalError: If a ``db_default`` field has mixed usage across
             instances (some provide a value, others rely on the database default).
+        :raises UnSupportedError: If ``return_objects`` is used on a database without support
+            for ``INSERT ... RETURNING``.
         """
-        return cls._db_queryset(using_db, for_write=True).bulk_create(
+        queryset: QuerySet[Self] = cls._db_queryset(using_db, for_write=True)
+        if return_objects:
+            return queryset.bulk_create(
+                objects,
+                batch_size,
+                ignore_conflicts,
+                update_fields,
+                on_conflict,
+                return_objects=True,
+            )
+        # Custom querysets may override bulk_create() without the return_objects parameter
+        return queryset.bulk_create(
             objects, batch_size, ignore_conflicts, update_fields, on_conflict
         )
 

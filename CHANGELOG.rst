@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- ``bulk_create`` accepts ``return_objects=True`` to return the saved objects with their database-generated values (primary key, ``db_default`` fields) filled in, on databases that support ``INSERT ... RETURNING`` (PostgreSQL and SQLite). (#1614)
+
 Fixed
 ^^^^^
 - Filters on a related model's field (e.g. ``tournament__desc``) no longer use an annotation of the queryset with the same name (``desc``), which could return, update or delete the wrong rows. (#2486)
