@@ -505,6 +505,9 @@ class PydanticModelCreator:
         python_type: type[Enum | IntEnum] | type
         if isinstance(field, (IntEnumFieldInstance, CharEnumFieldInstance)):
             python_type = field.enum_type
+            if not issubclass(python_type, str):
+                # Pydantic can't take the length of a plain enum member
+                fconfig.pop("max_length", None)
         else:
             python_type = getattr(field, "related_model", field.field_type)
         ptype = python_type
