@@ -12,7 +12,8 @@ Unreleased
 
 Fixed
 ^^^^^
-- ``migrate`` no longer fails on PostgreSQL, MySQL, MSSQL and Oracle when the ``source_field`` of a field changes together with its type, ``null``, default, index, uniqueness or description. The column is now renamed first.
+- Fixed ``bulk_update(...).sql(params_inline=True)`` returning placeholders instead of inline values in ``CASE`` expressions and filters. (#2471)
+- ``migrate`` no longer fails on PostgreSQL, MySQL, MSSQL and Oracle when the ``source_field`` of a field changes together with its type, ``null``, default, index, uniqueness or description. The column is now renamed first. (#2510)
 - Fields no longer modify the list passed as ``validators``. Sharing one list between several ``CharField`` made each of them enforce the smallest ``max_length``. (#2495)
 - ``pydantic_model_creator`` models with a ``CharEnumField`` no longer raise ``TypeError`` on every value when the enum isn't a ``str`` subclass. (#2499)
 - Roll back the explicit transaction in ``execute_many()`` on ``BaseException`` (including ``asyncio.CancelledError``) with ``shield_call()`` across the SQLite, asyncpg, MySQL, and ODBC backends. (#2469)
