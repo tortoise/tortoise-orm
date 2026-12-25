@@ -519,6 +519,14 @@ class BaseExecutor:
             )
         )[0]
 
+    @staticmethod
+    def _select_with_only(queryset: QuerySet, field: str) -> QuerySet:
+        """Add ``field``, needed to match the related objects, to a queryset with ``.only()``."""
+        fields_for_select = queryset._fields_for_select
+        if fields_for_select and field not in fields_for_select:
+            return queryset.only(*fields_for_select, field)
+        return queryset
+
     async def _prefetch_reverse_relation(
         self,
         instance_list: Iterable[Model],
@@ -530,6 +538,7 @@ class BaseExecutor:
         related_field: BackwardFKRelation = self.model._meta.fields_map[field]  # type: ignore
         related_field_name = related_field.to_field_instance.model_field_name
         relation_field = related_field.relation_field
+        related_queryset = self._select_with_only(related_queryset, relation_field)
 
         for instance in instance_list:
             if relation_field not in related_objects_for_fetch:
@@ -573,6 +582,7 @@ class BaseExecutor:
         related_field: BackwardOneToOneRelation = self.model._meta.fields_map[field]  # type: ignore
         related_field_name = related_field.to_field_instance.model_field_name
         relation_field = related_field.relation_field
+        related_queryset = self._select_with_only(related_queryset, relation_field)
 
         for instance in instance_list:
             if relation_field not in related_objects_for_fetch:
@@ -619,11 +629,7 @@ class BaseExecutor:
 
         related_pk_field = related_queryset.model._meta.pk
         related_pk_field_name = related_pk_field.model_field_name
-        fields_for_select = related_queryset._fields_for_select
-        if fields_for_select and related_pk_field_name not in fields_for_select:
-            related_queryset = related_queryset.only(
-                *related_queryset._fields_for_select, related_pk_field_name
-            )
+        related_queryset = self._select_with_only(related_queryset, related_pk_field_name)
         through_table = Table(field_object.through, schema=field_object.through_schema)
         backward_key = field_object.backward_key
         forward_key = field_object.forward_key
@@ -683,6 +689,7 @@ class BaseExecutor:
         if related_objects_for_fetch:
             conditions: dict[str, Any] = {}
             for k, v in related_objects_for_fetch.items():
+                related_queryset = self._select_with_only(related_queryset, k)
                 if len(v) == 1:
                     v = v[0]
                 else:
