@@ -12,7 +12,7 @@ from tortoise.fields.relational import (
     OneToOneFieldInstance,
 )
 from tortoise.indexes import Index
-from tortoise.migrations.constraints import UniqueConstraint
+from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.schema_editor.base import BaseSchemaEditor
 from tortoise.schema_quoting import SqliteQuotingMixin
 
@@ -144,8 +144,6 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             await self.add_constraint(model, UniqueConstraint(fields=(db_field,)))
 
     async def add_constraint(self, model, constraint) -> None:
-        from tortoise.migrations.constraints import CheckConstraint
-
         if isinstance(constraint, CheckConstraint):
             await self._remake_table(model)
             return
@@ -182,8 +180,6 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
         return result
 
     async def remove_constraint(self, model, constraint) -> None:
-        from tortoise.migrations.constraints import CheckConstraint
-
         if isinstance(constraint, CheckConstraint):
             await self._remake_table(model)
             return
@@ -386,16 +382,15 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
 
             field_definitions.append(field_def)
 
-        # Include CHECK constraints from model._meta.constraints in the CREATE TABLE
-        from tortoise.migrations.constraints import CheckConstraint as _CheckConstraint
-
-        for constraint in getattr(model._meta, "constraints", None) or ():
-            if isinstance(constraint, _CheckConstraint):
-                field_definitions.append(
-                    self.CHECK_CONSTRAINT_CREATE_TEMPLATE.format(
-                        name=constraint.name, check=constraint.check
-                    )
-                )
+        # Unique constraints are created again as named indexes in _recreate_indexes():
+        # SQLite cannot drop or rename the index behind a UNIQUE clause.
+        field_definitions.extend(
+            self.CHECK_CONSTRAINT_CREATE_TEMPLATE.format(
+                name=constraint.name, check=constraint.check
+            )
+            for constraint in model._meta.constraints
+            if isinstance(constraint, CheckConstraint)
+        )
 
         qualified_new = self._qualify_table_name(new_table_name, model._meta.schema)
         qualified_old = self._qualify_table_name(db_table, model._meta.schema)

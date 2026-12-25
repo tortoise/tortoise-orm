@@ -877,6 +877,36 @@ async def test_sqlite_remove_unique_together_after_table_rebuild(db_isolated):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "last_op",
+    [RemoveConstraint("Gadget", name="uq_gadget_email"), RemoveField("Gadget", "email")],
+    ids=["remove_constraint", "remove_field"],
+)
+async def test_sqlite_remove_named_unique_constraint_after_table_rebuild(db_isolated, last_op):
+    """A named UniqueConstraint goes away with its field or on its own after a rebuild."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    for op in (
+        _gadget_model(),
+        AddConstraint("Gadget", UniqueConstraint(fields=("email",), name="uq_gadget_email")),
+        AlterField("Gadget", "size", IntField(null=True)),
+        last_op,
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+
+    indexes = await _sqlite_indexes(conn, "test_gadget")
+    assert indexes == [
+        (("code",), False),
+        (("owner", "slug_col"), False),
+        (("owner", "slug_col"), True),
+        (("size",), False),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_sqlite_table_rebuild_keeps_relation_indexes(db_isolated):
     """OneToOneField stays unique and indexes on a relation use its key column."""
     conn = db_isolated.db()

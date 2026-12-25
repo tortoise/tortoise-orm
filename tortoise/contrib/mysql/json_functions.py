@@ -13,8 +13,11 @@ from tortoise.query_utils import get_json_filter_operator
 
 
 class JSONContains(PypikaFunction):
-    def __init__(self, column_name: Term, target_list: Term) -> None:
-        super().__init__("JSON_CONTAINS", column_name, target_list)
+    def __init__(self, target: Term, candidate: Term, path: Term | None = None) -> None:
+        if path is not None:
+            super().__init__("JSON_CONTAINS", target, candidate, path)
+        else:
+            super().__init__("JSON_CONTAINS", target, candidate)
 
 
 class JSONExtract(PypikaFunction):
