@@ -251,6 +251,14 @@ def extract_microsecond_equal(field: Term, value: int) -> Criterion:
     return Extract(DatePart.microsecond, field).eq(value)
 
 
+def json_equal(field: Term, value: Any) -> Criterion:
+    return field.eq(value)
+
+
+def json_not_equal(field: Term, value: Any) -> Criterion:
+    return not_equal(field, value)
+
+
 def json_contains(field: Term, value: str) -> Criterion:
     raise NotImplementedError("must be overridden in each executor")
 
@@ -361,12 +369,12 @@ def get_json_filter(field_name: str, source_field: str) -> dict[str, FilterInfoD
         field_name: {
             "field": field_name,
             "source_field": source_field,
-            "operator": operator.eq,
+            "operator": json_equal,
         },
         f"{field_name}__not": {
             "field": field_name,
             "source_field": source_field,
-            "operator": not_equal,
+            "operator": json_not_equal,
         },
         f"{field_name}__isnull": {
             "field": field_name,

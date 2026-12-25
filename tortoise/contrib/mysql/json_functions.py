@@ -37,6 +37,20 @@ class JSONExtract(PypikaFunction):
         return "$" + "".join(self.serialize_value(v) for v in query_list)
 
 
+def mysql_json_equal(field: Term, value: Any) -> Criterion:
+    if isinstance(value, Term):
+        return field.eq(value)
+    # MySQL compares a JSON column with a string as a JSON string, so the value has to be parsed.
+    # MariaDB has no CAST(... AS JSON), and its JSON_EXTRACT() returns reformatted text.
+    return JSONExtract(field, []).eq(JSONExtract(ValueWrapper(value), []))
+
+
+def mysql_json_not_equal(field: Term, value: Any) -> Criterion:
+    if value is None or isinstance(value, Term):
+        return not_equal(field, value)
+    return not_equal(JSONExtract(field, []), JSONExtract(ValueWrapper(value), []))
+
+
 def mysql_json_contains(field: Term, value: str) -> Criterion:
     return JSONContains(field, ValueWrapper(value))
 

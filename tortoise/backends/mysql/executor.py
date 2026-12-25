@@ -12,7 +12,9 @@ from tortoise.backends.base.executor import BaseExecutor
 from tortoise.contrib.mysql.json_functions import (
     mysql_json_contained_by,
     mysql_json_contains,
+    mysql_json_equal,
     mysql_json_filter,
+    mysql_json_not_equal,
 )
 from tortoise.contrib.mysql.search import SearchCriterion
 from tortoise.exceptions import UnSupportedError
@@ -27,7 +29,9 @@ from tortoise.filters import (
     insensitive_starts_with,
     json_contained_by,
     json_contains,
+    json_equal,
     json_filter,
+    json_not_equal,
     posix_regex,
     search,
     starts_with,
@@ -109,6 +113,8 @@ class MySQLExecutor(BaseExecutor):
         insensitive_starts_with: mysql_insensitive_starts_with,
         insensitive_ends_with: mysql_insensitive_ends_with,
         search: mysql_search,
+        json_equal: mysql_json_equal,
+        json_not_equal: mysql_json_not_equal,
         json_contains: mysql_json_contains,
         json_contained_by: mysql_json_contained_by,
         json_filter: mysql_json_filter,
