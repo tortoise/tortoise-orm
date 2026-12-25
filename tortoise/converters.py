@@ -96,6 +96,20 @@ def escape_None(value: None, mapping=None) -> str:
     return "NULL"
 
 
+def _format_quote(value: Any, *, quote="'") -> str:
+    return f"{quote}{value}{quote}"
+
+
+def _format_timedelta(obj: timedelta) -> str:
+    minutes, seconds = divmod(obj.seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    hours += obj.days * 24
+    value = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    if ms := obj.microseconds:
+        value += f".{ms:06d}"
+    return value
+
+
 def escape_timedelta(obj: timedelta, mapping=None) -> str:
     # A negative timedelta keeps its sign in ``days`` only (seconds and
     # microseconds are always non-negative), so format the absolute value
@@ -104,12 +118,8 @@ def escape_timedelta(obj: timedelta, mapping=None) -> str:
     if obj < timedelta(0):
         sign = "-"
         obj = -obj
-    minutes, seconds = divmod(obj.seconds, 60)
-    hours, minutes = divmod(minutes, 60)
-    hours += obj.days * 24
-    if obj.microseconds:
-        return f"'{sign}{hours:02d}:{minutes:02d}:{seconds:02d}.{obj.microseconds:06d}'"
-    return f"'{sign}{hours:02d}:{minutes:02d}:{seconds:02d}'"
+    value = sign + _format_timedelta(obj)
+    return _format_quote(value)
 
 
 def escape_time(obj: datetime.datetime, mapping=None) -> str:
