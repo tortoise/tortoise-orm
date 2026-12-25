@@ -4,7 +4,7 @@ import inspect
 import operator
 import sys
 import warnings
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from enum import Enum
 from functools import reduce
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, overload
@@ -49,7 +49,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
         db_default: VALUE | SqlDefault | _DB_DEFAULT_NOT_SET
         description: str | None
         model: Model | None
-        validators: list[Validator | Callable]
+        validators: Sequence[Validator | Callable]
         pk: bool  # deprecated alias for primary_key
         index: bool  # deprecated alias for db_index
 
@@ -299,7 +299,7 @@ class Field(Generic[VALUE], metaclass=_FieldMeta):
         db_index: bool | None = None,
         description: str | None = None,
         model: Model | None = None,
-        validators: list[Validator | Callable] | None = None,
+        validators: Sequence[Validator | Callable] | None = None,
         **kwargs: Any,
     ) -> None:
         if (index := kwargs.pop("index", None)) is not None:

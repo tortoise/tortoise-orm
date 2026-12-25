@@ -7,7 +7,7 @@ from tortoise.exceptions import ConfigurationError, ValidationError
 
 def test_max_length_missing():
     with pytest.raises(TypeError, match="missing 1 required positional argument: 'max_length'"):
-        fields.CharField()  # pylint: disable=E1120
+        fields.CharField()  # ty:ignore[no-matching-overload] # pylint: disable=E1120
 
 
 def test_max_length_bad():
