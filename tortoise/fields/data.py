@@ -854,7 +854,7 @@ class TimeDeltaField(Field[T_TIMEDELTA]):
     def to_python_value(self, value: Any) -> datetime.timedelta | None:
         if value is None or isinstance(value, datetime.timedelta):
             return value
-        return datetime.timedelta(microseconds=value)
+        return datetime.timedelta(microseconds=round(value))
 
     def to_db_value(
         self, value: datetime.timedelta | None, instance: type[Model] | Model
