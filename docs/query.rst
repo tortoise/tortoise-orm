@@ -209,6 +209,23 @@ The examples below use the ``Author`` / ``Book`` models (``Book.author`` is a
     # "You can flat value_list only if contains one field"
     # await Author.annotate(books_count=Count('books')).values_list('name', 'books_count', flat=True)
 
+To insert many objects at once use ``.bulk_create()``. By default it returns nothing and doesn't
+fill in database-generated values. If you need the saved objects, for example to add them to a
+many-to-many relation, pass ``return_objects=True`` on a database that supports
+``INSERT ... RETURNING`` (PostgreSQL and SQLite, other databases raise ``UnSupportedError``):
+
+.. code-block:: python3
+
+    # Same objects, in the same order, with primary keys and ``db_default`` values filled in
+    teams = await Team.bulk_create([Team(name='A'), Team(name='B')], return_objects=True)
+    await event.participants.add(*teams)
+
+With ``ignore_conflicts=True`` the objects that were skipped are left out of the returned list. With
+``update_fields`` the objects that updated an existing row get the primary key of that row, and its
+values for the ``db_default`` fields that were left unset; other fields not listed in
+``update_fields`` keep the value they have on the object. Both run a statement per object, inside of
+a transaction for each batch, so they are slower than a plain insert.
+
 Check `examples <https://github.com/tortoise/tortoise-orm/tree/master/examples>`_ to see it all in work
 
 .. _foreign_key:

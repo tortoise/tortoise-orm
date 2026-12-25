@@ -5,6 +5,7 @@ import pytest
 from tests.testmodels import CharPkModel, Drink, Event, IntFields
 from tortoise import connections
 from tortoise.backends.psycopg.client import PsycopgClient
+from tortoise.contrib.test import requireCapability
 from tortoise.expressions import F
 from tortoise.functions import Coalesce, Concat
 
@@ -381,3 +382,23 @@ def test_m2m_filter_two_relations_same_target_produces_aliased_joins(sql_context
         assert '"drink_topping"' in sql
         assert '"drink__flavors"' in sql
         assert '"drink__toppings"' in sql
+
+
+@requireCapability(support_returning=True)
+@pytest.mark.asyncio
+async def test_bulk_create_return_objects_sql(sql_context):
+    """The pk is read back both for generated and explicit primary keys."""
+    db, dialect, is_psycopg = sql_context
+    sql = IntFields.bulk_create(
+        [IntFields(intnum=1), IntFields(id=2, intnum=2)], return_objects=True
+    ).sql()
+    if is_psycopg:
+        two, three = "%s,%s", "%s,%s,%s"
+    elif dialect == "postgres":
+        two, three = "$1,$2", "$1,$2,$3"
+    else:
+        two, three = "?,?", "?,?,?"
+    assert sql == (
+        f'INSERT INTO "intfields" ("intnum","intnum_null") VALUES ({two}) RETURNING "id";'
+        f'INSERT INTO "intfields" ("id","intnum","intnum_null") VALUES ({three}) RETURNING "id"'
+    )
