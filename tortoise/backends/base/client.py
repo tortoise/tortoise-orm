@@ -54,9 +54,7 @@ async def resolve_password(password: PasswordType) -> str | None:
     """
     if password is None:
         return None
-    if isinstance(password, str):
-        return password
-    if callable(password):
+    if not isinstance(password, str) and callable(password):
         resolved = password()
         if inspect.isawaitable(resolved):
             resolved = await resolved
