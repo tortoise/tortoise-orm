@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import copy
 from typing import cast
 
 from tortoise.fields.base import DB_DEFAULT_NOT_SET
@@ -8,9 +9,10 @@ from tortoise.fields.relational import (
     BackwardOneToOneRelation,
     ForeignKeyFieldInstance,
     ManyToManyFieldInstance,
+    OneToOneFieldInstance,
 )
 from tortoise.indexes import Index
-from tortoise.migrations.constraints import UniqueConstraint
+from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.schema_editor.base import BaseSchemaEditor
 from tortoise.schema_quoting import SqliteQuotingMixin
 
@@ -142,8 +144,6 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             await self.add_constraint(model, UniqueConstraint(fields=(db_field,)))
 
     async def add_constraint(self, model, constraint) -> None:
-        from tortoise.migrations.constraints import CheckConstraint
-
         if isinstance(constraint, CheckConstraint):
             await self._remake_table(model)
             return
@@ -180,8 +180,6 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
         return result
 
     async def remove_constraint(self, model, constraint) -> None:
-        from tortoise.migrations.constraints import CheckConstraint
-
         if isinstance(constraint, CheckConstraint):
             await self._remake_table(model)
             return
@@ -328,7 +326,7 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
                     db_field=db_field,
                     field_type=field_type,
                     nullable=actual_field.null,
-                    unique=False,
+                    unique=isinstance(actual_field, OneToOneFieldInstance) and not actual_field.pk,
                     is_pk=actual_field.pk,
                     comment="",
                 ) + self._get_fk_reference_string(
@@ -384,7 +382,15 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
 
             field_definitions.append(field_def)
 
-        field_definitions.extend(self._table_constraint_sqls(model))
+        # Unique constraints are created again as named indexes in _recreate_indexes():
+        # SQLite cannot drop or rename the index behind a UNIQUE clause.
+        field_definitions.extend(
+            self.CHECK_CONSTRAINT_CREATE_TEMPLATE.format(
+                name=constraint.name, check=constraint.check
+            )
+            for constraint in model._meta.constraints
+            if isinstance(constraint, CheckConstraint)
+        )
 
         qualified_new = self._qualify_table_name(new_table_name, model._meta.schema)
         qualified_old = self._qualify_table_name(db_table, model._meta.schema)
@@ -401,6 +407,68 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
 
         await self._run_sql(f"DROP TABLE {qualified_old}")
         await self._run_sql(f"ALTER TABLE {qualified_new} RENAME TO {qualified_old}")
+
+        if delete_field:
+            # A removed FK still has its key column in fields_by_db_column.
+            fields_by_db_column.pop(
+                delete_field.source_field or delete_field.model_field_name, None
+            )
+        await self._recreate_indexes(model, fields_by_db_column)
+
+    async def _recreate_indexes(self, model, fields_by_db_column) -> None:
+        """Create again the indexes that were dropped together with the old table."""
+
+        def columns_exist(field_names) -> bool:
+            return (
+                set(self._resolve_fields_to_columns(model, field_names))
+                <= fields_by_db_column.keys()
+            )
+
+        indexes = [
+            Index(fields=(db_field,))
+            for db_field, field in fields_by_db_column.items()
+            if field.index and not field.pk
+        ]
+        for index in model._meta.indexes:
+            if not isinstance(index, Index):
+                if columns_exist(index):
+                    columns = self._resolve_fields_to_columns(model, index)
+                    indexes.append(Index(fields=tuple(columns)))
+            # Expression indexes have no fields, so they are always kept.
+            elif columns_exist(index.fields):
+                new_index = copy(index)
+                new_index.name = self._index_name_for_model(model, new_index)
+                new_index.fields = self._resolve_fields_to_columns(model, index.fields)
+                indexes.append(new_index)
+
+        unique_constraints = [
+            UniqueConstraint(fields=tuple(field_names))
+            for field_names in model._meta.unique_together
+        ]
+        unique_constraints += [
+            constraint
+            for constraint in model._meta.constraints
+            # SQLite has no support for conditional ones, so they were never created.
+            if isinstance(constraint, UniqueConstraint) and not constraint.condition
+        ]
+
+        # The same index can be declared twice, e.g. db_index=True and in Meta.indexes.
+        created: set[str] = set()
+        for index in indexes:
+            name = self._index_name_for_model(model, index)
+            if name not in created:
+                created.add(name)
+                await self.add_index(model, index)
+        for constraint in unique_constraints:
+            if not columns_exist(constraint.fields):
+                continue
+            columns = self._resolve_fields_to_columns(model, constraint.fields)
+            name = self._constraint_name_for_model(
+                model, UniqueConstraint(fields=tuple(columns), name=constraint.name)
+            )
+            if name not in created:
+                created.add(name)
+                await self.add_constraint(model, constraint)
 
     @staticmethod
     def _default_to_sql_literal(value) -> str:

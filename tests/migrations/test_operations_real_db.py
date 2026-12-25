@@ -22,15 +22,20 @@ import pytest
 from tortoise.exceptions import IntegrityError, OperationalError
 from tortoise.fields.data import CharField, DatetimeField, IntField
 from tortoise.fields.db_defaults import Now
+from tortoise.fields.relational import ForeignKeyFieldInstance, OneToOneFieldInstance
+from tortoise.indexes import Index, PartialIndex
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.operations import (
     AddConstraint,
     AddField,
+    AddIndex,
     AlterField,
+    AlterModelOptions,
     CreateModel,
     DeleteModel,
     RemoveConstraint,
     RemoveField,
+    RenameField,
     RenameModel,
 )
 from tortoise.migrations.schema_generator.state import State, StateApps
@@ -766,3 +771,212 @@ async def test_alter_field_description_change_applied(db_isolated):
     finally:
         with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_item_2141', dialect)}")
+
+
+async def _sqlite_indexes(conn, table):
+    """Indexes of a table as a sorted list of (columns, unique)."""
+    found = []
+    for row in await conn.execute_query_dict(f'PRAGMA index_list("{table}")'):
+        columns = await conn.execute_query_dict(f'PRAGMA index_info("{row["name"]}")')
+        found.append((tuple(c["name"] for c in columns), bool(row["unique"])))
+    return sorted(found)
+
+
+def _gadget_model() -> CreateModel:
+    return CreateModel(
+        name="Gadget",
+        fields=[
+            ("id", IntField(primary_key=True)),
+            ("owner", IntField()),
+            ("slug", CharField(max_length=10, source_field="slug_col")),
+            ("code", CharField(max_length=10, db_index=True)),
+            ("email", CharField(max_length=50)),
+            ("size", IntField()),
+        ],
+        options={
+            "table": "test_gadget",
+            "unique_together": (("owner", "slug"),),
+            "indexes": [
+                ("owner", "slug"),
+                # Same index as db_index=True above, must only be created once.
+                Index(fields=("code",)),
+                PartialIndex(fields=("size",), name="idx_gadget_big", condition={"size": 10}),
+            ],
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_sqlite_table_rebuild_keeps_indexes(db_isolated):
+    """Indexes and unique constraints survive the table rebuild done by AlterField."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    for op in (
+        _gadget_model(),
+        AddConstraint("Gadget", UniqueConstraint(fields=("email",), name="uq_gadget_email")),
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+    await conn.execute_script(
+        "INSERT INTO test_gadget (owner, slug_col, code, email, size) VALUES (1, 's', 'c', 'e', 1)"
+    )
+    before = await _sqlite_indexes(conn, "test_gadget")
+
+    alter_op = AlterField("Gadget", "email", CharField(max_length=60))
+    await alter_op.run("models", state, dry_run=False, state_editor=editor)
+
+    assert await _sqlite_indexes(conn, "test_gadget") == before
+    assert len(await conn.execute_query_dict("SELECT * FROM test_gadget")) == 1
+    with pytest.raises(IntegrityError):
+        await conn.execute_script(
+            "INSERT INTO test_gadget (owner, slug_col, code, email, size)"
+            " VALUES (1, 's', 'c', 'other', 1)"
+        )
+
+
+@pytest.mark.asyncio
+async def test_sqlite_table_rebuild_drops_only_removed_indexes(db_isolated):
+    """A rebuild does not bring back indexes that the migration removes."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    await _gadget_model().run("models", state, dry_run=False, state_editor=editor)
+
+    for op in (
+        AlterField("Gadget", "code", CharField(max_length=10)),
+        RemoveField("Gadget", "owner"),
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+
+    indexes = await _sqlite_indexes(conn, "test_gadget")
+    # "code" stays indexed through Meta.indexes, the ones using "owner" are gone.
+    assert indexes == [(("code",), False), (("size",), False)]
+
+
+@pytest.mark.asyncio
+async def test_sqlite_remove_unique_together_after_table_rebuild(db_isolated):
+    """A unique_together recreated by a rebuild can still be removed."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    for op in (
+        _gadget_model(),
+        AlterField("Gadget", "email", CharField(max_length=60)),
+        RemoveConstraint("Gadget", fields=["owner", "slug"]),
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+
+    indexes = await _sqlite_indexes(conn, "test_gadget")
+    assert (("owner", "slug_col"), True) not in indexes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "last_op",
+    [RemoveConstraint("Gadget", name="uq_gadget_email"), RemoveField("Gadget", "email")],
+    ids=["remove_constraint", "remove_field"],
+)
+async def test_sqlite_remove_named_unique_constraint_after_table_rebuild(db_isolated, last_op):
+    """A named UniqueConstraint goes away with its field or on its own after a rebuild."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    for op in (
+        _gadget_model(),
+        AddConstraint("Gadget", UniqueConstraint(fields=("email",), name="uq_gadget_email")),
+        AlterField("Gadget", "size", IntField(null=True)),
+        last_op,
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+
+    indexes = await _sqlite_indexes(conn, "test_gadget")
+    assert indexes == [
+        (("code",), False),
+        (("owner", "slug_col"), False),
+        (("owner", "slug_col"), True),
+        (("size",), False),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sqlite_table_rebuild_keeps_relation_indexes(db_isolated):
+    """OneToOneField stays unique and indexes on a relation use its key column."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    for op in (
+        CreateModel(
+            name="Owner",
+            fields=[("id", IntField(primary_key=True))],
+            options={"table": "test_owner"},
+        ),
+        CreateModel(
+            name="Badge",
+            fields=[
+                ("id", IntField(primary_key=True)),
+                ("owner", OneToOneFieldInstance("models.Owner", related_name="badge")),
+                ("maker", ForeignKeyFieldInstance("models.Owner", related_name="made")),
+                ("code", CharField(max_length=10)),
+            ],
+            options={"table": "test_badge", "indexes": [Index(fields=("maker", "code"))]},
+        ),
+        AlterField("Badge", "code", CharField(max_length=20)),
+        RenameField("Badge", "code", "label"),
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+
+    assert await _sqlite_indexes(conn, "test_badge") == [
+        (("maker_id", "label"), False),
+        (("owner_id",), True),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sqlite_table_rebuild_before_adding_index(db_isolated):
+    """A rebuild does not create indexes that a later operation adds."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Table rebuild is specific to SQLite")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+    index = Index(fields=("code", "size"))
+    # Same operations and order as makemigrations writes them.
+    for op in (
+        CreateModel(
+            name="Gadget",
+            fields=[
+                ("id", IntField(primary_key=True)),
+                ("code", CharField(max_length=10)),
+                ("size", IntField()),
+            ],
+            options={"table": "test_gadget"},
+        ),
+        AlterModelOptions(
+            "Gadget",
+            options={
+                "table": "test_gadget",
+                "table_description": "A gadget.",
+                "indexes": [index],
+                "unique_together": (("size", "code"),),
+            },
+        ),
+        AlterField("Gadget", "code", CharField(max_length=20)),
+        AddIndex("Gadget", index),
+        AddConstraint("Gadget", UniqueConstraint(fields=("size", "code"))),
+    ):
+        await op.run("models", state, dry_run=False, state_editor=editor)
+
+    assert await _sqlite_indexes(conn, "test_gadget") == [
+        (("code", "size"), False),
+        (("size", "code"), True),
+    ]

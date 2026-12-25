@@ -377,7 +377,14 @@ class AlterModelOptions(TortoiseOperation):
     def state_forward(self, app_label: str, state: State) -> None:
         model_state = self.get_model_state(state, app_label, self.name)
 
-        model_state.options.update(self.options)
+        # Indexes and constraints get into the state through their own operations.
+        model_state.options.update(
+            {
+                key: value
+                for key, value in self.options.items()
+                if key not in ("indexes", "unique_together", "constraints")
+            }
+        )
         # update() only adds or changes keys, so an option removed from the model would
         # otherwise survive here and be re-detected on every later makemigrations run.
         for key in model_state.options.keys() - self.UNMANAGED_OPTION_KEYS - self.options.keys():
