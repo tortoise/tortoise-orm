@@ -12,8 +12,8 @@ Unreleased
 
 Fixed
 ^^^^^
-- Fixed PostgreSQL ``ArrayField`` length lookups skipping empty arrays in ``filter()`` and ``exclude()``.
 - Filters on a related model's field (e.g. ``tournament__desc``) no longer use an annotation of the queryset with the same name (``desc``), which could return, update or delete the wrong rows. (#2486)
+- Fixed PostgreSQL ``ArrayField`` length lookups skipping empty arrays in ``filter()`` and ``exclude()``.
 - Raise ``ConfigurationError`` when a ``ManyToManyField`` without ``through`` defaults to the through table of another field of the model, instead of silently mixing their rows. To keep an existing shared table, set the same ``through`` on both fields. (#2482)
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)
 - Accept ``sslmode`` in PostgreSQL database URLs and credentials for ``asyncpg`` and ``psycopg``; it used to raise ``TypeError`` for an unexpected keyword argument. (#2481)
