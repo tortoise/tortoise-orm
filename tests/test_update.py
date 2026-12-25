@@ -19,6 +19,7 @@ from tests.testmodels import (
     Service,
     SmallIntFields,
     SourceFieldPk,
+    SourceFields,
     Tournament,
     UUIDFields,
 )
@@ -153,6 +154,16 @@ async def test_bulk_renamed_pk_source_field(db):
     assert rows_affected == 2
     assert (await SourceFieldPk.get(pk=objs[0].pk)).name == objs[0].name
     assert (await SourceFieldPk.get(pk=objs[1].pk)).name == objs[1].name
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_source_field(db):
+    objs = [await SourceFields.create(chars="a"), await SourceFields.create(chars="b")]
+    objs[0].chars = "c"
+    objs[1].chars = "d"
+    rows_affected = await SourceFields.bulk_update(objs, fields=["chars"])
+    assert rows_affected == 2
+    assert await SourceFields.all().order_by("eyedee").values_list("chars", flat=True) == ["c", "d"]
 
 
 @pytest.mark.asyncio
