@@ -96,7 +96,7 @@ def escape_None(value: None, mapping=None) -> str:
     return "NULL"
 
 
-def _format_quote(value: Any, *, quote="'") -> str:
+def _format_quotes(value: Any, *, quote: str = "'") -> str:
     return f"{quote}{value}{quote}"
 
 
@@ -119,15 +119,14 @@ def escape_timedelta(obj: timedelta, mapping=None) -> str:
         sign = "-"
         obj = -obj
     value = sign + _format_timedelta(obj)
-    return _format_quote(value)
+    return _format_quotes(value)
 
 
-def escape_time(obj: datetime.datetime, mapping=None) -> str:
-    if obj.microsecond:
-        fmt = "'{0.hour:02}:{0.minute:02}:{0.second:02}.{0.microsecond:06}'"
-    else:
-        fmt = "'{0.hour:02}:{0.minute:02}:{0.second:02}'"
-    return fmt.format(obj)
+def escape_time(obj: datetime.time | datetime.datetime, mapping=None) -> str:
+    value = f"{obj.hour:02}:{obj.minute:02}:{obj.second:02}"
+    if ms := obj.microsecond:
+        value += f".{ms:06d}"
+    return _format_quotes(value)
 
 
 def escape_datetime(obj: datetime.datetime, mapping=None) -> str:
