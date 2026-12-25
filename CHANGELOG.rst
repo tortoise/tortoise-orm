@@ -17,6 +17,7 @@ Fixed
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)
 - Accept ``sslmode`` in PostgreSQL database URLs and credentials for ``asyncpg`` and ``psycopg``; it used to raise ``TypeError`` for an unexpected keyword argument. (#2481)
 - Honor explicit ``generated`` on enum primary keys instead of overriding it. Explicit ``generated=False`` may need a migration; omitted options keep previous defaults. (#2418)
+- ``Avg`` of an integer field is no longer truncated in ``values()`` and ``values_list()``, which now return it as a ``float``. For an ``IntEnumField`` it could raise ``ValueError``, and for a ``BooleanField`` it was ``True`` or ``False``. (#2504)
 - Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
 - ``JSONContains`` for MySQL now takes ``target``, ``candidate`` and an optional ``path``, like ``JSON_CONTAINS()``. (#2478)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)

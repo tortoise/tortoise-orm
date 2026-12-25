@@ -1,6 +1,7 @@
 from pypika_tortoise import SqlContext, functions
 
-from tortoise.expressions import Aggregate, Function
+from tortoise.expressions import Aggregate, Function, ResolveContext, ResolveResult
+from tortoise.fields.data import BooleanField, FloatField, IntField
 
 ##############################################################################
 # Standard functions
@@ -130,9 +131,17 @@ class Min(Aggregate):
 class Avg(Aggregate):
     """
     Returns average (mean) of all values in the column.
+    ``values()`` and ``values_list()`` return a ``float`` for an integer or boolean column.
 
     :samp:`Avg("{FIELD_NAME}")`
     """
 
     database_func = functions.Avg
     populate_field_object = True
+
+    def resolve(self, resolve_context: ResolveContext) -> ResolveResult:
+        result = super().resolve(resolve_context)
+        if isinstance(self.field_object, (BooleanField, IntField)):
+            # The type of the field can't hold its average: 1.5 would become 1 or True.
+            self.field_object = FloatField()
+        return result
