@@ -2500,11 +2500,11 @@ def test_json_field_type_annotations() -> None:
 
     class TypedJSONModel(Model):
         id = fields.IntField(primary_key=True)
-        payload: dict[str, int] = fields.JSONField()  # type: ignore[assignment]
-        tags: list[str] = fields.JSONField(null=True)  # type: ignore[assignment]
+        payload: dict[str, int] = fields.JSONField()
+        tags: list[str] = fields.JSONField(null=True)
         numbers: fields.JSONField[list[int]] = fields.JSONField()
         bare: fields.JSONField = fields.JSONField()
-        untyped = fields.JSONField()
+        untyped = fields.JSONField()  # type: ignore[var-annotated]
 
     ModelPydantic = pydantic_model_creator(TypedJSONModel, name="TypedJSONModelPydantic")
     schema = ModelPydantic.model_json_schema()
@@ -2553,9 +2553,14 @@ def test_json_field_type_annotations() -> None:
             "untyped": [1, "a"],
         }
     )
-    assert validated.payload == {"count": 2}
-    assert validated.tags is None
-    assert validated.numbers == [1, 2, 3]
+    assert validated.model_dump() == {
+        "id": 1,
+        "payload": {"count": 2},
+        "tags": None,
+        "numbers": [1, 2, 3],
+        "bare": {"anything": True},
+        "untyped": [1, "a"],
+    }
 
     with pytest.raises(ValidationError):
         ModelPydantic.model_validate(
