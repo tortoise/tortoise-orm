@@ -5,7 +5,7 @@ import time
 from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 _escape_table = [chr(x) for x in range(128)]
 _escape_table[0] = "\\0"
@@ -45,7 +45,9 @@ def escape_item(val: Any, mapping=None) -> str:
             raise TypeError("no default type converter defined") from exc
 
     val = encoder(val, mapping)
-    return val
+    # escape_dict is registered for dict, but dict values are serialized by
+    # JSONField before reaching SQL literal generation. Preserve the str contract.
+    return cast(str, val)
 
 
 def escape_dict(val: dict, mapping=None) -> dict:
