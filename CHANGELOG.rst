@@ -26,6 +26,7 @@ Fixed
 - ``JSONContains`` for MySQL now takes ``target``, ``candidate`` and an optional ``path``, like ``JSON_CONTAINS()``. (#2478)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+- ``Model.clone(pk=...)`` now saves the given value for a database-generated primary key instead of ignoring it, and ``clone()`` of an object created with an explicit primary key lets the database generate a new one. To choose the primary key, pass ``pk`` to ``clone()`` instead of assigning it afterwards. (#2497)
 
 1.2.0
 -----
