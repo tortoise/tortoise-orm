@@ -285,7 +285,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 term: Term
                 if fields_for_select is None or field_name in fields_for_select:
                     # The annotation is SELECTed, we can just reference it in the following cases:
-                    # - fields_for_select being None means that all columns and annotations are selected,
+                    # - fields_for_select is None, so all columns and annotations are selected,
                     #   hence we can reference the annotation.
                     # - The annotation is in fields_for_select, hence we can reference it.
                     term = Field(field_name)
