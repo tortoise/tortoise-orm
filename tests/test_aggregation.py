@@ -374,10 +374,20 @@ async def test_function_requiring_nested_joins(db):
     assert res == [{"avg": 6}]
 
 
+@pytest.mark.parametrize(
+    "microseconds,total,average",
+    [
+        ((60_000_000, 120_000_000), 180_000_000, 90_000_000),
+        ((-60_000_000, -120_000_000), -180_000_000, -90_000_000),
+        # The average has a fraction of a microsecond, which is dropped
+        ((3, 4), 7, 3),
+        ((-3, -4), -7, -3),
+    ],
+)
 @pytest.mark.asyncio
-async def test_sum_and_avg_of_timedelta_field(db):
-    for minutes in (1, 2):
-        await TimeDeltaFields.create(timedelta=timedelta(minutes=minutes))
+async def test_sum_and_avg_of_timedelta_field(db, microseconds, total, average):
+    for value in microseconds:
+        await TimeDeltaFields.create(timedelta=timedelta(microseconds=value))
 
     result = (
         await TimeDeltaFields.all()
@@ -386,4 +396,21 @@ async def test_sum_and_avg_of_timedelta_field(db):
         .values("total", "average")
     )
 
-    assert result == [{"total": timedelta(minutes=3), "average": timedelta(seconds=90)}]
+    assert result == [
+        {"total": timedelta(microseconds=total), "average": timedelta(microseconds=average)}
+    ]
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (Decimal("-180000000"), timedelta(minutes=-3)),
+        (Decimal("-3.5000"), timedelta(microseconds=-3)),
+        (None, None),
+    ],
+)
+def test_decimal_aggregate_of_timedelta_field(value, expected):
+    """The databases that return a ``Decimal`` aren't part of the default test run."""
+    aggregate = Sum("timedelta")
+    aggregate.field_object = TimeDeltaFields._meta.fields_map["timedelta"]
+    assert aggregate.to_python_value(value) == expected
