@@ -45,6 +45,7 @@ async def test_aggregation(db):
         .first()
         .annotate(lowest_team_id=Min("participants__id"))
     )
+    assert event_with_lowest_team_id is not None
     assert event_with_lowest_team_id.lowest_team_id == participants[0].id
 
     ordered_tournaments = (
@@ -55,6 +56,7 @@ async def test_aggregation(db):
     event_with_annotation = (
         await Event.all().annotate(tournament_test_id=Sum("tournament__id")).first()
     )
+    assert event_with_annotation is not None
     assert event_with_annotation.tournament_test_id == event_with_annotation.tournament_id
 
     with pytest.raises(FieldError, match="name__id not resolvable"):
@@ -102,6 +104,7 @@ async def test_aggregation_with_distinct(db):
         .first()
     )
 
+    assert school_with_distinct_count is not None
     assert school_with_distinct_count.events_count == 3
     assert school_with_distinct_count.minrelations_count == 2
 
@@ -123,6 +126,7 @@ async def test_aggregation_with_filter(db):
         .first()
     )
 
+    assert tournament_with_filter is not None
     assert tournament_with_filter.all == 3
     assert tournament_with_filter.one == 1
     assert tournament_with_filter.two == 2
@@ -146,6 +150,7 @@ async def test_aggregation_with_filter_on_expression(db):
         .first()
     )
 
+    assert author_with_filter is not None
     assert author_with_filter.f_sum == 7
     assert author_with_filter.expr_sum == 14
     assert author_with_filter.f_count == 2
@@ -306,6 +311,8 @@ async def test_count_without_matching(db) -> None:
     query = Tournament.annotate(events_count=Count("events")).filter(events_count__gt=0).count()
     result = await query
     assert result == 0
+    # Rebuilding the count must still join the empty events table.
+    assert await query == 0
 
 
 @pytest.mark.asyncio

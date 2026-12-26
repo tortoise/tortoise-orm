@@ -5,7 +5,7 @@ import time
 from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 _escape_table = [chr(x) for x in range(128)]
 _escape_table[0] = "\\0"
@@ -45,7 +45,9 @@ def escape_item(val: Any, mapping=None) -> str:
             raise TypeError("no default type converter defined") from exc
 
     val = encoder(val, mapping)
-    return val
+    # escape_dict is registered for dict, but dict values are serialized by
+    # JSONField before reaching SQL literal generation. Preserve the str contract.
+    return cast(str, val)
 
 
 def escape_dict(val: dict, mapping=None) -> dict:
@@ -96,23 +98,37 @@ def escape_None(value: None, mapping=None) -> str:
     return "NULL"
 
 
+def _format_quotes(value: Any, *, quote: str = "'") -> str:
+    return f"{quote}{value}{quote}"
+
+
+def _format_timedelta(obj: timedelta) -> str:
+    minutes, seconds = divmod(obj.seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    hours += obj.days * 24
+    value = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    if ms := obj.microseconds:
+        value += f".{ms:06d}"
+    return value
+
+
 def escape_timedelta(obj: timedelta, mapping=None) -> str:
-    seconds = int(obj.seconds) % 60
-    minutes = int(obj.seconds // 60) % 60
-    hours = int(obj.seconds // 3600) % 24 + int(obj.days) * 24
-    if obj.microseconds:
-        fmt = "'{0:02d}:{1:02d}:{2:02d}.{3:06d}'"
-    else:
-        fmt = "'{0:02d}:{1:02d}:{2:02d}'"
-    return fmt.format(hours, minutes, seconds, obj.microseconds)
+    # A negative timedelta keeps its sign in ``days`` only (seconds and
+    # microseconds are always non-negative), so format the absolute value
+    # and prepend the sign instead of splitting the normalized fields.
+    sign = ""
+    if obj < timedelta(0):
+        sign = "-"
+        obj = -obj
+    value = sign + _format_timedelta(obj)
+    return _format_quotes(value)
 
 
-def escape_time(obj: datetime.datetime, mapping=None) -> str:
-    if obj.microsecond:
-        fmt = "'{0.hour:02}:{0.minute:02}:{0.second:02}.{0.microsecond:06}'"
-    else:
-        fmt = "'{0.hour:02}:{0.minute:02}:{0.second:02}'"
-    return fmt.format(obj)
+def escape_time(obj: datetime.time | datetime.datetime, mapping=None) -> str:
+    value = f"{obj.hour:02}:{obj.minute:02}:{obj.second:02}"
+    if ms := obj.microsecond:
+        value += f".{ms:06d}"
+    return _format_quotes(value)
 
 
 def escape_datetime(obj: datetime.datetime, mapping=None) -> str:

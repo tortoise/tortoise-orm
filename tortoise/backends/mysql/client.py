@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
+from datetime import datetime, timedelta
 from functools import wraps
 from itertools import count
 from typing import Any, SupportsInt, TypeVar
@@ -28,6 +29,7 @@ from tortoise.backends.base.client import (
     TransactionalDBClient,
     TransactionContext,
     TransactionContextPooled,
+    shield_call,
 )
 from tortoise.backends.mysql.executor import MySQLExecutor
 from tortoise.backends.mysql.schema_generator import MySQLSchemaGenerator
@@ -37,10 +39,19 @@ from tortoise.exceptions import (
     OperationalError,
     TransactionManagementError,
 )
+from tortoise.log import logger
 from tortoise.timezone import get_default_timezone, get_use_tz
 
 T = TypeVar("T")
 FuncType = Callable[..., Coroutine[None, None, T]]
+
+
+def _format_utc_offset(offset: timedelta) -> str:
+    """Format a UTC offset as a MySQL ``time_zone`` value, e.g. ``-9:30``."""
+    total_seconds = int(offset.total_seconds())
+    sign = "-" if total_seconds < 0 else "+"
+    hours, minutes = divmod(abs(total_seconds) // 60, 60)
+    return f"{sign}{hours}:{minutes:02d}"
 
 
 def translate_exceptions(func: FuncType) -> FuncType:
@@ -131,25 +142,25 @@ class MySQLClient(BaseDBAsyncClient):
             self._pool = await mysql.create_pool(password=self.password, **self._template)
 
             if isinstance(self._pool, mysql.Pool):
-                async with self.acquire_connection() as connection, connection.cursor() as cursor:
-                    if self.storage_engine:
-                        await cursor.execute(f"SET default_storage_engine='{self.storage_engine}';")
-                        if self.storage_engine.lower() != "innodb":  # pragma: nobranch
-                            self.capabilities.__dict__["supports_transactions"] = False
-                    # Only set session timezone when use_tz=True
-                    if get_use_tz():
-                        from datetime import datetime as _datetime
-
-                        offset = _datetime.now(tz=get_default_timezone()).utcoffset()
-                        total_seconds = int(offset.total_seconds())  # type: ignore
-                        hours = total_seconds // 3600
-                        minutes = abs(total_seconds) % 3600 // 60
-                        tz = f"{hours:+d}:{minutes:02d}"
-                        await cursor.execute(f"SET time_zone='{tz}';")
+                await self._configure_session()
             await self._post_connect()
             self.log.debug("Created connection %s pool with params: %s", self._pool, self._template)
         except errors.OperationalError as e:
             raise DBConnectionError(f"Can't connect to MySQL server: {self._template}") from e
+
+    async def _configure_session(self) -> None:
+        async with self.acquire_connection() as connection, connection.cursor() as cursor:
+            if self.storage_engine:
+                await cursor.execute(f"SET default_storage_engine='{self.storage_engine}';")
+                if self.storage_engine.lower() != "innodb":  # pragma: nobranch
+                    self.capabilities.__dict__["supports_transactions"] = False
+            # Only set session timezone when use_tz=True
+            if get_use_tz():
+                offset = datetime.now(tz=get_default_timezone()).utcoffset()
+                if offset is None:
+                    raise RuntimeError("Timezone-aware datetime returned no UTC offset")
+                tz = _format_utc_offset(offset)
+                await cursor.execute(f"SET time_zone='{tz}';")
 
     async def _expire_connections(self) -> None:
         if self._pool:  # pragma: nobranch
@@ -181,8 +192,8 @@ class MySQLClient(BaseDBAsyncClient):
         await self.create_connection(with_db=False)
         try:
             await self.execute_script(f"DROP DATABASE {self.database}")
-        except errors.DatabaseError:  # pragma: nocoverage
-            pass
+        except errors.DatabaseError as e:  # pragma: nocoverage
+            logger.debug("Failed to drop database %s: %s", self.database, e)
         await self.close()
 
     def acquire_connection(self) -> ConnectionWrapper | PoolConnectionWrapper:
@@ -208,8 +219,8 @@ class MySQLClient(BaseDBAsyncClient):
                     await connection.begin()
                     try:
                         await cursor.executemany(query, values)
-                    except Exception:
-                        await connection.rollback()
+                    except BaseException:
+                        await shield_call(connection.rollback)
                         raise
                     else:
                         await connection.commit()
@@ -224,8 +235,8 @@ class MySQLClient(BaseDBAsyncClient):
                 await cursor.execute(query, values)
                 rows = await cursor.fetchall()
                 if rows:
-                    fields = [f.name for f in cursor._result.fields]
-                    return cursor.rowcount, [dict(zip(fields, row)) for row in rows]
+                    fields = [column[0] for column in cursor.description]
+                    return cursor.rowcount, [dict(zip(fields, row, strict=False)) for row in rows]
                 return cursor.rowcount, []
 
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:
@@ -311,5 +322,9 @@ class TransactionWrapper(MySQLClient, TransactionalDBClient):
         self._finalized = True
 
 
-def _gen_savepoint_name(_c=count()) -> str:
-    return f"tortoise_savepoint_{next(_c)}"
+# Shared across calls so savepoint names stay unique.
+_savepoint_counter = count()
+
+
+def _gen_savepoint_name() -> str:
+    return f"tortoise_savepoint_{next(_savepoint_counter)}"

@@ -97,7 +97,7 @@ def register_tortoise(
         await Tortoise.close_connections()
         logger.info("Tortoise-ORM shutdown")
 
-    @app.cli.command()  # type: ignore
+    @app.cli.command()  # type:ignore[no-redef]
     def generate_schemas() -> None:  # pylint: disable=E0102
         """Populate DB with Tortoise-ORM schemas."""
 

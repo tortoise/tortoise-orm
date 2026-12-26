@@ -168,6 +168,8 @@ PostgreSQL optional parameters are pass-though parameters to the driver, see `he
     A specific schema to use by default.
 ``ssl`` (defaults to ''False``):
     Either ``True`` or a custom SSL context for self-signed certificates. See :ref:`db_ssl` for more info.
+``sslmode`` (defaults to the driver's own default):
+    One of the libpq modes ``disable``, ``allow``, ``prefer``, ``require``, ``verify-ca`` or ``verify-full``, e.g. ``?sslmode=disable`` in the DB URL. Use either ``ssl`` or ``sslmode``: setting both raises ``ConfigurationError``.
 
 In case any of ``user``, ``password``, ``host``, ``port`` parameters is missing, we are letting ``asyncpg``/``psycopg`` retrieve it from default sources (standard PostgreSQL environment variables or default values).
 
