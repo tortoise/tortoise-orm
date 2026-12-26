@@ -4,6 +4,7 @@ import types
 from collections import defaultdict
 from collections.abc import AsyncIterator, Callable, Collection, Generator, Iterable, Sequence
 from copy import copy
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar, cast, overload
 
 from pypika_tortoise import JoinType, Order, Table
@@ -1725,6 +1726,10 @@ class CountQuery(AwaitableQuery):
         return count
 
 
+def _native_value(value: Any) -> Any:
+    return value
+
+
 class FieldSelectQuery(AwaitableQuery):
     # pylint: disable=W0223
 
@@ -1798,7 +1803,7 @@ class FieldSelectQuery(AwaitableQuery):
             return lambda x: x
 
         if field in (x[1] for x in model._meta.db_native_fields):
-            return lambda x: x
+            return _native_value
 
         if field in self._annotations:
             annotation = self._annotations[field]
@@ -1968,13 +1973,20 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
 
     async def _execute(self) -> list[Any] | tuple:
         _, result = await self._db.execute_query(*self.query.get_parameterized_sql())
-        columns = [
-            (key, self.resolve_to_python_value(self.model, name))
-            for key, name in self.fields.items()
-        ]
+        columns = []
+        native = True
+        for key, name in self.fields.items():
+            converter = self.resolve_to_python_value(self.model, name)
+            if converter is not _native_value:
+                native = False
+            columns.append((key, converter))
+
         if self._flat:
             func = columns[0][1]
             lst_values = [func(entry["0"]) for entry in result]
+        elif native and len(columns) > 1 and len(result) > 1:
+            # Use the selected aliases, not row iteration (which can yield mapping keys).
+            lst_values = list(map(itemgetter(*self.fields), result))
         else:
             lst_values = [
                 tuple(func(entry[column]) for column, func in columns) for entry in result
