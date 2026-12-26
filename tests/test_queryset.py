@@ -230,6 +230,47 @@ async def test_slicing_count(db, intfields_data):
     assert await queryset.count() == 4
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (slice(2, None), slice(None, 2)),
+        (slice(2, None), slice(3, None)),
+        (slice(None, 5), slice(2, None)),
+        (slice(None, 5), slice(None, 10)),
+        (slice(1, 6), slice(2, 4)),
+        (slice(1, 6), slice(2, 20)),
+        (slice(1, 6), slice(None, None)),
+    ],
+)
+async def test_slicing_sliced_queryset(db, intfields_data, first, second):
+    queryset = IntFields.all().order_by("intnum")
+    rows = await queryset
+    assert await queryset[first][second] == rows[first][second]
+    assert await queryset[first][second].count() == len(rows[first][second])
+
+
+@pytest.mark.asyncio
+async def test_slicing_after_limit_and_offset(db, intfields_data):
+    queryset = IntFields.all().order_by("intnum")
+    rows = await queryset
+    assert await queryset.limit(3)[:5] == rows[:3]
+    assert await queryset.offset(2)[1:3] == rows[3:5]
+    assert await queryset.offset(2).limit(4)[1:] == rows[3:6]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second", [slice(2, None), slice(5, 8)])
+async def test_slicing_past_end_of_slice_is_empty(db, intfields_data, second):
+    queryset = IntFields.all().order_by("intnum")[:2][second]
+    assert await queryset == []
+    assert await queryset.values_list("intnum", flat=True) == []
+    assert await queryset.count() == 0
+    assert await queryset.exists() is False
+    assert await queryset.delete() == 0
+    assert await IntFields.all().count() == len(intfields_data)
+
+
 def test_slicing_negative_values(db) -> None:
     with pytest.raises(
         ParamsError,
