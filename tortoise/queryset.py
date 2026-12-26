@@ -25,6 +25,7 @@ from tortoise.exceptions import (
 from tortoise.expressions import Expression, Q, RawSQL, ResolveContext, ResolveResult, Value
 from tortoise.fields.base import DatabaseDefault
 from tortoise.fields.relational import (
+    BackwardFKRelation,
     ForeignKeyFieldInstance,
     OneToOneFieldInstance,
     RelationalField,
@@ -1244,6 +1245,22 @@ class QuerySet(AwaitableQuery[MODEL]):
                 )
         return model, table
 
+    def _missing_prefetch_keys(self) -> list[str]:
+        """Return the fields left out by ``.only()`` that prefetched objects are matched by."""
+        meta = self.model._meta
+        keys = []
+        for field_name in (*self._prefetch_map, *self._prefetch_queries):
+            if field_name in meta.m2m_fields:
+                key = meta.pk_attr
+            elif field_name in meta.backward_fk_fields | meta.backward_o2o_fields:
+                relation = cast(BackwardFKRelation, meta.fields_map[field_name])
+                key = relation.to_field_instance.model_field_name
+            else:
+                key = f"{field_name}_id"
+            if key not in self._fields_for_select and key not in keys:
+                keys.append(key)
+        return keys
+
     def _resolve_only(self, only_lookup_expressions: tuple[str, ...]) -> None:
         # Group fields by fetch fields, e.g. ["a__b", "a__c"] -> {"a": ["b", "c"]}.
         # The direct fields of the model are the ones that would have the key "".
@@ -1341,7 +1358,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         if self._fields_for_select:
             # select .only() fields
             self.query = self.model._meta.basequery.select()
-            self._resolve_only(self._fields_for_select)
+            self._resolve_only((*self._fields_for_select, *self._missing_prefetch_keys()))
         else:
             # select all fields
             self.query = copy(self.model._meta.basequery_all_fields)  # type:ignore[assignment]
