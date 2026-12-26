@@ -1,6 +1,7 @@
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -12,7 +13,7 @@ except ImportError:
 
 from tortoise import timezone
 from tortoise.backends.base.config_generator import expand_db_url
-from tortoise.backends.mysql.client import MySQLClient
+from tortoise.backends.mysql.client import MySQLClient, _format_utc_offset
 from tortoise.context import TortoiseContext
 from tortoise.exceptions import ConfigurationError
 
@@ -499,3 +500,16 @@ async def test_mysql_execute_query_uses_cursor_description():
         assert await client.execute_query_dict("SELECT 1 AS answer, NULL AS missing") == [
             {"answer": 1, "missing": None}
         ]
+
+
+@pytest.mark.parametrize(
+    ("offset", "expected"),
+    [
+        (timedelta(hours=8), "+8:00"),
+        (timedelta(hours=5, minutes=45), "+5:45"),
+        (timedelta(hours=-8), "-8:00"),
+        (timedelta(hours=-9, minutes=-30), "-9:30"),
+    ],
+)
+def test_format_utc_offset(offset, expected):
+    assert _format_utc_offset(offset) == expected
