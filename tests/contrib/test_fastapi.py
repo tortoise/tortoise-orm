@@ -1,7 +1,6 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi import FastAPI
 
 from tortoise.contrib import test
 from tortoise.contrib.fastapi import RegisterTortoise
@@ -16,7 +15,8 @@ async def test_await(
     mocked_init: AsyncMock,
     db,
 ) -> None:
-    app = FastAPI()
+    fastapi = pytest.importorskip("fastapi")
+    app = fastapi.FastAPI()
     orm = await RegisterTortoise(
         app,
         db_url="sqlite://:memory:",
@@ -46,7 +46,8 @@ async def test_await_use_tz_false(
     mocked_init: AsyncMock,
     db,
 ) -> None:
-    app = FastAPI()
+    fastapi = pytest.importorskip("fastapi")
+    app = fastapi.FastAPI()
     orm = await RegisterTortoise(
         app,
         db_url="sqlite://:memory:",

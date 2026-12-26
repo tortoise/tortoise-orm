@@ -8,6 +8,7 @@ from pypika_tortoise.functions import Cast
 from pypika_tortoise.terms import Criterion, Term, ValueWrapper
 from pypika_tortoise.terms import Function as PypikaFunction
 
+from tortoise.fields.data import JSON_DUMPS
 from tortoise.filters import not_equal
 from tortoise.query_utils import get_json_filter_operator
 
@@ -30,7 +31,7 @@ class JSONExtract(PypikaFunction):
         if isinstance(value, int):
             return f"[{value}]"
         if isinstance(value, str):
-            return f".{value}"
+            return "." + JSON_DUMPS(value)
         return str(value)
 
     def make_query(self, query_list: Sequence[int | str | Term]) -> str:
