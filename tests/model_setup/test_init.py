@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
+from tests import testmodels
 from tortoise import Tortoise, connections
 from tortoise.config import AppConfig, ConnectionConfig, TortoiseConfig
 from tortoise.context import TortoiseContext, get_current_context
@@ -359,6 +360,42 @@ async def test_shorthand_init():
     await Tortoise.init(db_url=f"sqlite://{':memory:'}", modules={"models": ["tests.testmodels"]})
     assert "models" in Tortoise.apps
     assert connections.get("default") is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "modules",
+    [
+        pytest.param([testmodels], id="module"),
+        pytest.param((testmodels,), id="tuple"),
+        pytest.param(("tests.testmodels",), id="tuple-of-strings"),
+        pytest.param({"tests.testmodels": None}.keys(), id="iterable"),
+    ],
+)
+async def test_shorthand_init_module_types(modules):
+    await _reset_tortoise()
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": modules})
+    assert Tortoise.apps["models"]["Tournament"] is testmodels.Tournament
+
+
+@pytest.mark.asyncio
+async def test_config_init_module_object():
+    await _reset_tortoise()
+    await Tortoise.init(
+        {
+            "connections": {"default": "sqlite://:memory:"},
+            "apps": {"models": {"models": [testmodels], "default_connection": "default"}},
+        }
+    )
+    assert Tortoise.apps["models"]["Tournament"] is testmodels.Tournament
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("modules", ["tests.testmodels", [], [""], [None]])
+async def test_shorthand_init_invalid_modules(modules):
+    await _reset_tortoise()
+    with pytest.raises(ConfigurationError, match="AppConfig.models must"):
+        await Tortoise.init(db_url="sqlite://:memory:", modules={"models": modules})
 
 
 @pytest.mark.asyncio

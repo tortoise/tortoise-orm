@@ -4,6 +4,7 @@ import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from tortoise.backends.base.config_generator import generate_config
@@ -13,7 +14,6 @@ if TYPE_CHECKING:
     import sys
     from collections.abc import Iterable
     from pathlib import Path
-    from types import ModuleType
 
     if sys.version_info >= (3, 11):
         from typing import Self
@@ -75,16 +75,20 @@ class ConnectionConfig:
 
 @dataclass(frozen=True)
 class AppConfig:
-    models: list[str]
+    models: list[str | ModuleType]
     default_connection: str | None = None
     migrations: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.models, list) or not self.models:
-            raise ConfigurationError("AppConfig.models must be a non-empty list of strings")
+            raise ConfigurationError(
+                "AppConfig.models must be a non-empty list of strings or modules"
+            )
         for model in self.models:
-            if not isinstance(model, str) or not model:
-                raise ConfigurationError("AppConfig.models must contain non-empty strings")
+            if not isinstance(model, (str, ModuleType)) or not model:
+                raise ConfigurationError(
+                    "AppConfig.models must contain non-empty strings or modules"
+                )
         if self.default_connection is not None and not isinstance(self.default_connection, str):
             raise ConfigurationError("AppConfig.default_connection must be a string or None")
         if self.migrations is not None and not isinstance(self.migrations, str):
@@ -105,7 +109,7 @@ class AppConfig:
         if "models" not in data:
             raise ConfigurationError('AppConfig requires "models"')
         if not isinstance(data["models"], list):
-            raise ConfigurationError("AppConfig.models must be a list of strings")
+            raise ConfigurationError("AppConfig.models must be a list of strings or modules")
         return cls(
             models=list(data["models"]),
             default_connection=data.get("default_connection"),
@@ -268,7 +272,12 @@ class TortoiseConfig:
         Raises:
             ConfigurationError: If the generated config is invalid.
         """
-        config_dict = generate_config(db_url, app_modules=modules)
+        # A plain string is left as is, so that from_dict() rejects it
+        app_modules: dict[str, Iterable[str | ModuleType]] = {
+            label: paths if isinstance(paths, str) else list(paths)
+            for label, paths in modules.items()
+        }
+        config_dict = generate_config(db_url, app_modules=app_modules)
         return cls.from_dict(config_dict)
 
     @classmethod
