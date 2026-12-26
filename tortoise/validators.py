@@ -331,6 +331,7 @@ class EmailValidator(Validator):
 
     @cached_property
     def _literal_regex(self) -> re.Pattern[str]:
+        # Without re.ASCII, re.IGNORECASE also matches dotted and dotless I in the IPv6: prefix.
         return re.compile(self.LITERAL_REGEX, re.IGNORECASE | re.ASCII)
 
     def _validate_domain_part(self, domain_part: str) -> bool:
