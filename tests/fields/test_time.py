@@ -16,11 +16,10 @@ from iso8601 import ParseError
 from tests import testmodels
 from tortoise import fields, timezone
 from tortoise.contrib import test
-from tortoise.contrib.test.condition import In, NotIn
+from tortoise.contrib.test.condition import In, NotEQ, NotIn
 from tortoise.exceptions import (
     ConfigurationError,
     IntegrityError,
-    OperationalError,
     ValidationError,
 )
 from tortoise.expressions import F, Q
@@ -506,7 +505,7 @@ async def test_datetime_auto_fields_match_db_with_use_tz_false(db, tz_env):
 
 
 @pytest.mark.asyncio
-@test.requireCapability(dialect=NotIn("sqlite", "mssql"))
+@test.requireCapability(dialect=NotEQ("mssql"))
 async def test_datetime_filter_by_year_month_day(db):
     """Test filtering datetime by year, month, and day."""
     model = testmodels.DatetimeFields
@@ -518,6 +517,60 @@ async def test_datetime_filter_by_year_month_day(db):
         ).first()
         assert obj == filtered_obj
         assert obj.id in [i.id for i in same_year_objs]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_tz", ["True", "False"])
+@test.requireCapability(dialect="sqlite")
+async def test_datetime_filter_by_date_parts_sqlite(db, tz_env, use_tz):
+    """The date parts are those of the stored value: in UTC with use_tz=True, else in TIMEZONE."""
+    os.environ["USE_TZ"] = use_tz
+    os.environ["TIMEZONE"] = "Asia/Tokyo"
+    timezone._reset_timezone_cache()
+    model = testmodels.DatetimeFields
+    parts: dict[str, Callable[[datetime], int]] = {
+        "year": lambda dt: dt.year,
+        "quarter": lambda dt: (dt.month + 2) // 3,
+        "month": lambda dt: dt.month,
+        "week": lambda dt: dt.isocalendar()[1],
+        "day": lambda dt: dt.day,
+        "hour": lambda dt: dt.hour,
+        "minute": lambda dt: dt.minute,
+        "second": lambda dt: dt.second,
+        "microsecond": lambda dt: dt.microsecond,
+    }
+    values = [
+        datetime(1960, 2, 29, 12, 30, 15),
+        datetime(2020, 12, 31, 23, 59, 59, 999999),  # week 53
+        datetime(2021, 1, 3, 1, 2, 3, 4),  # week 53 of the previous year
+        datetime(2021, 1, 4, 23, 0, 0, 500000),
+        datetime(2024, 12, 30),  # week 1 of the next year
+    ]
+    tz = UTC if use_tz == "True" else None
+    for value in values:
+        value = value.replace(tzinfo=tz)
+        await model.create(datetime=value, datetime_null=value)
+    await model.create(datetime=values[0].replace(tzinfo=tz))
+
+    for part, get_part in parts.items():
+        for expected in {get_part(value) for value in values}:
+            matching = [value for value in values if get_part(value) == expected]
+            assert await model.filter(**{f"datetime_null__{part}": expected}).count() == len(
+                matching
+            ), f"{part}={expected}"
+
+
+@pytest.mark.asyncio
+@test.requireCapability(dialect="sqlite")
+async def test_date_filter_by_date_parts_sqlite(db):
+    obj = await testmodels.DateFields.create(date=date(2021, 1, 3))
+    lookups = {"year": 2021, "quarter": 1, "month": 1, "week": 53, "day": 3}
+    assert await testmodels.DateFields.get(**{f"date__{k}": v for k, v in lookups.items()}) == obj
+    # A date has no time, so all parts of the time are 0.
+    lookups |= {"hour": 0, "minute": 0, "second": 0, "microsecond": 0}
+    for part, value in lookups.items():
+        assert await testmodels.DateFields.filter(**{f"date__{part}": value}).exists()
+        assert not await testmodels.DateFields.filter(**{f"date__{part}": value + 1}).exists()
 
 
 # ============================================================================
@@ -662,17 +715,16 @@ async def test_time_filter_pg(db):
 @test.requireCapability(dialect="sqlite")
 async def test_time_filter_sqlite(db):
     """Test filtering by time field (sqlite)."""
-    # SQLite does not support filter with __hour/__minute/__second
-    # The error comes from SQLite rejecting the generated SQL, so no
-    # rows need to exist for this to fail.
+    # Support filter with __hour/__minute/__second/__microsecond
     model = testmodels.TimeFields
-    dt = timezone.now()
-    with pytest.raises(OperationalError):
-        await model.filter(time__hour=dt.hour)
-    with pytest.raises(OperationalError):
-        await model.filter(time__minute=dt.minute)
-    with pytest.raises(OperationalError):
-        await model.filter(time__second=dt.second)
+    tz = dt_timezone(timedelta(hours=5, minutes=30))
+    obj = await model.create(time=time(1, 2, 3, 4, tzinfo=tz))
+    obj_without_fraction = await model.create(time=time(23, 59, 0, tzinfo=tz))
+    lookups = {"hour": (1, 23), "minute": (2, 59), "second": (3, 0), "microsecond": (4, 0)}
+    for part, values in lookups.items():
+        assert await model.filter(**{f"time__{part}": values[0]}) == [obj]
+        assert await model.filter(**{f"time__{part}": values[1]}) == [obj_without_fraction]
+        assert await model.filter(**{f"time__{part}": 30}) == []
 
 
 # ============================================================================

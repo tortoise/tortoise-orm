@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- The date lookups ``year``, ``quarter``, ``month``, ``week``, ``day``, ``hour``, ``minute``, ``second`` and ``microsecond`` now work on SQLite, where they used to raise ``OperationalError``. ``week`` is the ISO week number, as in PostgreSQL. (#2519)
+
 Fixed
 ^^^^^
 - MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
