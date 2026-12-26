@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Coroutine
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import wraps
 from itertools import count
 from typing import Any, SupportsInt, TypeVar
@@ -142,22 +142,25 @@ class MySQLClient(BaseDBAsyncClient):
             self._pool = await mysql.create_pool(password=self.password, **self._template)
 
             if isinstance(self._pool, mysql.Pool):
-                async with self.acquire_connection() as connection, connection.cursor() as cursor:
-                    if self.storage_engine:
-                        await cursor.execute(f"SET default_storage_engine='{self.storage_engine}';")
-                        if self.storage_engine.lower() != "innodb":  # pragma: nobranch
-                            self.capabilities.__dict__["supports_transactions"] = False
-                    # Only set session timezone when use_tz=True
-                    if get_use_tz():
-                        from datetime import datetime as _datetime
-
-                        offset = _datetime.now(tz=get_default_timezone()).utcoffset()
-                        tz = _format_utc_offset(offset)  # type: ignore
-                        await cursor.execute(f"SET time_zone='{tz}';")
+                await self._configure_session()
             await self._post_connect()
             self.log.debug("Created connection %s pool with params: %s", self._pool, self._template)
         except errors.OperationalError as e:
             raise DBConnectionError(f"Can't connect to MySQL server: {self._template}") from e
+
+    async def _configure_session(self) -> None:
+        async with self.acquire_connection() as connection, connection.cursor() as cursor:
+            if self.storage_engine:
+                await cursor.execute(f"SET default_storage_engine='{self.storage_engine}';")
+                if self.storage_engine.lower() != "innodb":  # pragma: nobranch
+                    self.capabilities.__dict__["supports_transactions"] = False
+            # Only set session timezone when use_tz=True
+            if get_use_tz():
+                offset = datetime.now(tz=get_default_timezone()).utcoffset()
+                if offset is None:
+                    raise RuntimeError("Timezone-aware datetime returned no UTC offset")
+                tz = _format_utc_offset(offset)
+                await cursor.execute(f"SET time_zone='{tz}';")
 
     async def _expire_connections(self) -> None:
         if self._pool:  # pragma: nobranch

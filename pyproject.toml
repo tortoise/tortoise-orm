@@ -189,6 +189,9 @@ disallow_untyped_defs = false
 [tool.ty.rules]
 incompatible-attribute-override = "ignore"
 
+[tool.ty.analysis]
+allowed-unresolved-imports = ["asyncmy.**"]
+
 [tool.flake8]
 ignore = "E203,E501,W503,DAR101,DAR201,DAR402"
 max-line-length = 100
