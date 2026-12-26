@@ -316,10 +316,8 @@ class EmailValidator(Validator):
         r'|^"([\001-\010\013\014\016-\037!#-\[\]-\177]|\\[\001-\011\013\014\016-\177])'
         r'*"\Z)'
     )
-    LITERAL_REGEX = (
-        # literal form, ipv4 or ipv6 address (SMTP 4.1.3)
-        r"\[([A-F0-9:.]+)\]\Z"
-    )
+    # RFC 5321 section 4.1.3; retain support for untagged IPv6 addresses.
+    LITERAL_REGEX = r"\[(IPv6:)?([A-F0-9:.]+)\]\Z"
 
     @cached_property
     def _user_regex(self) -> re.Pattern[str]:
@@ -333,16 +331,19 @@ class EmailValidator(Validator):
 
     @cached_property
     def _literal_regex(self) -> re.Pattern[str]:
-        return re.compile(self.LITERAL_REGEX, re.IGNORECASE)
+        return re.compile(self.LITERAL_REGEX, re.IGNORECASE | re.ASCII)
 
     def _validate_domain_part(self, domain_part: str) -> bool:
         if self._domain_regex.match(domain_part):
             return True
 
         if literal_match := self._literal_regex.match(domain_part):
-            ip_address = literal_match[1]
+            ipv6_prefix, ip_address = literal_match.groups()
             try:
-                validate_ipv46_address(ip_address)
+                if ipv6_prefix:
+                    validate_ipv6_address(ip_address)
+                else:
+                    validate_ipv46_address(ip_address)
                 return True
             except ValidationError:
                 pass

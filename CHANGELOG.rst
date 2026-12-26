@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``.
 - MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
 - ``prefetch_related()`` now adds its lookups to the ones the queryset already has instead of replacing them, so chained calls no longer drop earlier relations. (#2429)
 - ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)
