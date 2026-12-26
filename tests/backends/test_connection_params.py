@@ -8,8 +8,10 @@ import pytest
 
 try:
     import asyncmy as mysql
+    from asyncmy.constants import CLIENT
 except ImportError:
     import aiomysql as mysql
+    from pymysql.constants import CLIENT
 
 from tortoise import timezone
 from tortoise.backends.base.config_generator import expand_db_url
@@ -54,6 +56,7 @@ async def test_mysql_connection_params():
         mysql_connect.assert_awaited_once_with(  # nosec
             autocommit=True,
             charset="utf8mb4",
+            client_flag=CLIENT.FOUND_ROWS,
             connect_timeout=1.5,
             db="test",
             host="127.0.0.1",
@@ -80,6 +83,22 @@ async def test_mysql_url_sql_mode(query, expected):
         mysql_connect.assert_awaited_once()
         assert mysql_connect.await_args is not None
         assert mysql_connect.await_args.kwargs["sql_mode"] == expected
+
+
+@pytest.mark.asyncio
+async def test_mysql_url_client_flag():
+    async with _mock_mysql_context() as (mysql_connect, ctx):
+        await ctx.connections._init(
+            {"models": f"mysql://root:foomip@127.0.0.1:3306/test?client_flag={CLIENT.INTERACTIVE}"},
+            False,
+        )
+        await ctx.connections.get("models").create_connection(with_db=True)
+
+        mysql_connect.assert_awaited_once()
+        assert mysql_connect.await_args is not None
+        assert (
+            mysql_connect.await_args.kwargs["client_flag"] == CLIENT.INTERACTIVE | CLIENT.FOUND_ROWS
+        )
 
 
 @pytest.mark.asyncio

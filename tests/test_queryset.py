@@ -311,6 +311,12 @@ async def test_modify_dataset(db, intfields_data):
 
 
 @pytest.mark.asyncio
+async def test_update_counts_unchanged_rows(db, intfields_data):
+    assert await IntFields.filter(intnum__gte=70).update(intnum_null=80) == 10
+    assert await IntFields.filter(intnum__gte=70).update(intnum_null=80) == 10
+
+
+@pytest.mark.asyncio
 async def test_distinct(db, intfields_data):
     # Test distinct
     await IntFields.filter(intnum__gte=70).update(intnum_null=80)

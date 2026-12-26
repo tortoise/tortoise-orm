@@ -11,12 +11,12 @@ try:
     import asyncmy as mysql
     from asyncmy import errors
     from asyncmy.charset import charset_by_name
-    from asyncmy.constants import COMMAND
+    from asyncmy.constants import CLIENT, COMMAND
 except ImportError:
     import aiomysql as mysql
     from pymysql import err as errors
     from pymysql.charset import charset_by_name
-    from pymysql.constants import COMMAND
+    from pymysql.constants import CLIENT, COMMAND
 
 from pypika_tortoise import MySQLQuery
 
@@ -111,6 +111,9 @@ class MySQLClient(BaseDBAsyncClient):
         self.extra.pop("autocommit", None)
         self.extra.setdefault("sql_mode", "STRICT_TRANS_TABLES")
         self.charset = self.extra.pop("charset", "utf8mb4")
+        # Report the rows an UPDATE matched, as the other databases do. By default
+        # MySQL leaves out rows that already have the new values.
+        self.client_flag = int(self.extra.pop("client_flag", 0)) | CLIENT.FOUND_ROWS
         self.pool_minsize = int(self.extra.pop("minsize", 1))
         self.pool_maxsize = int(self.extra.pop("maxsize", 5))
 
@@ -129,6 +132,7 @@ class MySQLClient(BaseDBAsyncClient):
             "db": self.database if with_db else None,
             "autocommit": True,
             "charset": self.charset,
+            "client_flag": self.client_flag,
             "minsize": self.pool_minsize,
             "maxsize": self.pool_maxsize,
             **self.extra,
