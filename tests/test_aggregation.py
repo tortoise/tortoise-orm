@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -8,6 +9,7 @@ from tests.testmodels import (
     Event,
     MinRelation,
     Team,
+    TimeDeltaFields,
     Tournament,
     ValidatorModel,
 )
@@ -370,3 +372,18 @@ async def test_function_requiring_nested_joins(db):
 
     res = await Tournament.annotate(avg=Avg("events__participants__alias")).values("avg")
     assert res == [{"avg": 6}]
+
+
+@pytest.mark.asyncio
+async def test_sum_and_avg_of_timedelta_field(db):
+    for minutes in (1, 2):
+        await TimeDeltaFields.create(timedelta=timedelta(minutes=minutes))
+
+    result = (
+        await TimeDeltaFields.all()
+        .annotate(total=Sum("timedelta"), average=Avg("timedelta"))
+        .group_by()
+        .values("total", "average")
+    )
+
+    assert result == [{"total": timedelta(minutes=3), "average": timedelta(seconds=90)}]
