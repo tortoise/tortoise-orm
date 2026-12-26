@@ -2516,3 +2516,83 @@ def test_pydantic_creator_cache_module(db_simple) -> None:
 
     cached_custom = pydantic_model_creator(Tournament, module="custom_module")
     assert cached_custom is custom_model
+
+
+def test_json_field_type_annotations() -> None:
+    """pydantic_model_creator should respect type annotations on JSONField (#1702)."""
+    from pydantic import ValidationError
+
+    class TypedJSONModel(Model):
+        id = fields.IntField(primary_key=True)
+        payload: dict[str, int] = fields.JSONField()
+        tags: list[str] = fields.JSONField(null=True)
+        numbers: fields.JSONField[list[int]] = fields.JSONField()
+        bare: fields.JSONField = fields.JSONField()
+        untyped = fields.JSONField()  # type: ignore[var-annotated]
+
+    ModelPydantic = pydantic_model_creator(TypedJSONModel, name="TypedJSONModelPydantic")
+    schema = ModelPydantic.model_json_schema()
+
+    assert schema["properties"]["payload"] == {
+        "additionalProperties": {"type": "integer"},
+        "title": "Payload",
+        "type": "object",
+    }
+    assert schema["properties"]["tags"] == {
+        "anyOf": [
+            {"items": {"type": "string"}, "type": "array"},
+            {"type": "null"},
+        ],
+        "default": None,
+        "nullable": True,
+        "title": "Tags",
+    }
+    assert schema["properties"]["numbers"] == {
+        "items": {"type": "integer"},
+        "title": "Numbers",
+        "type": "array",
+    }
+    assert schema["properties"]["bare"] == {
+        "anyOf": [
+            {"additionalProperties": True, "type": "object"},
+            {"items": {}, "type": "array"},
+        ],
+        "title": "Bare",
+    }
+    assert schema["properties"]["untyped"] == {
+        "anyOf": [
+            {"additionalProperties": True, "type": "object"},
+            {"items": {}, "type": "array"},
+        ],
+        "title": "Untyped",
+    }
+
+    validated = ModelPydantic.model_validate(
+        {
+            "id": 1,
+            "payload": {"count": 2},
+            "tags": None,
+            "numbers": [1, 2, 3],
+            "bare": {"anything": True},
+            "untyped": [1, "a"],
+        }
+    )
+    assert validated.model_dump() == {
+        "id": 1,
+        "payload": {"count": 2},
+        "tags": None,
+        "numbers": [1, 2, 3],
+        "bare": {"anything": True},
+        "untyped": [1, "a"],
+    }
+
+    with pytest.raises(ValidationError):
+        ModelPydantic.model_validate(
+            {
+                "id": 1,
+                "payload": {"count": "not-an-int"},
+                "numbers": [1],
+                "bare": {},
+                "untyped": {},
+            }
+        )
