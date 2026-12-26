@@ -15,3 +15,4 @@ Examples
    examples/starlette
    examples/aiohttp
    examples/blacksheep
+   examples/tornado
