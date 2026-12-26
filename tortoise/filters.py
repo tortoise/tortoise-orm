@@ -322,7 +322,7 @@ def get_backward_fk_filters(
     common_kwargs: CommonRelationFilter = {
         "field": field.related_model._meta.db_pk_column,
         "backward_key": field.relation_source_field,
-        "table": Table(field.related_model._meta.db_table),
+        "table": Table(field.related_model._meta.db_table, schema=field.related_model._meta.schema),
     }
     return {
         field_name: {
