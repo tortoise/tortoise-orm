@@ -216,6 +216,13 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             return
         await self._remake_table(model, delete_field=field)
 
+    @staticmethod
+    def _get_column_name(model, field) -> str:
+        """Column of a field. A relation has no column itself, it uses the one of its key field."""
+        if isinstance(field, ForeignKeyFieldInstance):
+            field = model._meta.fields_map[field.source_field]
+        return field.source_field or field.model_field_name
+
     async def _alter_field(self, model, old_field, new_field) -> None:
         old_db_field = old_field.source_field or old_field.model_field_name
         new_db_field = new_field.source_field or new_field.model_field_name
@@ -258,7 +265,7 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
                 field, (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation)
             ):
                 continue
-            db_field = field.source_field or field.model_field_name
+            db_field = self._get_column_name(model, field)
             column_mapping[db_field] = self.quote(db_field)
 
         if create_field and not isinstance(
@@ -285,9 +292,10 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             else:
                 column_mapping[new_db_field] = self.quote(old_db_field)
 
+        deleted_column = None
         if delete_field and not isinstance(delete_field, ManyToManyFieldInstance):
-            db_field = delete_field.source_field or delete_field.model_field_name
-            column_mapping.pop(db_field, None)
+            deleted_column = self._get_column_name(model, delete_field)
+            column_mapping.pop(deleted_column, None)
 
         fields_by_db_column = {}
         for field in model._meta.fields_map.values():
@@ -296,8 +304,6 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             ):
                 continue
             if not hasattr(field, "get_for_dialect"):
-                continue
-            if delete_field and field.model_field_name == delete_field.model_field_name:
                 continue
 
             actual_field = field
@@ -309,8 +315,8 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             if create_field and field.model_field_name == create_field.model_field_name:
                 actual_field = create_field
 
-            db_field = actual_field.source_field or actual_field.model_field_name
-            if db_field in fields_by_db_column:
+            db_field = self._get_column_name(model, actual_field)
+            if db_field == deleted_column or db_field in fields_by_db_column:
                 continue
             fields_by_db_column[db_field] = actual_field
 
