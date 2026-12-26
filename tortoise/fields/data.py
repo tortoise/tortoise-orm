@@ -18,7 +18,14 @@ from pypika_tortoise.terms import Term
 from tortoise import timezone
 from tortoise.exceptions import ConfigurationError, FieldError
 from tortoise.fields.base import Field
-from tortoise.timezone import get_default_timezone, get_use_tz, parse_datetime
+from tortoise.timezone import (
+    UTC,
+    AwareDateTime,
+    NaiveDateTime,
+    get_default_timezone,
+    get_use_tz,
+    parse_datetime,
+)
 from tortoise.validators import MaxLengthValidator
 
 try:
@@ -253,7 +260,7 @@ class CharField(Field[T_STR]):
         }
 
     @property
-    def SQL_TYPE(self) -> str:  # type: ignore[override]
+    def SQL_TYPE(self) -> str:  # type:ignore
         return f"VARCHAR({self.max_length})"
 
     class _db_oracle:
@@ -435,7 +442,7 @@ class DecimalField(Field[T_DECIMAL], Decimal):  # type: ignore
             return d.quantize(self.quant, context=context)
 
     @property
-    def SQL_TYPE(self) -> str:  # type: ignore[override]
+    def SQL_TYPE(self) -> str:  # type:ignore
         return f"DECIMAL({self.max_digits},{self.decimal_places})"
 
     class _db_sqlite:
@@ -455,6 +462,30 @@ DatetimeFieldQueryValueType = TypeVar(
 DateFieldQueryValueType = TypeVar("DateFieldQueryValueType", datetime.date, int, float, str)
 
 
+def _resolve_backend_sql_type(field: Field) -> tuple[str, bool | None]:
+    """Return the SQL type for the bound backend, plus its explicit IS_AWARE override.
+
+    ``is_aware`` is ``None`` when the backend's ``_db_<dialect>`` doesn't declare
+    one, in which case callers fall back to inferring from ``sql_type``.
+    """
+    is_aware = None
+    model = getattr(field, "model", None)
+    if (
+        model is not None
+        and (db := getattr(model._meta, "db", None)) is not None
+        and (dialect := db.capabilities.dialect) is not None
+        and (db_override := getattr(field, f"_db_{dialect}", None)) is not None
+    ):
+        is_aware = getattr(db_override, "IS_AWARE", None)
+        try:
+            return db_override.SQL_TYPE.upper(), is_aware
+        except AttributeError:
+            # A dialect override may only declare IS_AWARE (e.g. _db_mssql on TimeField)
+            # and inherit SQL_TYPE from the field; fall back to it in that case.
+            ...
+    return field.SQL_TYPE.upper(), is_aware
+
+
 class DatetimeField(Field[T_DATETIME], datetime.datetime):
     """
     Datetime field.
@@ -470,17 +501,18 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
 
     SQL_TYPE = "TIMESTAMP"
 
+    class _db_mssql:
+        # NOTE: DATETIME2 is timezone-naive; MSSQL's aware type is DATETIMEOFFSET.
+        SQL_TYPE = "DATETIME2"
+
     class _db_mysql:
         SQL_TYPE = "DATETIME(6)"
 
-    class _db_postgres:
-        SQL_TYPE = "TIMESTAMPTZ"
-
-    class _db_mssql:
-        SQL_TYPE = "DATETIME2"
-
     class _db_oracle:
         SQL_TYPE = "TIMESTAMP WITH TIME ZONE"
+
+    class _db_postgres:
+        SQL_TYPE = "TIMESTAMPTZ"
 
     @overload
     def __init__(
@@ -509,26 +541,47 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
         self.auto_now = auto_now
         self.auto_now_add = auto_now_add
 
-    def to_python_value(self, value: Any) -> datetime.datetime | None:
+    def _to_python_value(self, value: Any, from_db: bool) -> datetime.datetime | None:
         if value is not None:
             if not isinstance(value, datetime.datetime):
                 value = (
-                    datetime.datetime.fromtimestamp(value)
-                    if isinstance(value, int)
+                    datetime.datetime.fromtimestamp(value, tz=UTC)
+                    if isinstance(value, (int, float))
                     else parse_datetime(value)
                 )
             if get_use_tz():
-                # When use_tz=True, ensure all datetimes are timezone-aware
+                # With timezone support enabled, datetime values are stored in UTC.
+                # Backends with timezone-naive timestamp columns therefore return UTC
+                # values without tzinfo; make them UTC-aware before presenting them
+                # in the configured timezone.
                 if timezone.is_naive(value):
-                    value = timezone.make_aware(value)
-                else:
-                    value = value.astimezone(get_default_timezone())
+                    value = timezone.make_aware(value, UTC if from_db else None)
+                value = timezone.localtime(value)
             else:
-                # When use_tz=False, ensure all datetimes are naive
-                # Some backends (PostgreSQL TIMESTAMPTZ) return aware datetimes natively
+                # When use_tz=False, this method returns naive datetimes.
+                # Some backends (e.g. PostgreSQL TIMESTAMPTZ) hand back
+                # aware values directly, so drop the tzinfo here.
                 if timezone.is_aware(value):
-                    value = value.replace(tzinfo=None)
+                    value = timezone.localtime(value).replace(tzinfo=None)
         return value
+
+    def to_python_value(self, value: Any) -> datetime.datetime | None:
+        return self._to_python_value(value, from_db=True)
+
+    def to_python_value_for_input(self, value: Any) -> datetime.datetime | None:
+        return self._to_python_value(value, from_db=False)
+
+    def is_aware_db_type(self) -> bool:
+        """Whether the configured SQL type stores timezone information.
+
+        Aware types: PostgreSQL ``TIMESTAMPTZ``, Oracle ``TIMESTAMP WITH TIME ZONE``,
+                     ``TIMESTAMP`` (SQLite).
+        Naive types: MySQL ``DATETIME(6)``, MSSQL ``DATETIME2``.
+        """
+        sql_type, is_aware = _resolve_backend_sql_type(self)
+        if is_aware is not None:
+            return is_aware
+        return sql_type != "DATETIME(6)" and not sql_type.startswith("DATETIME2")
 
     def to_db_value(
         self, value: DatetimeFieldQueryValueType | None, instance: type[Model] | Model
@@ -538,26 +591,45 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             self.auto_now
             or (self.auto_now_add and getattr(instance, self.model_field_name) is None)
         ):
-            now = timezone.localtime() if get_use_tz() else timezone.now()
+            now = (
+                timezone.now()
+                if get_use_tz()
+                else (timezone.localtime() if self.is_aware_db_type() else timezone.now())
+            )
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
+            self.validate(now_python)
             setattr(instance, self.model_field_name, now_python)
-            return now  # type: ignore
-        if (
-            value is not None
-            and isinstance(value, datetime.datetime)
-            and get_use_tz()
-            and timezone.is_naive(value)
-        ):
-            warnings.warn(
-                f"DateTimeField {self.model_field_name} received a naive datetime ({value})"
-                " while time zone support is active.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
-            value = timezone.make_aware(value)  # ty:ignore[invalid-assignment]
+            return now  # type:ignore
+
+        if value is None:
+            self.validate(None)
+            return None
+
+        if isinstance(value, datetime.datetime):
+            value = self._prepare_datetime(value)  # ty:ignore[invalid-assignment]
         self.validate(value)
         return value
+
+    def _prepare_datetime(self, value: datetime.datetime) -> AwareDateTime | NaiveDateTime:
+        if get_use_tz():
+            if timezone.is_naive(value):
+                warnings.warn(
+                    f"DateTimeField {self.model_field_name} received a naive datetime ({value})"
+                    " while time zone support is active.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+                # Naive inputs are local to the configured timezone; normalize
+                # them to UTC just like explicitly-aware inputs before persistence.
+                value = timezone.make_aware(value)
+            return value.astimezone(UTC)
+
+        if timezone.is_naive(value):
+            return timezone.make_aware(value) if self.is_aware_db_type() else value
+
+        value = timezone.localtime(value)
+        return value if self.is_aware_db_type() else value.replace(tzinfo=None)
 
     @property
     def constraints(self) -> dict:
@@ -601,16 +673,33 @@ class DateField(Field[T_DATE], datetime.date):
         super().__init__(**kwargs)
 
     def to_python_value(self, value: Any) -> datetime.date | None:
-        if value is not None and not isinstance(value, datetime.date):
-            value = parse_datetime(value).date()
+        if value is None:
+            return None
+        result = self._parse_date(value)
+        if not isinstance(result, datetime.date):
+            if isinstance(value, str) and len(value) > 4:
+                raise ValueError(f"Invalid date value: {value!r}")
+            result = self._parse_date(parse_datetime(value))
+        return result
+
+    def _parse_date(self, value: Any) -> Any:
+        if isinstance(value, str) and len(value) > 4:
+            try:
+                return datetime.date.fromisoformat(value)
+            except ValueError:
+                with contextlib.suppress(ValueError):
+                    value = parse_datetime(value)
+        if isinstance(value, datetime.datetime):
+            if timezone.is_aware(value):
+                value = timezone.localtime(value)
+            value = value.date()
         return value
 
     def to_db_value(
         self, value: DateFieldQueryValueType | None, instance: type[Model] | Model
     ) -> DateFieldQueryValueType | None:
-        if value is not None and isinstance(value, str) and len(value) > 4:
-            with contextlib.suppress(ValueError):
-                value = parse_datetime(value).date()  # type: ignore
+        if value is not None:
+            value = self._parse_date(value)
         self.validate(value)
         return value
 
@@ -631,6 +720,25 @@ class TimeField(Field[T_TIME], datetime.time):
 
     class _db_postgres:
         SQL_TYPE = "TIMETZ"
+
+    class _db_mssql:
+        IS_AWARE = False
+
+    def is_aware_db_type(self) -> bool:
+        """Whether the configured SQL type stores timezone information.
+
+        Aware types: PostgreSQL ``TIMETZ``, SQLite ``TIME`` (stored as ISO
+            strings that carry the offset when the value is aware).
+        Naive types: MySQL ``TIME(6)``, MSSQL ``TIME``, Oracle ``NVARCHAR2(8)``.
+        """
+        sql_type, is_aware = _resolve_backend_sql_type(self)
+        if is_aware is not None:
+            return is_aware
+        elif sql_type == "TIMETZ":
+            return True
+        # sql_type == "TIME" is aware on SQLite and naive on MSSQL; MSSQL declares
+        # IS_AWARE = False on _db_mssql, so a TIME that reaches this branch is SQLite's.
+        return sql_type == "TIME"
 
     @overload
     def __init__(
@@ -661,10 +769,10 @@ class TimeField(Field[T_TIME], datetime.time):
 
     def to_python_value(self, value: Any) -> datetime.time | datetime.timedelta | None:
         if value is not None:
-            if isinstance(value, str):
-                value = datetime.time.fromisoformat(value)
             if isinstance(value, datetime.timedelta):
                 return value
+            if isinstance(value, str):
+                value = datetime.time.fromisoformat(value)
             if get_use_tz():
                 if timezone.is_naive(value):
                     value = value.replace(tzinfo=get_default_timezone())
@@ -683,16 +791,20 @@ class TimeField(Field[T_TIME], datetime.time):
             self.auto_now
             or (self.auto_now_add and getattr(instance, self.model_field_name) is None)
         ):
-            now = timezone.now().time()
+            dt_now = timezone.now() if get_use_tz() else timezone.localtime()
+            # Use timetz() for aware columns so the offset survives (asyncpg rejects a naive
+            # time for TIMETZ); use time() for naive columns, which only store wall time.
+            now = dt_now.timetz() if self.is_aware_db_type() else dt_now.time()
             # Convert to match what would be read from DB (apply timezone conversion)
             now_python = self.to_python_value(now)
+            self.validate(now_python)
             setattr(instance, self.model_field_name, now_python)
             return now
         if value is not None:
-            if isinstance(value, str):
-                value = datetime.time.fromisoformat(value)
             if isinstance(value, datetime.timedelta):
                 return value
+            if isinstance(value, str):
+                value = datetime.time.fromisoformat(value)
             if (
                 isinstance(value, datetime.datetime | datetime.time)
                 and get_use_tz()
@@ -786,7 +898,7 @@ class FloatField(Field[T_FLOAT], float):
         SQL_TYPE = "DOUBLE"
 
 
-class JSONField(Field[T], dict, list):  # type: ignore[misc]
+class JSONField(Field[T], dict, list):  # type:ignore
     """
     JSON field.
 
@@ -892,7 +1004,7 @@ class UUIDField(Field[T_UUID], UUID):
     If used as a primary key, it will auto-generate a UUID4 by default.
     """
 
-    SQL_TYPE = "CHAR(36)"
+    SQL_TYPE = "CHAR(36)"  # ty:ignore[incompatible-mutable-override]
 
     class _db_postgres:
         SQL_TYPE = "UUID"
@@ -972,7 +1084,7 @@ class IntEnumFieldInstance(SmallIntField):
         self,
         enum_type: type[IntEnum],
         description: str | None = None,
-        generated: bool = False,
+        generated: bool | None = None,
         **kwargs: Any,
     ) -> None:
         # Validate values
@@ -980,7 +1092,7 @@ class IntEnumFieldInstance(SmallIntField):
         for item in enum_type:
             try:
                 value = int(item.value)
-            except ValueError as e:
+            except (TypeError, ValueError) as e:
                 raise ConfigurationError("IntEnumField only supports integer enums!") from e
             if not minimum <= value < 32768:
                 raise ConfigurationError(
@@ -991,12 +1103,13 @@ class IntEnumFieldInstance(SmallIntField):
         if description is None:
             description = "\n".join(f"{e.name}: {int(e.value)}" for e in enum_type)[:2048]
 
+        if generated is not None:
+            kwargs["generated"] = generated
         super().__init__(description=description, **kwargs)
         self.enum_type = enum_type
 
     def to_python_value(self, value: int | None) -> IntEnum | None:
-        value = self.enum_type(value) if value is not None else None
-        return value
+        return self.enum_type(value) if value is not None else None
 
     def to_db_value(self, value: IntEnum | None | int, instance: type[Model] | Model) -> int | None:
         if isinstance(value, IntEnum):

@@ -28,6 +28,7 @@ from tortoise.backends.base.client import (
     TransactionalDBClient,
     TransactionContext,
     TransactionContextPooled,
+    shield_call,
 )
 from tortoise.backends.mysql.executor import MySQLExecutor
 from tortoise.backends.mysql.schema_generator import MySQLSchemaGenerator
@@ -37,6 +38,7 @@ from tortoise.exceptions import (
     OperationalError,
     TransactionManagementError,
 )
+from tortoise.log import logger
 from tortoise.timezone import get_default_timezone, get_use_tz
 
 T = TypeVar("T")
@@ -181,8 +183,8 @@ class MySQLClient(BaseDBAsyncClient):
         await self.create_connection(with_db=False)
         try:
             await self.execute_script(f"DROP DATABASE {self.database}")
-        except errors.DatabaseError:  # pragma: nocoverage
-            pass
+        except errors.DatabaseError as e:  # pragma: nocoverage
+            logger.debug("Failed to drop database %s: %s", self.database, e)
         await self.close()
 
     def acquire_connection(self) -> ConnectionWrapper | PoolConnectionWrapper:
@@ -208,8 +210,8 @@ class MySQLClient(BaseDBAsyncClient):
                     await connection.begin()
                     try:
                         await cursor.executemany(query, values)
-                    except Exception:
-                        await connection.rollback()
+                    except BaseException:
+                        await shield_call(connection.rollback)
                         raise
                     else:
                         await connection.commit()
@@ -224,8 +226,8 @@ class MySQLClient(BaseDBAsyncClient):
                 await cursor.execute(query, values)
                 rows = await cursor.fetchall()
                 if rows:
-                    fields = [f.name for f in cursor._result.fields]
-                    return cursor.rowcount, [dict(zip(fields, row)) for row in rows]
+                    fields = [column[0] for column in cursor.description]
+                    return cursor.rowcount, [dict(zip(fields, row, strict=False)) for row in rows]
                 return cursor.rowcount, []
 
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:
