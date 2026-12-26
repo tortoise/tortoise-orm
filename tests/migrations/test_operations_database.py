@@ -34,6 +34,8 @@ from tortoise.models import Model
 
 
 class TestSchemaEditor(BaseSchemaEditor):
+    __test__ = False
+
     def _get_table_comment_sql(self, table: str, comment: str) -> str:
         return ""
 
@@ -55,7 +57,7 @@ def make_model(
     return type(model_name, (Model,), attrs)
 
 
-def build_state(app_label: str, model: type) -> State:
+def build_state(app_label: str, model: type[Model]) -> State:
     apps = StateApps()
     state = State(models={}, apps=apps)
     model_state = ModelState.make_from_model(app_label, model)

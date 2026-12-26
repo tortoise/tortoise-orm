@@ -38,7 +38,7 @@ class TestQueryset:
     async def test_uuid_pk_default(self, db):
         instance1 = await UUIDPkModel.create()
         assert isinstance(instance1.id, uuid.UUID)
-        assert instance1.pk == instance1.pk
+        assert instance1.pk == instance1.id
 
         instance2 = await UUIDPkModel.get(id=instance1.id)
         assert instance2.id == instance1.id
@@ -268,13 +268,17 @@ class TestPkIndexAliasText:
     @pytest.mark.asyncio
     async def test_pk_alias_error(self):
         # Both pk=True and primary_key=False triggers TextField warning first, then raises
-        with pytest.raises(ConfigurationError):
-            with pytest.warns(DeprecationWarning, match=self.message):
-                fields.TextField(pk=True, primary_key=False)
+        with (
+            pytest.raises(ConfigurationError),
+            pytest.warns(DeprecationWarning, match=self.message),
+        ):
+            fields.TextField(pk=True, primary_key=False)
         # pk=False and primary_key=True triggers TextField as PK warning, then raises
-        with pytest.raises(ConfigurationError):
-            with pytest.warns(DeprecationWarning, match=self.message):
-                fields.TextField(pk=False, primary_key=True)
+        with (
+            pytest.raises(ConfigurationError),
+            pytest.warns(DeprecationWarning, match=self.message),
+        ):
+            fields.TextField(pk=False, primary_key=True)
 
     @pytest.mark.asyncio
     async def test_pk_alias_compare(self):

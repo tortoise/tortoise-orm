@@ -39,7 +39,9 @@ class EnumField(CharField):
         try:
             return self.enum_type(value)
         except ValueError:
-            raise ValueError(f"Database value {value} does not exist on Enum {self.enum_type}.")
+            raise ValueError(
+                f"Database value {value} does not exist on Enum {self.enum_type}."
+            ) from None
 
 
 class IntEnumField(IntField):
@@ -73,4 +75,6 @@ class IntEnumField(IntField):
         try:
             return self.enum_type(value)
         except ValueError:
-            raise ValueError(f"Database value {value} does not exist on Enum {self.enum_type}.")
+            raise ValueError(
+                f"Database value {value} does not exist on Enum {self.enum_type}."
+            ) from None

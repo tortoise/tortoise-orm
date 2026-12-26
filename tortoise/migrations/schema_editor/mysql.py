@@ -308,10 +308,11 @@ class MySQLSchemaEditor(MySQLQuotingMixin, BaseSchemaEditor):
         nullable = "NULL" if field.null else "NOT NULL"
         default = ""
         if field.has_db_default():
-            if hasattr(field.db_default, "get_sql"):
-                default_sql = field.db_default.get_sql(dialect=self.DIALECT)
+            db_default = field.db_default
+            if hasattr(db_default, "get_sql"):
+                default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
             else:
-                db_val = field.to_db_value(field.db_default, model)
+                db_val = field.to_db_value(db_default, model)
                 default_sql = self._escape_default_value(db_val)
             default = f" DEFAULT {default_sql}"
         comment = ""
@@ -377,7 +378,7 @@ class MySQLSchemaEditor(MySQLQuotingMixin, BaseSchemaEditor):
             )
         resolved_fields = self._resolve_fields_to_columns(model, constraint.fields)
         table = self._qualify_table_name(model._meta.db_table, model._meta.schema)
-        index_name = self._generate_index_name_for_table(
+        index_name = constraint.name or self._generate_index_name_for_table(
             "uidx", model._meta.db_table, resolved_fields
         )
         columns = ", ".join([self.quote(f) for f in resolved_fields])

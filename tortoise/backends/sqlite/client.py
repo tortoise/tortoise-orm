@@ -6,7 +6,7 @@ import sqlite3
 from collections.abc import Callable, Coroutine, Sequence
 from functools import wraps
 from itertools import count
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import aiosqlite
 from pypika_tortoise import SQLLiteQuery
@@ -18,6 +18,7 @@ from tortoise.backends.base.client import (
     NestedTransactionContext,
     TransactionalDBClient,
     TransactionContext,
+    shield_call,
 )
 from tortoise.backends.sqlite.executor import SqliteExecutor
 from tortoise.backends.sqlite.schema_generator import SqliteSchemaGenerator
@@ -31,6 +32,9 @@ from tortoise.exceptions import (
     TransactionManagementError,
 )
 
+if TYPE_CHECKING:
+    from types import TracebackType
+
 T = TypeVar("T")
 FuncType = Callable[..., Coroutine[None, None, T]]
 
@@ -41,9 +45,9 @@ def translate_exceptions(func: FuncType) -> FuncType:
         try:
             return await func(self, query, *args)
         except sqlite3.OperationalError as exc:
-            raise OperationalError(exc)
+            raise OperationalError(exc) from exc
         except sqlite3.IntegrityError as exc:
-            raise IntegrityError(exc)
+            raise IntegrityError(exc) from exc
 
     return translate_exceptions_
 
@@ -138,11 +142,10 @@ class SqliteClient(BaseDBAsyncClient):
             await connection.execute("BEGIN")
             try:
                 await connection.executemany(query, values)
-            except Exception:
-                await connection.rollback()
-                raise
-            else:
                 await connection.commit()
+            except BaseException:
+                await shield_call(connection.rollback)
+                raise
 
     @translate_exceptions
     async def execute_query(
@@ -197,15 +200,25 @@ class SqliteTransactionContext(TransactionContext):
         await self.connection.begin()
         return self.connection
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         try:
             if not self.connection._finalized:
                 if exc_type:
                     # Can't rollback a transaction that already failed.
                     if exc_type is not TransactionManagementError:
-                        await self.connection.rollback()
+                        await shield_call(self.connection.rollback)
                 else:
-                    await self.connection.commit()
+                    try:
+                        await self.connection.commit()
+                    except BaseException:
+                        # SQLite can keep the transaction open when COMMIT fails.
+                        await shield_call(self.connection.rollback)
+                        raise
         finally:
             get_connections().reset(self.token)
             self._trxlock.release()
@@ -238,7 +251,7 @@ class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
             await self._connection.commit()
             await self._connection.execute("BEGIN")
         except sqlite3.OperationalError as exc:  # pragma: nocoverage
-            raise TransactionManagementError(exc)
+            raise TransactionManagementError(exc) from exc
 
     async def rollback(self) -> None:
         if self._finalized:

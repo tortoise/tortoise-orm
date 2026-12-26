@@ -4,9 +4,11 @@ from hashlib import sha256
 from typing import cast
 
 from tortoise.backends.base.client import BaseDBAsyncClient
+from tortoise.exceptions import BaseORMException
 from tortoise.fields.base import Field
 from tortoise.fields.relational import ForeignKeyFieldInstance, ManyToManyFieldInstance
 from tortoise.indexes import Index
+from tortoise.log import logger
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.schema_editor.data import ModelSqlData
 from tortoise.models import Model
@@ -156,7 +158,7 @@ class BaseSchemaEditor(SchemaQuotingMixin):
 
         encoder = encoders.get(type(default))
         if encoder:
-            return str(encoder(default))  # type: ignore[operator]
+            return str(encoder(default))  # type:ignore
         return repr(default)
 
     @staticmethod
@@ -197,6 +199,44 @@ class BaseSchemaEditor(SchemaQuotingMixin):
 
     def _get_unique_constraint_name(self, model: type[Model], field_names: list[str]) -> str:
         return self._generate_index_name("uid", model, field_names)
+
+    def _table_constraint_sqls(self, model: type[Model]) -> list[str]:
+        """In-table UNIQUE/CHECK clauses from ``Meta.constraints``.
+
+        ``UniqueConstraint`` entries whose fields already appear in
+        ``unique_together`` are skipped to avoid duplicate keys.
+        Partial unique constraints (``condition``) are not table constraints.
+        """
+        sqls: list[str] = []
+        unique_together_columns = {
+            tuple(self._resolve_fields_to_columns(model, fields))
+            for fields in (model._meta.unique_together or ())
+        }
+        for constraint in getattr(model._meta, "constraints", None) or ():
+            if isinstance(constraint, UniqueConstraint):
+                if constraint.condition:
+                    continue
+                resolved_fields = self._resolve_fields_to_columns(model, constraint.fields)
+                if tuple(resolved_fields) in unique_together_columns:
+                    continue
+                resolved = UniqueConstraint(fields=tuple(resolved_fields), name=constraint.name)
+                sqls.append(
+                    self.UNIQUE_CONSTRAINT_CREATE_TEMPLATE.format(
+                        index_name=self._constraint_name_for_model(model, resolved),
+                        fields=", ".join(self.quote(field) for field in resolved_fields),
+                    )
+                )
+            elif isinstance(constraint, CheckConstraint):
+                sqls.append(
+                    self.CHECK_CONSTRAINT_CREATE_TEMPLATE.format(
+                        name=constraint.name,
+                        check=constraint.check,
+                    )
+                )
+        return sqls
+
+    def _partial_unique_index_sqls(self, model: type[Model]) -> list[str]:
+        return []
 
     def _get_index_sql(
         self,
@@ -387,12 +427,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 )
 
             if field_object.has_db_default():
-                if hasattr(field_object.db_default, "get_sql"):
-                    field_creation_string += (
-                        f" DEFAULT {field_object.db_default.get_sql(dialect=self.DIALECT)}"
-                    )
+                db_default = field_object.db_default
+                if hasattr(db_default, "get_sql"):
+                    default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
+                    field_creation_string += f" DEFAULT {default_sql}"
                 else:
-                    db_val = field_object.to_db_value(field_object.db_default, model)
+                    db_val = field_object.to_db_value(db_default, model)
                     escaped = self._escape_default_value(db_val)
                     field_creation_string += f" DEFAULT {escaped}"
 
@@ -413,7 +453,10 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                     self._get_unique_constraint_sql(model, unique_together_to_create)
                 )
 
+        in_table_definitions.extend(self._table_constraint_sqls(model))
+
         _indexes = [self._get_index_sql(model, [field_name]) for field_name in fields_with_index]
+        _indexes.extend(self._partial_unique_index_sqls(model))
 
         if model._meta.indexes:
             for index in model._meta.indexes:
@@ -560,10 +603,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
             )
 
         if field.has_db_default():
-            if hasattr(field.db_default, "get_sql"):
-                field_definition += f" DEFAULT {field.db_default.get_sql(dialect=self.DIALECT)}"
+            db_default = field.db_default
+            if hasattr(db_default, "get_sql"):
+                default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
+                field_definition += f" DEFAULT {default_sql}"
             else:
-                db_val = field.to_db_value(field.db_default, model)
+                db_val = field.to_db_value(db_default, model)
                 escaped = self._escape_default_value(db_val)
                 field_definition += f" DEFAULT {escaped}"
 
@@ -680,10 +725,11 @@ class BaseSchemaEditor(SchemaQuotingMixin):
             and old_field.db_default != new_field.db_default
         ):
             if new_has_db_default:
-                if hasattr(new_field.db_default, "get_sql"):
-                    default_sql = new_field.db_default.get_sql(dialect=self.DIALECT)
+                db_default = new_field.db_default
+                if hasattr(db_default, "get_sql"):
+                    default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
                 else:
-                    db_val = new_field.to_db_value(new_field.db_default, model)
+                    db_val = new_field.to_db_value(db_default, model)
                     default_sql = self._escape_default_value(db_val)
                 changes = self.ALTER_FIELD_SET_DEFAULT_TEMPLATE.format(
                     column=new_db_field, default=default_sql
@@ -816,10 +862,12 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 )
                 if introspected:
                     return introspected[0]
-            except Exception:  # nosec B110
+            except (BaseORMException, AttributeError, ValueError):
                 # Introspection unavailable (FakeClient, no connection, etc.)
                 # Fall back to deterministic name
                 pass
+            except Exception as e:  # nosec B110
+                logger.debug("Introspection unavailable: %s", e)
         return deterministic_name
 
     async def add_index(self, model: type[Model], index: Index) -> None:

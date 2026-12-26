@@ -4,6 +4,7 @@
 # This file does only contain a selection of the most common options. For a
 # full list see the documentation:
 # http://www.sphinx-doc.org/en/stable/config
+import importlib.metadata as importlib_metadata
 import json
 
 # -- Path setup --------------------------------------------------------------
@@ -15,11 +16,6 @@ import os
 import sys
 from datetime import datetime
 
-try:
-    import importlib.metadata as importlib_metadata
-except ImportError:
-    import importlib_metadata
-
 sys.path.insert(0, os.path.abspath("."))
 sys.path.insert(0, os.path.abspath(".."))
 
@@ -27,7 +23,7 @@ sys.path.insert(0, os.path.abspath(".."))
 
 
 project = "Tortoise ORM"
-copyright = f"2018 - {datetime.today().year}, Andrey Bondar & Nickolas Grigoriadis & long2ice"  # pylint: disable=W0622
+copyright = f"2018 - {datetime.now().year}, Andrey Bondar & Nickolas Grigoriadis & long2ice"  # pylint: disable=W0622
 author = "Andrey Bondar & Nickolas Grigoriadis & long2ice"
 
 
@@ -176,6 +172,29 @@ html_theme_options = {
     "version_info": get_version_info(),
 }
 
+
+# Probe whether Google Fonts is reachable: use remote fonts when reachable,
+# fall back to offline mode (e.g. building docs without network access) when not.
+def _google_fonts_reachable(timeout: float = 2) -> bool:
+    import urllib.request
+
+    url = "https://fonts.google.com/metadata/fonts"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return getattr(resp, "status", resp.getcode()) == 200
+    except OSError:
+        return False
+
+
+if (
+    os.getenv("TORTOISE_BUILD_DOCS_OFFLINE", "").lower() in ("1", "true", "yes", "on")
+    or not _google_fonts_reachable()
+):
+    # Set font=False to disable fetching fonts from https://fonts.google.com/metadata/fonts
+    html_theme_options["font"] = False
+    print("Disable `font` in html_theme_options", file=sys.stderr)
+
+
 # Add any paths that contain custom themes here, relative to this directory.
 
 # The name for this set of Sphinx documents.  If None, it defaults to
@@ -203,9 +222,7 @@ html_static_path = ["_static"]
 # default: ``['localtoc.html', 'relations.html', 'sourcelink.html',
 # 'searchbox.html']``.
 #
-html_sidebars = {
-    "**": ["logo-text.html", "globaltoc.html", "localtoc.html", "searchbox.html"]
-}
+html_sidebars = {"**": ["logo-text.html", "globaltoc.html", "localtoc.html", "searchbox.html"]}
 
 # -- Options for HTMLHelp output ---------------------------------------------
 

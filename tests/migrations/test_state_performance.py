@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -104,10 +104,14 @@ def test_state_clone_produces_independent_copy():
     # Mutate a field on the clone
     key = ("app", "Model0")
     cloned_field = cloned.models[key].fields["name"]
+    if TYPE_CHECKING:
+        cloned_field = cast(fields.CharField, cloned_field)
     cloned_field.max_length = 999
 
     # Original must be unaffected
     original_field = state.models[key].fields["name"]
+    if TYPE_CHECKING:
+        original_field = cast(fields.CharField, original_field)
     assert original_field.max_length == 255
 
     # Add a model to the clone
