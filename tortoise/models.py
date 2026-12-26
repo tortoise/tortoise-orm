@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import re
-from collections.abc import Awaitable, Callable, Generator, Iterable, Iterator
+from collections.abc import Awaitable, Callable, Collection, Generator, Iterable, Iterator
 from copy import copy, deepcopy
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, TypeVar, cast
@@ -1157,9 +1157,7 @@ class Model(metaclass=ModelMeta):
         """
         Creates/Updates the current model object.
 
-        :param update_fields: If provided, it should be a tuple/list of fields by name.
-
-            This is the subset of fields that should be updated.
+        :param update_fields: An iterable of field names to update.
             If the object needs to be created ``update_fields`` will be ignored.
         :param using_db: Specific DB connection to use instead of default bound
         :param force_create: Forces creation of the record
@@ -1172,6 +1170,9 @@ class Model(metaclass=ModelMeta):
         await self._set_async_default_field()
         db = using_db or self._choose_db(True)
         executor = db.executor_class(model=self.__class__, db=db)
+        # Partial model checks, signals and the executor all read the field names.
+        if update_fields is not None and not isinstance(update_fields, Collection):
+            update_fields = tuple(update_fields)
         if self._partial:
             if update_fields:
                 for field in update_fields:
