@@ -605,12 +605,11 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 escaped = self._escape_default_value(db_val)
                 field_definition += f" DEFAULT {escaped}"
 
-        await self._run_sql(
-            self.ADD_FIELD_TEMPLATE.format(
-                table=self._qualify_table_name(model._meta.db_table, model._meta.schema),
-                definition=field_definition,
-            )
-        )
+        table = self._qualify_table_name(model._meta.db_table, model._meta.schema)
+        await self._run_sql(self._get_add_field_sql(table, field_definition))
+
+    def _get_add_field_sql(self, table: str, definition: str) -> str:
+        return self.ADD_FIELD_TEMPLATE.format(table=table, definition=definition)
 
     async def _alter_m2m_field(
         self,

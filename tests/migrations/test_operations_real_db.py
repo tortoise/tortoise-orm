@@ -22,6 +22,7 @@ import pytest
 from tortoise.exceptions import IntegrityError, OperationalError
 from tortoise.fields.data import CharField, DatetimeField, IntField
 from tortoise.fields.db_defaults import Now
+from tortoise.fields.relational import ForeignKeyFieldInstance
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.operations import (
     AddConstraint,
@@ -766,3 +767,57 @@ async def test_alter_field_description_change_applied(db_isolated):
     finally:
         with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_item_2141', dialect)}")
+
+
+@pytest.mark.asyncio
+async def test_mysql_add_and_remove_foreign_key(db_isolated):
+    """AddField creates the constraint of a foreign key, and RemoveField can drop the column."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "mysql":
+        pytest.skip("MySQL only")
+    if (conn.storage_engine or "innodb").lower() != "innodb":
+        pytest.skip("Foreign keys need InnoDB")
+
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps())
+
+    async def foreign_keys() -> list[str]:
+        rows = await conn.execute_query_dict(
+            "SELECT COLUMN_NAME AS col FROM information_schema.key_column_usage "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'test_fk_book' "
+            "AND REFERENCED_TABLE_NAME = 'test_fk_author' ORDER BY COLUMN_NAME"
+        )
+        return [row["col"] for row in rows]
+
+    try:
+        for op in (
+            CreateModel(
+                name="Author",
+                fields=[("id", IntField(primary_key=True))],
+                options={"table": "test_fk_author"},
+            ),
+            CreateModel(
+                name="Book",
+                fields=[
+                    ("id", IntField(primary_key=True)),
+                    ("author", ForeignKeyFieldInstance("models.Author", related_name="books")),
+                ],
+                options={"table": "test_fk_book"},
+            ),
+            AddField(
+                model_name="Book",
+                name="editor",
+                field=ForeignKeyFieldInstance("models.Author", related_name="edited", null=True),
+            ),
+        ):
+            await op.run("models", state, dry_run=False, state_editor=editor)
+        assert await foreign_keys() == ["author_id", "editor_id"]
+
+        for name in "author", "editor":
+            remove_op = RemoveField(model_name="Book", name=name)
+            await remove_op.run("models", state, dry_run=False, state_editor=editor)
+        assert await foreign_keys() == []
+        assert await conn.execute_query_dict("SHOW COLUMNS FROM test_fk_book LIKE '%\\_id'") == []
+    finally:
+        with contextlib.suppress(Exception):
+            await conn.execute_script("DROP TABLE IF EXISTS test_fk_book, test_fk_author")
