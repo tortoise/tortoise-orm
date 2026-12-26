@@ -17,7 +17,7 @@ from pypika_tortoise.utils import format_alias_sql
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
 from tortoise.fields.data import JSONField
-from tortoise.fields.relational import RelationalField
+from tortoise.fields.relational import ManyToManyFieldInstance, RelationalField
 from tortoise.query_utils import (
     QueryModifier,
     get_joins_for_related_field,
@@ -390,14 +390,23 @@ class Q:
         field_object = None
         if "table" in filter_info:
             # join the table
-            join = (
-                filter_info["table"],
-                table[model._meta.db_pk_column]
-                == filter_info["table"][filter_info["backward_key"]],
-            )
+            related_field_name = key.partition("__")[0]
+            related_field = cast(RelationalField, model._meta.fields_map[related_field_name])
+            if isinstance(related_field, ManyToManyFieldInstance) or (
+                table != model._meta.basetable and related_field.related_model is model
+            ):
+                # the first join has the related pk: the through table, or for a nested
+                # self-referencing reverse fk the related table under its path alias
+                join = get_joins_for_related_field(table, related_field, related_field_name)[0]
+            else:
+                join = (
+                    filter_info["table"],
+                    table[model._meta.db_pk_column]
+                    == filter_info["table"][filter_info["backward_key"]],
+                )
             if "value_encoder" in filter_info:
                 value = filter_info["value_encoder"](value, model)
-            table = filter_info["table"]
+            table = join[0]
         elif not isinstance(value, Term):
             field_object = model._meta.fields_map[filter_info["field"]]
             value = (
