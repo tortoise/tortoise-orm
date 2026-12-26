@@ -283,9 +283,9 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 )
             elif field_name in annotations:
                 term: Term
-                if not fields_for_select or field_name in fields_for_select:
+                if fields_for_select is None or field_name in fields_for_select:
                     # The annotation is SELECTed, we can just reference it in the following cases:
-                    # - Empty fields_for_select means that all columns and annotations are selected,
+                    # - fields_for_select being None means that all columns and annotations are selected,
                     #   hence we can reference the annotation.
                     # - The annotation is in fields_for_select, hence we can reference it.
                     term = Field(field_name)
@@ -343,8 +343,13 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 self._join_table(join)
             if key in self._annotations and (fields_for_select is None or key in fields_for_select):
                 self.query._select_other(info.term.as_(key))  # type:ignore[arg-type]
+        self._select_annotation_aliases(annotation_info)
 
         return any(info.term.is_aggregate for info in annotation_info.values())
+
+    def _select_annotation_aliases(self, annotation_info: dict[str, ResolveResult]) -> None:
+        """Selects annotations under other names than their own, which only values() and
+        values_list() do."""
 
     def sql(self, params_inline: bool = False) -> str:
         """
@@ -1358,7 +1363,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             self.model._meta.basetable,
             self._orderings,
             self._annotations,
-            self._fields_for_select,
+            self._fields_for_select or None,
         )
         self.resolve_filters()
         if self._limit is not None:
@@ -1725,6 +1730,12 @@ class FieldSelectQuery(AwaitableQuery):
     def __init__(self, model: type[MODEL], annotations: dict[str, Any]) -> None:
         super().__init__(model)
         self._annotations = annotations
+        # Annotations to select under another name, as {alias: annotation name}.
+        self._annotation_aliases: dict[str, str] = {}
+
+    def _select_annotation_aliases(self, annotation_info: dict[str, ResolveResult]) -> None:
+        for alias, key in self._annotation_aliases.items():
+            self.query._select_other(annotation_info[key].term.as_(alias))  # type:ignore[arg-type]
 
     def _join_table_with_forwarded_fields(
         self, model: type[MODEL], table: Table, field: str, forwarded_fields: str
@@ -1759,7 +1770,9 @@ class FieldSelectQuery(AwaitableQuery):
         table = self.model._meta.basetable
 
         if field in self._annotations:
-            self._annotations[return_as] = self._annotations[field]
+            # An annotation selected under its own name is added with the other annotations.
+            if return_as != field:
+                self._annotation_aliases[return_as] = field
             return
 
         if field in self.model._meta.fields_db_projection:
@@ -1814,7 +1827,7 @@ class FieldSelectQuery(AwaitableQuery):
     def _resolve_group_bys(self, *field_names: str) -> list:
         group_bys = []
         for field_name in field_names:
-            if field_name in self._annotations:
+            if field_name in self._annotations or field_name in self._annotation_aliases:
                 group_bys.append(Term(field_name))
                 continue
             field, __, forwarded_fields = field_name.partition("__")
@@ -1835,7 +1848,6 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
     __slots__ = (
         "_distinct",
         "_fields_for_select_list",
-        "_fields_to_select_sql",
         "_flat",
         "_force_indexes",
         "_group_bys",
@@ -1887,10 +1899,6 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
         self._group_bys = group_bys
         self._force_indexes = force_indexes
         self._use_indexes = use_indexes
-        self._fields_to_select_sql = {
-            *self._fields_for_select_list,
-            *(key for key, value in self.fields.items() if value in self._fields_for_select_list),
-        }
 
     def _make_query(self) -> None:
         self._joined_tables = []
@@ -1906,7 +1914,7 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
             annotations=self._annotations,
             fields_for_select=self._fields_for_select_list,
         )
-        self.resolve_filters(self._fields_to_select_sql)
+        self.resolve_filters(self._fields_for_select_list)
         if self._limit:
             self.query._limit = self.query._wrapper_cls(self._limit)
         if self._offset:
@@ -2039,19 +2047,16 @@ class ValuesQuery(FieldSelectQuery, Generic[SINGLE]):
         for return_as, field in self._fields_for_select.items():
             self.add_field_to_select_query(field, return_as)
 
+        # An alias can have the name of an annotation it doesn't refer to.
+        own_names = {alias for alias, field in self._fields_for_select.items() if alias == field}
         self.resolve_ordering(
             model=self.model,
             table=self.model._meta.basetable,
             orderings=self._orderings,
             annotations=self._annotations,
-            fields_for_select=self._fields_for_select.keys(),
+            fields_for_select=own_names,
         )
-        self.resolve_filters()
-
-        # remove annotations that are not in fields_for_select
-        self.query._selects = [
-            select for select in self.query._selects if select.alias in self._fields_for_select
-        ]
+        self.resolve_filters(own_names)
 
         if self._limit:
             self.query._limit = self.query._wrapper_cls(self._limit)
