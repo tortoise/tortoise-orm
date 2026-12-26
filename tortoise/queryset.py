@@ -62,6 +62,10 @@ PRIMARY_KEY = TypeVar("PRIMARY_KEY")
 T_co = TypeVar("T_co", covariant=True)
 SINGLE = TypeVar("SINGLE", bound=bool)
 
+# SQLite and MySQL need a LIMIT before OFFSET, so this stands for "all rows" there.
+# It is the largest value that both accept.
+NO_LIMIT = 2**63 - 1
+
 
 class QuerySetSingle(Protocol[T_co]):
     """
@@ -589,7 +593,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset = self._clone()
         queryset._offset = offset
         if self.capabilities.requires_limit and queryset._limit is None:
-            queryset._limit = 1000000
+            queryset._limit = NO_LIMIT
         return queryset
 
     def __getitem__(self, key: slice) -> QuerySet[MODEL]:
@@ -2555,7 +2559,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         if self._offset is not None:
             # SQLite and MySQL need a LIMIT for OFFSET to be valid, same as QuerySet.offset()
             if self._limit is None and self._choose_db().capabilities.requires_limit:
-                self._union_query = self._union_query.limit(1000000)
+                self._union_query = self._union_query.limit(NO_LIMIT)
             self._union_query = self._union_query.offset(self._offset)
 
     def __await__(self) -> Generator[Any, None, Sequence[MODEL]]:
