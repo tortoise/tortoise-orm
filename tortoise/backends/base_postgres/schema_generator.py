@@ -80,6 +80,9 @@ class BasePostgresSchemaGenerator(BaseSchemaGenerator):
         index_type: str | None = None,
         extra: str | None = None,
     ) -> str:
+        if index_type == "UNIQUE":
+            sql = super()._get_index_sql(model, field_names, safe, index_name, extra=extra)
+            return sql.replace("INDEX", "UNIQUE INDEX", 1)
         if index_type:
             index_type = f"USING {index_type}"
 

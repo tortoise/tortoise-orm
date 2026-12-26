@@ -7,7 +7,7 @@ import pytest
 
 from tortoise import fields
 from tortoise.contrib.postgres.fields import TSVectorField
-from tortoise.contrib.postgres.indexes import GinIndex
+from tortoise.contrib.postgres.indexes import GinIndex, PostgreSQLIndex
 from tortoise.fields.base import Field
 from tortoise.indexes import Index
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
@@ -266,6 +266,48 @@ def test_generate_rename_index_explicit() -> None:
 
     operations = OperationGenerator(old_state, new_state).generate()
     assert any(isinstance(op, RenameIndex) for op in operations)
+
+
+def test_generate_postgres_index_unique_and_nulls_not_distinct_diff() -> None:
+    Plain = make_model(
+        "Widget",
+        "widget",
+        {"indexes": (PostgreSQLIndex(fields=("name",)),)},
+        id=fields.IntField(pk=True),
+        name=fields.TextField(null=True),
+    )
+    Unique = make_model(
+        "Widget",
+        "widget",
+        {"indexes": (PostgreSQLIndex(fields=("name",), unique=True),)},
+        id=fields.IntField(pk=True),
+        name=fields.TextField(null=True),
+    )
+    UniqueNulls = make_model(
+        "Widget",
+        "widget",
+        {"indexes": (PostgreSQLIndex(fields=("name",), unique=True, nulls_not_distinct=True),)},
+        id=fields.IntField(pk=True),
+        name=fields.TextField(null=True),
+    )
+
+    plain_state = build_state("models", Plain)
+    unique_state = build_state("models", Unique)
+    unique_nulls_state = build_state("models", UniqueNulls)
+
+    for old_state, new_state, expected_unique, expected_nulls in [
+        (plain_state, unique_state, True, False),
+        (unique_state, unique_nulls_state, True, True),
+        (unique_nulls_state, unique_state, True, False),
+        (unique_state, plain_state, False, False),
+    ]:
+        operations = OperationGenerator(old_state, new_state).generate()
+        assert len(operations) == 2
+        assert isinstance(operations[0], RemoveIndex)
+        assert isinstance(operations[1], AddIndex)
+        assert isinstance(operations[1].index, PostgreSQLIndex)
+        assert operations[1].index.unique is expected_unique
+        assert operations[1].index.nulls_not_distinct is expected_nulls
 
 
 def test_generate_unique_together_constraints() -> None:
