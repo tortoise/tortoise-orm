@@ -37,6 +37,7 @@ from tortoise.migrations.operations import (
     RenameIndex,
     RenameModel,
     RunPython,
+    RunSQL,
     SQLOperation,
 )
 
@@ -434,6 +435,19 @@ class MigrationWriter:
             if operation.reverse_code is not None:
                 reverse_expr = render_value(operation.reverse_code, imports)
                 lines.append(f"{indent}    reverse_code={reverse_expr},")
+            if operation.atomic is not None:
+                lines.append(f"{indent}    atomic={operation.atomic!r},")
+            lines.append(f"{indent}),")
+            return lines
+        if isinstance(operation, RunSQL):
+            sql_expr = render_value(operation.sql, imports)
+            lines = [
+                f"{indent}ops.RunSQL(",
+                f"{indent}    sql={sql_expr},",
+            ]
+            if operation.reverse_sql is not None:
+                reverse_expr = render_value(operation.reverse_sql, imports)
+                lines.append(f"{indent}    reverse_sql={reverse_expr},")
             if operation.atomic is not None:
                 lines.append(f"{indent}    atomic={operation.atomic!r},")
             lines.append(f"{indent}),")

@@ -7,12 +7,29 @@ from tortoise.exceptions import ConfigurationError, ValidationError
 
 def test_max_length_missing():
     with pytest.raises(TypeError, match="missing 1 required positional argument: 'max_length'"):
-        fields.CharField()  # pylint: disable=E1120
+        fields.CharField()  # ty:ignore[no-matching-overload] # pylint: disable=E1120
 
 
 def test_max_length_bad():
     with pytest.raises(ConfigurationError, match="'max_length' must be >= 1"):
         fields.CharField(max_length=0)
+
+
+def test_shared_validators_list_is_not_modified():
+    def not_blank(value):
+        if not value.strip():
+            raise ValidationError("blank")
+
+    shared = [not_blank]
+    title = fields.CharField(max_length=100, validators=shared)
+    code = fields.CharField(max_length=3, validators=shared)
+
+    assert shared == [not_blank]
+    title.validate("a" * 100)
+    with pytest.raises(ValidationError):
+        title.validate("a" * 101)
+    with pytest.raises(ValidationError):
+        code.validate("a" * 4)
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,27 @@ from tortoise.log import db_client_logger
 
 T_conn = TypeVar("T_conn")  # Instance of client connection, such as: asyncpg.Connection()
 
+
+try:
+    from anyio import CancelScope
+
+    async def shield_call(func: Callable[[], Awaitable[Any]]) -> None:
+        """Run ``func`` in a shielded scope so cancellation is deferred until it completes."""
+
+        with CancelScope(shield=True):
+            await func()
+except ImportError:
+
+    async def shield_call(func: Callable[[], Awaitable[Any]]) -> None:
+        """Fallback for when ``anyio`` is unavailable; uses ``asyncio.shield``.
+
+        Unlike the anyio branch, the caller is not shielded and may receive
+        ``CancelledError`` before ``func`` finishes. Fine for single-await
+        rollback, not for multi-step cleanup that must run atomically.
+        """
+        await asyncio.shield(func())
+
+
 #: A callable returning a password, awaited first if it returns an awaitable.
 PasswordFactory: TypeAlias = Callable[[], "str | Awaitable[str]"]
 PasswordType: TypeAlias = "str | PasswordFactory | None"
@@ -31,7 +52,9 @@ async def resolve_password(password: PasswordType) -> str | None:
 
     :param password: A string, ``None``, or a sync/async callable returning a string.
     """
-    if callable(password):
+    if password is None:
+        return None
+    if not isinstance(password, str) and callable(password):
         resolved = password()
         if inspect.isawaitable(resolved):
             resolved = await resolved
@@ -308,7 +331,7 @@ class ConnectionWrapper(Generic[T_conn]):
     """Wraps the connections with a lock to facilitate safe concurrent access when using
     asyncio.gather, TaskGroup, or similar."""
 
-    __slots__ = ("connection", "_lock", "client")
+    __slots__ = ("_lock", "client", "connection")
 
     def __init__(self, lock: asyncio.Lock, client: BaseDBAsyncClient) -> None:
         self._lock: asyncio.Lock = lock
@@ -345,7 +368,7 @@ class TransactionContext:
 class TransactionContextPooled(TransactionContext):
     "A version of TransactionContext that uses a pool to acquire connections."
 
-    __slots__ = ("client", "connection_name", "token", "_pool_init_lock")
+    __slots__ = ("_pool_init_lock", "client", "connection_name", "token")
 
     def __init__(self, client: TransactionalDBClient, pool_init_lock: asyncio.Lock) -> None:
         self.client = client
@@ -409,7 +432,7 @@ class NestedTransactionContext(TransactionContext):
 class PoolConnectionWrapper(Generic[T_conn]):
     """Class to manage acquiring from and releasing connections to a pool."""
 
-    __slots__ = ("client", "connection", "_pool_init_lock")
+    __slots__ = ("_pool_init_lock", "client", "connection")
 
     def __init__(self, client: BaseDBAsyncClient, pool_init_lock: asyncio.Lock) -> None:
         self.client = client

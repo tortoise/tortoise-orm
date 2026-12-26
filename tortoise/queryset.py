@@ -71,7 +71,7 @@ class QuerySetSingle(Protocol[T_co]):
     # pylint: disable=W0104
     def __await__(self) -> Generator[Any, None, T_co]: ...  # pragma: nocoverage
 
-    def sql(self, params_inline=False) -> str: ...  # pragma: nocoverage
+    def sql(self, params_inline: bool = False) -> str: ...  # pragma: nocoverage
 
     def prefetch_related(
         self, *args: str | Prefetch
@@ -346,7 +346,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         return any(info.term.is_aggregate for info in annotation_info.values())
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         """
         Returns the SQL query that will be executed. By default, it will return the query with
         placeholders, but if you set `params_inline=True`, it will inline the parameters.
@@ -1134,7 +1134,9 @@ class QuerySet(AwaitableQuery[MODEL]):
         :raises FieldError: If the field to prefetch on is not a relation, or not found.
         """
         queryset = self._clone()
-        queryset._prefetch_map = {}
+        queryset._prefetch_map = {
+            field: set(relations) for field, relations in self._prefetch_map.items()
+        }
 
         for relation in args:
             if isinstance(relation, Prefetch):
@@ -2166,7 +2168,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         self._batch_size = batch_size
         self._queries: list[QueryBuilder] = []
 
-    def _make_queries(self) -> list[tuple[str, list[Any]]]:
+    def _make_queries(self, *, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
         if not self._objects or not self.fields:
             return []
         self._queries = []
@@ -2200,6 +2202,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                 query = query.set(field, case)
             query = query.where(pk.isin(pk_list))
             self._queries.append(query)
+        if params_inline:
+            return [(query.get_sql(), []) for query in self._queries]
         return [query.get_parameterized_sql() for query in self._queries]
 
     async def _execute_many(self, queries_with_params: list[tuple[str, list[Any]]]) -> int:
@@ -2213,9 +2217,9 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         queries = self._make_queries()
         return self._execute_many(queries).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
-        queries = self._make_queries()
+        queries = self._make_queries(params_inline=params_inline)
         return ";".join(sql for sql, _ in queries)
 
 
@@ -2420,7 +2424,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             insert_sql, insert_sql_all, effective_columns, effective_columns_all
         ).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
         self._executor = self._db.executor_class(model=self.model, db=self._db)
         self._objects = list(self._objects)
