@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from tortoise.backends.base.config_generator import expand_db_url, generate_config
@@ -686,3 +688,24 @@ def test_postgres_multi_host_invalid(db_url, message):
 def test_multi_host_only_for_postgres():
     res = expand_db_url("mysql://root@host1,host2:3307/test")
     assert res["credentials"]["host"] == "host1,host2"
+
+
+@pytest.mark.parametrize("scheme", ["asyncpg", "psycopg", "mysql", "mssql", "oracle"])
+@pytest.mark.parametrize(
+    "encoded, expected", [("my%20db", "my db"), ("a%2Fb", "a/b"), ("a+b", "a+b"), ("%252F", "%2F")]
+)
+def test_database_name_is_percent_decoded(scheme, encoded, expected):
+    credentials = expand_db_url(f"{scheme}://user:pass@host/{encoded}")["credentials"]
+    assert credentials["database"] == expected
+
+
+def test_database_name_is_percent_decoded_with_test_placeholder():
+    credentials = expand_db_url(r"asyncpg://user:pass@host/my%20db_\{\}", testing=True)[
+        "credentials"
+    ]
+    assert re.fullmatch(r"my db_[0-9a-f]{32}", credentials["database"])
+
+
+def test_sqlite_path_is_not_percent_decoded():
+    credentials = expand_db_url("sqlite://my%20db.sqlite3")["credentials"]
+    assert credentials["file_path"] == "my%20db.sqlite3"
