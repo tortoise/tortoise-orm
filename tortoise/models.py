@@ -1250,6 +1250,7 @@ class Model(metaclass=ModelMeta):
         """
         Refresh latest data from db. When this method is called without arguments
         all db fields of the model are updated to the values currently present in the database.
+        Fetched foreign key and one-to-one objects are dropped if they no longer match the key.
 
         .. code-block:: python3
 
@@ -1269,8 +1270,21 @@ class Model(metaclass=ModelMeta):
             qs = qs.only(*fields)
         obj = await qs.get(pk=self.pk)
 
-        for field in fields or self._meta.fields_db_projection:
+        refreshed = fields or self._meta.fields_db_projection
+        for field in refreshed:
             setattr(self, field, getattr(obj, field, None))
+
+        # Drop related objects that no longer match the refreshed keys.
+        for name in self._meta.fk_fields | self._meta.o2o_fields:
+            relation = cast(ForeignKeyFieldInstance, self._meta.fields_map[name])
+            source_field = cast(str, relation.source_field)
+            if source_field not in refreshed:
+                continue
+            cached = self.__dict__.get(f"_{name}")
+            to_field = relation.to_field_instance.model_field_name
+            cached_key = getattr(cached, to_field) if cached is not None else None
+            if cached_key != getattr(self, source_field):
+                self.__dict__.pop(f"_{name}", None)
 
     @classmethod
     def _choose_db(cls, for_write: bool = False) -> BaseDBAsyncClient:
