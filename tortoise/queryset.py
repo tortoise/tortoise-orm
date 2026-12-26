@@ -1278,9 +1278,7 @@ class QuerySet(AwaitableQuery[MODEL]):
                     ]
                 )
             except KeyError as e:
-                raise FieldError(
-                    f'Unknown field "{e.args[0]}" for model "{self.model.__name__}"'
-                ) from e
+                raise FieldError(f"Unknown field {e} for model {self.model.__name__!r}") from e
 
         else:
             # even though no data fields are selected, we need to let the executor know
@@ -1328,11 +1326,11 @@ class QuerySet(AwaitableQuery[MODEL]):
             try:
                 columns = [model._meta.fields_db_projection[field] for field in data_fields]
             except KeyError as e:
-                raise FieldError(f'Unknown field "{e.args[0]}" for model "{model.__name__}"') from e
+                raise FieldError(f"Unknown field {e} for model {model.__name__!r}") from e
             self.query = self.query.select(
                 *[
                     table[column].as_(self._make_related_column_alias(table, field))
-                    for field, column in zip(data_fields, columns)
+                    for field, column in zip(data_fields, columns, strict=True)
                 ]
             )
 
