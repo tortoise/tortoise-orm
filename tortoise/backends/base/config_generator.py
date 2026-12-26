@@ -251,6 +251,8 @@ def expand_db_url(db_url: str, testing: bool = False) -> dict:
     if testing and path:
         path = path.replace("\\{", "{").replace("\\}", "}")
         path = path.format(uuid.uuid4().hex)
+    if path and db_backend != "sqlite":
+        path = urlparse.unquote(path)
 
     vmap: dict = {}
     vmap.update(db["vmap"])

@@ -22,7 +22,7 @@ Tortoise supports specifying Database configuration in a URL form. The form is:
 
 :samp:`{DB_TYPE}://{USERNAME}:{PASSWORD}@{HOST}:{PORT}/{DB_NAME}?{PARAM1}=value&{PARAM2}=value`
 
-If password contains special characters it need to be URL encoded:
+If the username, password or database name contains special characters, it needs to be URL encoded:
 
 .. code-block::  python3
 
