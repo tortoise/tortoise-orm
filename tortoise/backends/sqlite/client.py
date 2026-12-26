@@ -285,8 +285,12 @@ class SqliteTransactionWrapper(SqliteClient, TransactionalDBClient):
         await self._connection.execute(f"RELEASE {self._savepoint}")
 
 
-def _gen_savepoint_name(_c=count()) -> str:
-    return f"tortoise_savepoint_{next(_c)}"
+# Shared across calls so savepoint names stay unique.
+_savepoint_counter = count()
+
+
+def _gen_savepoint_name() -> str:
+    return f"tortoise_savepoint_{next(_savepoint_counter)}"
 
 
 class SqliteClientWithRegexpSupport(SqliteClient):
