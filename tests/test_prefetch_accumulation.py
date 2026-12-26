@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
 from tests.testmodels import Event, Team, Tournament
@@ -34,6 +36,14 @@ async def test_prefetch_related_accumulates_strings_and_prefetches(db):
         .prefetch_related("tournament")
         .get()
     )
+    if TYPE_CHECKING:
+        from tortoise.fields import ManyToManyRelation
+
+        class ToAttrPrefetchEvent(Event):
+            teams: ManyToManyRelation[Team]
+
+        fetched = cast(ToAttrPrefetchEvent, fetched)
+
     assert fetched.tournament == tournament
     assert list(fetched.teams) == [team]
 
