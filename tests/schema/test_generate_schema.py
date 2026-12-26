@@ -1383,6 +1383,7 @@ CREATE INDEX "idx_index_gist_c807bf" ON "index" USING GIST ("gist");
 CREATE INDEX "idx_index_sp_gist_2c0bad" ON "index" USING SPGIST ("sp_gist");
 CREATE INDEX "idx_index_hash_cfe6b5" ON "index" USING HASH ("hash");
 CREATE INDEX "idx_index_partial_c5be6a" ON "index" ("partial") WHERE id = 1;
+CREATE UNIQUE INDEX "uq" ON "index" ("title") NULLS NOT DISTINCT;
 CREATE INDEX "idx_index_(TO_TSV_50a2c7" ON "index" USING GIN ((TO_TSVECTOR('english',(("title" || ' ') || "body"))));"""
         )
     finally:
@@ -1416,6 +1417,7 @@ CREATE INDEX IF NOT EXISTS "idx_index_gist_c807bf" ON "index" USING GIST ("gist"
 CREATE INDEX IF NOT EXISTS "idx_index_sp_gist_2c0bad" ON "index" USING SPGIST ("sp_gist");
 CREATE INDEX IF NOT EXISTS "idx_index_hash_cfe6b5" ON "index" USING HASH ("hash");
 CREATE INDEX IF NOT EXISTS "idx_index_partial_c5be6a" ON "index" ("partial") WHERE id = 1;
+CREATE UNIQUE INDEX IF NOT EXISTS "uq" ON "index" ("title") NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS "idx_index_(TO_TSV_50a2c7" ON "index" USING GIN ((TO_TSVECTOR('english',(("title" || ' ') || "body"))));"""
         )
     finally:
@@ -1889,6 +1891,7 @@ CREATE INDEX "idx_index_gist_c807bf" ON "index" USING GIST ("gist");
 CREATE INDEX "idx_index_sp_gist_2c0bad" ON "index" USING SPGIST ("sp_gist");
 CREATE INDEX "idx_index_hash_cfe6b5" ON "index" USING HASH ("hash");
 CREATE INDEX "idx_index_partial_c5be6a" ON "index" ("partial") WHERE id = 1;
+CREATE UNIQUE INDEX "uq" ON "index" ("title") NULLS NOT DISTINCT;
 CREATE INDEX "idx_index_(TO_TSV_50a2c7" ON "index" USING GIN ((TO_TSVECTOR('english',(("title" || ' ') || "body"))));"""
         )
     finally:
@@ -1922,35 +1925,8 @@ CREATE INDEX IF NOT EXISTS "idx_index_gist_c807bf" ON "index" USING GIST ("gist"
 CREATE INDEX IF NOT EXISTS "idx_index_sp_gist_2c0bad" ON "index" USING SPGIST ("sp_gist");
 CREATE INDEX IF NOT EXISTS "idx_index_hash_cfe6b5" ON "index" USING HASH ("hash");
 CREATE INDEX IF NOT EXISTS "idx_index_partial_c5be6a" ON "index" ("partial") WHERE id = 1;
+CREATE UNIQUE INDEX IF NOT EXISTS "uq" ON "index" ("title") NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS "idx_index_(TO_TSV_50a2c7" ON "index" USING GIN ((TO_TSVECTOR('english',(("title" || ' ') || "body"))));"""
-        )
-    finally:
-        await _teardown_tortoise()
-
-
-@pytest.mark.asyncio
-async def test_asyncpg_unique_index_nulls_not_distinct():
-    await _reset_tortoise()
-    try:
-        await _init_for_asyncpg("tests.schema.models_postgres_unique_index")
-        sql = get_schema_sql(connections.get("default"), safe=False)
-        assert (
-            'CREATE UNIQUE INDEX "uidx_customer_shop_id_c9ba87" ON "customer"'
-            ' ("shop_id", "phone_number", "deleted_at") NULLS NOT DISTINCT;' in sql
-        )
-    finally:
-        await _teardown_tortoise()
-
-
-@pytest.mark.asyncio
-async def test_psycopg_unique_index_nulls_not_distinct():
-    await _reset_tortoise()
-    try:
-        await _init_for_psycopg("tests.schema.models_postgres_unique_index")
-        sql = get_schema_sql(connections.get("default"), safe=False)
-        assert (
-            'CREATE UNIQUE INDEX "uidx_customer_shop_id_c9ba87" ON "customer"'
-            ' ("shop_id", "phone_number", "deleted_at") NULLS NOT DISTINCT;' in sql
         )
     finally:
         await _teardown_tortoise()

@@ -4,21 +4,15 @@ from typing import Any
 
 from pypika_tortoise.terms import Term
 
+from tortoise.exceptions import ConfigurationError
 from tortoise.expressions import Expression
 from tortoise.indexes import PartialIndex
 
 
 class PostgreSQLIndex(PartialIndex):
     """
-    Base class for PostgreSQL-specific indexes.
-
-    :param expressions: The expressions on which the index is desired.
-    :param fields: A tuple or list of field names on which the index is desired.
-    :param name: The name of the index.
-    :param condition: Optional WHERE condition for partial indexes.
-    :param unique: Whether the index should enforce uniqueness.
-    :param nulls_not_distinct: For unique indexes, treat NULL values as equal.
-    :raises ValueError: If params conflict.
+    :param unique: Create a unique index. PostgreSQL has these only for the default type, B-tree.
+    :param nulls_not_distinct: Treat NULLs in a unique index as equal. Needs PostgreSQL 15 or later.
     """
 
     def __init__(
@@ -33,31 +27,21 @@ class PostgreSQLIndex(PartialIndex):
         super().__init__(*expressions, fields=fields, name=name, condition=condition)
         self.unique = unique
         self.nulls_not_distinct = nulls_not_distinct
-
-    def get_sql(self, schema_generator, model, safe):
-        return schema_generator._get_index_sql(
-            model,
-            self.field_names,
-            safe,
-            index_name=self.name,
-            index_type=self.INDEX_TYPE,
-            extra=self.extra,
-            unique=self.unique,
-            nulls_not_distinct=self.nulls_not_distinct,
-        )
-
-    def describe(self) -> dict:
-        result = super().describe()
-        result["unique"] = self.unique
-        result["nulls_not_distinct"] = self.nulls_not_distinct
-        return result
+        if nulls_not_distinct and not unique:
+            raise ConfigurationError("nulls_not_distinct requires unique=True.")
+        if unique:
+            if self.INDEX_TYPE:
+                raise ConfigurationError(f"{type(self).__name__} cannot be unique.")
+            self.INDEX_TYPE = "UNIQUE"
+        if nulls_not_distinct:
+            self.extra = " NULLS NOT DISTINCT" + self.extra
 
     def deconstruct(self) -> tuple[str, list[Any], dict[str, Any]]:
         path, args, kwargs = super().deconstruct()
         if self.unique:
-            kwargs["unique"] = self.unique
+            kwargs["unique"] = True
         if self.nulls_not_distinct:
-            kwargs["nulls_not_distinct"] = self.nulls_not_distinct
+            kwargs["nulls_not_distinct"] = True
         return path, args, kwargs
 
 

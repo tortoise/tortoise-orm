@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- ``PostgreSQLIndex`` accepts ``unique`` and ``nulls_not_distinct`` (PostgreSQL 15 or later). (#2247)
+
 Fixed
 ^^^^^
 - Roll back a SQLite transaction when its ``COMMIT`` fails, for example with ``database is locked``. It used to stay open, so later writes on the connection could be lost. (#2496)
