@@ -281,23 +281,37 @@ class Prefetch:
         :param queryset: Custom QuerySet to use for prefetching.
         :raises OperationalError: If field does not exist in model.
         """
+        self._resolve_into(queryset.model, queryset._prefetch_map, queryset._prefetch_queries)
 
+    def _resolve_into(
+        self,
+        model: type[Model],
+        prefetch_map: dict[str, set[str | Prefetch]],
+        prefetch_queries: dict[str, list[tuple[str | None, QuerySet]]],
+    ) -> None:
+        """
+        Called internally to register this prefetch on a prefetch map and query list,
+        as used by ``QuerySet.prefetch_related()`` and ``Model.fetch_related()``.
+
+        :param model: Model the relation starts from.
+        :param prefetch_map: Map of first level relations to forwarded prefetches.
+        :param prefetch_queries: Map of first level relations to custom prefetch queries.
+        :raises OperationalError: If field does not exist in model.
+        """
         first_level_field, __, forwarded_prefetch = self.relation.partition("__")
-        if first_level_field not in queryset.model._meta.fetch_fields:
+        if first_level_field not in model._meta.fetch_fields:
             raise OperationalError(
-                f"relation {first_level_field} for {queryset.model._meta.db_table} not found"
+                f"relation {first_level_field} for {model._meta.db_table} not found"
             )
 
         if forwarded_prefetch:
-            if first_level_field not in queryset._prefetch_map:
-                queryset._prefetch_map[first_level_field] = set()
-            queryset._prefetch_map[first_level_field].add(
+            if first_level_field not in prefetch_map:
+                prefetch_map[first_level_field] = set()
+            prefetch_map[first_level_field].add(
                 Prefetch(forwarded_prefetch, self.queryset, to_attr=self.to_attr)
             )
         else:
-            queryset._prefetch_queries.setdefault(first_level_field, []).append(
-                (self.to_attr, self.queryset)
-            )
+            prefetch_queries.setdefault(first_level_field, []).append((self.to_attr, self.queryset))
 
 
 def get_json_filter_operator(

@@ -743,9 +743,15 @@ class BaseExecutor:
 
         return instance_list
 
-    async def fetch_for_list(self, instance_list: Iterable[Model], *args: str) -> Iterable[Model]:
+    async def fetch_for_list(
+        self, instance_list: Iterable[Model], *args: str | Prefetch
+    ) -> Iterable[Model]:
         self.prefetch_map = {}
         for relation in args:
+            if not isinstance(relation, str):
+                relation._resolve_into(self.model, self.prefetch_map, self._prefetch_queries)
+                continue
+
             first_level_field, __, forwarded_prefetch = relation.partition("__")
             if first_level_field not in self.model._meta.fetch_fields:
                 raise OperationalError(

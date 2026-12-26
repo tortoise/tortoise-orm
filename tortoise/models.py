@@ -1236,7 +1236,15 @@ class Model(metaclass=ModelMeta):
 
             User.fetch_related("emails", "manager")
 
-        :param args: The related fields that should be fetched.
+        Pass a :class:`~tortoise.query_utils.Prefetch` object to fetch a relation with a
+        custom QuerySet, for example one from a manager other than the default one:
+
+        .. code-block:: python3
+
+            await control.fetch_related(Prefetch("user", queryset=User.all_objects.all()))
+
+        :param args: The related fields that should be fetched,
+            as names or ``Prefetch`` objects.
         :param using_db: Specific DB connection to use instead of default bound
         """
         db = using_db or self._choose_db()
@@ -1668,7 +1676,7 @@ class Model(metaclass=ModelMeta):
         Fetches related models for provided list of Model objects.
 
         :param instance_list: List of Model objects to fetch relations for.
-        :param args: Relation names to fetch.
+        :param args: Relation names or ``Prefetch`` objects to fetch.
         :param using_db: DO NOT USE
         """
         db = using_db or cls._choose_db()
