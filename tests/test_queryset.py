@@ -1280,6 +1280,19 @@ async def test_union_chained(db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("first_all, last_all, expected", [(False, True, 3), (True, False, 1)])
+async def test_union_chained_mixed_operators(db, first_all, last_all, expected):
+    tournament = await Tournament.create(name="T1")
+    qs = Tournament.filter(pk=tournament.pk).only("id", "name")
+    first = qs.union(qs, all=first_all)
+    combined = first.union(qs, qs, all=last_all)
+
+    assert list(await combined) == [tournament] * expected
+    assert await combined.count() == expected
+    assert await first.count() == (2 if first_all else 1)
+
+
+@pytest.mark.asyncio
 async def test_union_count(db):
     await Tournament.create(name="T1")
     await Reporter.create(name="R1")

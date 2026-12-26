@@ -648,6 +648,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         Return the union of QuerySets.
 
         :param other_qs: Another QuerySet(s) to union with.
+        :param all: Use UNION ALL for each QuerySet added by this call.
         :return: A new UnionQuery representing the union of both QuerySets.
         """
         return UnionQuery(self.model, self._db, self, *other_qs, all=all)  # type: ignore[arg-type]
@@ -2472,7 +2473,6 @@ class UnionCountQuery(AwaitableQuery):
 
 class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
     __slots__ = (
-        "_all",
         "_db",
         "_limit",
         "_models",
@@ -2480,6 +2480,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         "_orderings",
         "_qs",
         "_selects",
+        "_union_all",
         "_union_query",
         "model",
         "query",
@@ -2502,7 +2503,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         self._selects: list[str] = []
         self._db = db
         self._qs = querysets
-        self._all = all
+        self._union_all = (all,) * len(querysets)
         self._orderings: list[tuple[str, Order]] | None = None
         self._limit: int | None = None
         self._offset: int | None = None
@@ -2517,7 +2518,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
     def _make_query(self) -> None:
         self._union_query = None
-        for qs in self._qs:
+        for qs, use_all in zip(self._qs, self._union_all, strict=True):
             if qs._annotations:
                 raise ParamsError("Union queries do not support annotations")
             model_annotations = {
@@ -2535,7 +2536,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                     raise ParamsError("Union queries must have the same select fields")
                 self._union_query = (
                     self._union_query.union_all(qs.query)
-                    if self._all
+                    if use_all
                     else self._union_query.union(qs.query)
                 )
 
@@ -2587,7 +2588,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         union._selects = self._selects
         union._db = self._db
         union._qs = self._qs
-        union._all = self._all
+        union._union_all = self._union_all
         union._orderings = self._orderings
         union._limit = self._limit
         union._offset = self._offset
@@ -2605,12 +2606,13 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         Return the union of QuerySets.
 
         :param other_qs: Another QuerySet(s) to union with.
+        :param all: Use UNION ALL for each QuerySet added by this call.
         :return: A new UnionQuery representing the union of all QuerySets.
         """
         union = self._clone()
         union._models = {*union._models, *(qs.model for qs in other_qs)}
         union._qs = union._qs + other_qs
-        union._all = union._all or all
+        union._union_all += (all,) * len(other_qs)
         return union
 
     def order_by(self, *orderings: str) -> UnionQuery[MODEL]:
