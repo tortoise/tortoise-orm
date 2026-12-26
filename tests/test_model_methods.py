@@ -585,10 +585,26 @@ async def test_clone_with_pk(tournament_model):
     mdl2 = mdl.clone(pk=8888)
     assert mdl2.pk == 8888
     await mdl2.save()
-    assert mdl2.pk != mdl.pk
+    assert mdl2.pk == 8888
     await mdl2.save()
     mdls = list(await Tournament.all())
     assert len(mdls) == 2
+
+
+@pytest.mark.asyncio
+async def test_clone_generated_int_pk(db):
+    original = await IntFields.create(intnum=42)
+    explicit = original.clone(pk=50)
+    await explicit.save()
+    assert explicit.pk == 50
+    assert (await IntFields.get(pk=50)).intnum == original.intnum
+
+    generated = explicit.clone()
+    assert generated.pk is None
+    await generated.save()
+    assert generated.pk is not None
+    assert generated.pk not in (original.pk, explicit.pk)
+    assert await IntFields.exists(pk=generated.pk)
 
 
 @pytest.mark.asyncio

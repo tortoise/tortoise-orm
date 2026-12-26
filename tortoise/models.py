@@ -960,8 +960,10 @@ class Model(metaclass=ModelMeta):
                 )
             else:
                 obj.pk = None
+                obj._custom_generated_pk = False
         else:
             obj.pk = pk
+            obj._custom_generated_pk = pk is not None and bool(self._meta.pk.generated)
         obj._saved_in_db = False
         return obj
 
