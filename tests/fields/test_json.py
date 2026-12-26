@@ -75,6 +75,14 @@ async def test_error(db):
 
 
 @pytest.mark.asyncio
+async def test_invalid_utf8_bytes(db):
+    with pytest.raises(FieldError) as exc:
+        await testmodels.JSONFields.create(data=b"\xff")
+
+    assert isinstance(exc.value.__cause__, ValueError)
+
+
+@pytest.mark.asyncio
 async def test_update(db):
     """Test JSON field update."""
     obj0 = await testmodels.JSONFields.create(data={"some": ["text", 3]})
