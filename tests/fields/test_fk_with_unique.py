@@ -133,7 +133,7 @@ async def test_student__unfetched_contains(db):
 
 
 @pytest.mark.asyncio
-async def test_stduent__unfetched_iter(db):
+async def test_student__unfetched_iter(db):
     school = await testmodels.School.create(id=1024, name="School1")
     with pytest.raises(
         NoValuesFetched,

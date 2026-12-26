@@ -351,7 +351,7 @@ The ``filter`` option allows you to filter the JSON object by its keys and value
 
 In PostgreSQL and MySQL and SQLite, you can use ``posix_regex`` to make comparisons using POSIX regular expressions:
 On PostgreSQL, this uses the ``~`` operator, on MySQL and SQLite it uses the ``REGEXP`` operator.
-PostgreSQL and SQLite also support ``iposix_regex``, which makes case insensive comparisons.
+PostgreSQL and SQLite also support ``iposix_regex``, which makes case insensitive comparisons.
 
 
 .. code-block:: python3

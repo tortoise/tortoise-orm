@@ -66,10 +66,11 @@ async def run():
     Tournament_Pydantic = pydantic_model_creator(Tournament)
     Team_Pydantic = pydantic_model_creator(Team)
 
-    # print(Event_Pydantic_List.schema_json(indent=4))
-    # print(Event_Pydantic.schema_json(indent=4))
-    # print(Tournament_Pydantic.schema_json(indent=4))
-    # print(Team_Pydantic.schema_json(indent=4))
+    # import json
+    # print(json.dumps(Event_Pydantic_List.model_json_schema(), indent=4))
+    # print(json.dumps(Event_Pydantic.model_json_schema(), indent=4))
+    # print(json.dumps(Tournament_Pydantic.model_json_schema(), indent=4))
+    # print(json.dumps(Team_Pydantic.model_json_schema(), indent=4))
 
     tournament = await Tournament.create(name="New Tournament")
     tournament2 = await Tournament.create(name="Old Tournament")

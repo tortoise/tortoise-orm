@@ -8,6 +8,8 @@ Here we introduce:
 * Simple serialisation with both .model_dump() and .model_dump_json()
 """
 
+import json
+
 from tortoise import Tortoise, fields, run_async
 from tortoise.contrib.pydantic import pydantic_model_creator
 from tortoise.models import Model
@@ -26,7 +28,7 @@ class Tournament(Model):
 
 Tournament_Pydantic = pydantic_model_creator(Tournament)
 # Print JSON-schema
-print(Tournament_Pydantic.schema_json(indent=4))
+print(json.dumps(Tournament_Pydantic.model_json_schema(), indent=4))
 
 
 async def run():

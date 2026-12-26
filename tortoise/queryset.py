@@ -30,11 +30,13 @@ from tortoise.fields.relational import (
     RelationalField,
 )
 from tortoise.query_utils import (
+    MAX_IDENTIFIER_BYTES,
     Prefetch,
     QueryModifier,
     TableCriterionTuple,
     expand_lookup_expression,
     get_joins_for_related_field,
+    truncate_identifier,
 )
 from tortoise.router import router
 from tortoise.utils import chunk
@@ -69,7 +71,7 @@ class QuerySetSingle(Protocol[T_co]):
     # pylint: disable=W0104
     def __await__(self) -> Generator[Any, None, T_co]: ...  # pragma: nocoverage
 
-    def sql(self, params_inline=False) -> str: ...  # pragma: nocoverage
+    def sql(self, params_inline: bool = False) -> str: ...  # pragma: nocoverage
 
     def prefetch_related(
         self, *args: str | Prefetch
@@ -344,7 +346,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         return any(info.term.is_aggregate for info in annotation_info.values())
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         """
         Returns the SQL query that will be executed. By default, it will return the query with
         placeholders, but if you set `params_inline=True`, it will inline the parameters.
@@ -382,6 +384,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         "_prefetch_map",
         "_prefetch_queries",
         "_raise_does_not_exist",
+        "_related_alias_map",
         "_select_for_update",
         "_select_for_update_no_key",
         "_select_for_update_nowait",
@@ -418,6 +421,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         self._select_related_idx: list[
             tuple[type[Model], int, Table | str, type[Model], Iterable[str | None]]
         ] = []  # format with: model,idx,model_name,parent_model
+        self._related_alias_map: dict[str, str] = {}
         self._force_indexes: set[str] = set()
         self._use_indexes: set[str] = set()
 
@@ -452,6 +456,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._select_for_update_no_key = self._select_for_update_no_key
         queryset._select_related = self._select_related
         queryset._select_related_idx = self._select_related_idx
+        queryset._related_alias_map = copy(self._related_alias_map)
         queryset._force_indexes = self._force_indexes
         queryset._use_indexes = self._use_indexes
         return queryset
@@ -1188,6 +1193,20 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._db = _db if _db else queryset._db
         return queryset
 
+    def _make_related_column_alias(self, table: Table, field_name: str) -> str:
+        table_name = table.get_table_name()
+        alias = f"{table_name}.{field_name}"
+        if len(alias.encode("utf-8")) <= MAX_IDENTIFIER_BYTES:
+            return alias
+        # Keep "." in the shortened alias so it stays distinct from base column names.
+        short_alias = truncate_identifier(alias, separator=".")
+        counter = 0
+        while short_alias in self._related_alias_map:
+            counter += 1
+            short_alias = truncate_identifier(f"{alias}#{counter}", separator=".")
+        self._related_alias_map[short_alias] = field_name
+        return short_alias
+
     def _join_select_related(self, lookup_expression: str) -> tuple[type[Model], Table]:
         fields = expand_lookup_expression(self.model, lookup_expression)
         model = self.model
@@ -1213,12 +1232,14 @@ class QuerySet(AwaitableQuery[MODEL]):
             model = field.related_model
             if append_item not in self._select_related_idx:
                 self._select_related_idx.append(append_item)
-            self.query = self.query.select(
-                *[
-                    table[related_field].as_(f"{table.get_table_name()}.{related_field}")
-                    for related_field in related_fields
-                ]
-            )
+                self.query = self.query.select(
+                    *[
+                        table[related_field].as_(
+                            self._make_related_column_alias(table, related_field)
+                        )
+                        for related_field in related_fields
+                    ]
+                )
         return model, table
 
     def _resolve_only(self, only_lookup_expressions: tuple[str, ...]) -> None:
@@ -1303,12 +1324,16 @@ class QuerySet(AwaitableQuery[MODEL]):
                 )
                 added_paths.add(path)
             self.query = self.query.select(
-                *[table[field].as_(f"{table.get_table_name()}.{field}") for field in data_fields]
+                *[
+                    table[field].as_(self._make_related_column_alias(table, field))
+                    for field in data_fields
+                ]
             )
 
     def _make_query(self) -> None:
         # clean tmp records first
         self._select_related_idx = []
+        self._related_alias_map = {}
         self._joined_tables = []
         table = self.model._meta.basetable
         if self._fields_for_select:
@@ -1374,6 +1399,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             prefetch_map=self._prefetch_map,
             prefetch_queries=self._prefetch_queries,
             select_related_idx=self._select_related_idx,  # type: ignore
+            related_alias_map=self._related_alias_map,
         ).execute_select(
             *self.query.get_parameterized_sql(),
             custom_fields=list(self._annotations.keys()),
@@ -2140,7 +2166,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         self._batch_size = batch_size
         self._queries: list[QueryBuilder] = []
 
-    def _make_queries(self) -> list[tuple[str, list[Any]]]:
+    def _make_queries(self, *, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
         if not self._objects or not self.fields:
             return []
         self._queries = []
@@ -2174,6 +2200,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                 query = query.set(field, case)
             query = query.where(pk.isin(pk_list))
             self._queries.append(query)
+        if params_inline:
+            return [(query.get_sql(), []) for query in self._queries]
         return [query.get_parameterized_sql() for query in self._queries]
 
     async def _execute_many(self, queries_with_params: list[tuple[str, list[Any]]]) -> int:
@@ -2187,9 +2215,9 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         queries = self._make_queries()
         return self._execute_many(queries).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
-        queries = self._make_queries()
+        queries = self._make_queries(params_inline=params_inline)
         return ";".join(sql for sql, _ in queries)
 
 
@@ -2394,7 +2422,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             insert_sql, insert_sql_all, effective_columns, effective_columns_all
         ).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
         self._executor = self._db.executor_class(model=self.model, db=self._db)
         self._objects = list(self._objects)
