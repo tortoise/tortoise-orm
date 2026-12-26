@@ -13,6 +13,18 @@ Unreleased
 Fixed
 ^^^^^
 - Aggregates of ``Length()``, e.g. ``Sum(Length("name"))``, now return a number instead of a string in ``values()`` and ``values_list()``, and ``Length()`` can be added to an integer field.
+- ``.offset()`` without ``.limit()`` no longer stops at 1,000,000 rows on SQLite and MySQL. Later rows were silently left out, and ``.count()`` returned at most 1,000,000. (#2516)
+- ``.only()`` with a field of a related model that has a ``source_field`` (e.g. ``.only("fk__chars")``) no longer fails with a missing column. Unknown fields of related models now raise ``FieldError`` before the query runs. (#2505)
+- MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
+- ``prefetch_related()`` now adds its lookups to the ones the queryset already has instead of replacing them, so chained calls no longer drop earlier relations. (#2429)
+- ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)
+- Negative ``timedelta`` values passed to ``tortoise.converters.escape_timedelta`` (e.g. a ``TimeField`` ``db_default`` on MySQL) are now rendered correctly; ``timedelta(minutes=-30)`` used to become ``'-1:30:00'`` instead of ``'-00:30:00'``. (#2472)
+- SQLite schema defaults for datetime/time now match the runtime storage format (space separator, six-digit microseconds), fixing string comparison mismatches. (#2275)
+- Roll back a SQLite transaction when its ``COMMIT`` fails, for example with ``database is locked``. It used to stay open, so later writes on the connection could be lost. (#2496)
+- Fixed ``bulk_update(...).sql(params_inline=True)`` returning placeholders instead of inline values in ``CASE`` expressions and filters. (#2471)
+- Fields no longer modify the list passed as ``validators``. Sharing one list between several ``CharField`` made each of them enforce the smallest ``max_length``. (#2495)
+- ``pydantic_model_creator`` models with a ``CharEnumField`` no longer raise ``TypeError`` on every value when the enum isn't a ``str`` subclass. (#2499)
+- Roll back the explicit transaction in ``execute_many()`` on ``BaseException`` (including ``asyncio.CancelledError``) with ``shield_call()`` across the SQLite, asyncpg, MySQL, and ODBC backends. (#2469)
 - Filters on a related model's field (e.g. ``tournament__desc``) no longer use an annotation of the queryset with the same name (``desc``), which could return, update or delete the wrong rows. (#2486)
 - Raise ``ConfigurationError`` when a ``ManyToManyField`` without ``through`` defaults to the through table of another field of the model, instead of silently mixing their rows. To keep an existing shared table, set the same ``through`` on both fields. (#2482)
 - ``Meta.constraints`` (``UniqueConstraint`` / ``CheckConstraint``) are now emitted in ``CREATE TABLE`` by ``migrate`` and ``generate_schemas``. MySQL ``add_constraint`` honors the constraint ``name``. (#2473)

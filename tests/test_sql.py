@@ -19,7 +19,7 @@ def sql_context(db):
 
 
 def test_filter(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = CharPkModel.all().filter(id="123").sql()
     if dialect == "mysql":
         expected = "SELECT `id` FROM `charpkmodel` WHERE `id`=%s"
@@ -35,7 +35,7 @@ def test_filter(sql_context):
 
 
 def test_filter_with_limit_offset(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = CharPkModel.all().filter(id="123").limit(10).offset(0).sql()
     if dialect == "mysql":
         expected = "SELECT `id` FROM `charpkmodel` WHERE `id`=%s LIMIT %s OFFSET %s"
@@ -53,7 +53,7 @@ def test_filter_with_limit_offset(sql_context):
 
 
 def test_group_by(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, _is_psycopg = sql_context
     sql = IntFields.all().group_by("intnum").values("intnum").sql()
     if dialect == "mysql":
         expected = "SELECT `intnum` `intnum` FROM `intfields` GROUP BY `intnum`"
@@ -63,7 +63,7 @@ def test_group_by(sql_context):
 
 
 def test_annotate(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = CharPkModel.all().annotate(id_plus_one=Concat(F("id"), "_postfix")).sql()
     if dialect == "mysql":
         expected = "SELECT `id`,CONCAT(`id`,%s) `id_plus_one` FROM `charpkmodel`"
@@ -78,7 +78,7 @@ def test_annotate(sql_context):
 
 
 def test_annotate_concat_fields(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, _is_psycopg = sql_context
     sql = CharPkModel.all().annotate(id_double=Concat(F("id"), F("id"))).sql()
     if dialect == "mysql":
         expected = "SELECT `id`,CONCAT(`id`,`id`) `id_double` FROM `charpkmodel`"
@@ -90,7 +90,7 @@ def test_annotate_concat_fields(sql_context):
 
 
 def test_annotate_coalesce_field_expression(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, _is_psycopg = sql_context
     sql = IntFields.all().annotate(num=Coalesce("intnum", F("intnum_null"))).values("num").sql()
     if dialect == "mysql":
         expected = "SELECT COALESCE(`intnum`,`intnum_null`) `num` FROM `intfields`"
@@ -102,7 +102,7 @@ def test_annotate_coalesce_field_expression(sql_context):
 
 
 def test_annotate_function_join_expression(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, _dialect, _is_psycopg = sql_context
     qset = Event.all().annotate(full_name=Concat("name", F("tournament__name"))).values("full_name")
     sql = qset.sql()
     join_match = (
@@ -120,7 +120,7 @@ def test_annotate_function_join_expression(sql_context):
 
 
 def test_values(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.filter(intnum=1).values("intnum").sql()
     if dialect == "mysql":
         expected = "SELECT `intnum` `intnum` FROM `intfields` WHERE `intnum`=%s"
@@ -135,7 +135,7 @@ def test_values(sql_context):
 
 
 def test_values_list(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.filter(intnum=1).values_list("intnum").sql()
     if dialect == "mysql":
         expected = "SELECT `intnum` `0` FROM `intfields` WHERE `intnum`=%s"
@@ -150,7 +150,7 @@ def test_values_list(sql_context):
 
 
 def test_exists(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.filter(intnum=1).exists().sql()
     if dialect == "mysql":
         expected = "SELECT 1 FROM `intfields` WHERE `intnum`=%s LIMIT %s"
@@ -167,7 +167,7 @@ def test_exists(sql_context):
 
 
 def test_count(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.all().filter(intnum=1).count().sql()
     if dialect == "mysql":
         expected = "SELECT COUNT(*) FROM `intfields` WHERE `intnum`=%s"
@@ -182,7 +182,7 @@ def test_count(sql_context):
 
 
 def test_update(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.filter(intnum=2).update(intnum=1).sql()
     if dialect == "mysql":
         expected = "UPDATE `intfields` SET `intnum`=%s WHERE `intnum`=%s"
@@ -197,7 +197,7 @@ def test_update(sql_context):
 
 
 def test_delete(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.filter(intnum=2).delete().sql()
     if dialect == "mysql":
         expected = "DELETE FROM `intfields` WHERE `intnum`=%s"
@@ -213,7 +213,7 @@ def test_delete(sql_context):
 
 @pytest.mark.asyncio
 async def test_bulk_update(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     obj1 = await IntFields.create(intnum=1)
     obj2 = await IntFields.create(intnum=2)
     obj1.intnum = obj1.intnum + 1
@@ -232,9 +232,45 @@ async def test_bulk_update(sql_context):
     assert sql == expected
 
 
+@pytest.mark.parametrize(
+    "batch_size,expected_template",
+    [
+        pytest.param(
+            None,
+            [
+                'UPDATE "intfields" SET "intnum"=CASE WHEN "id"=11 THEN {} WHEN "id"=22 THEN {} END WHERE "intnum">=100 AND "id" IN (11,22)'
+            ],
+            id="batch_size=None",
+        ),
+        pytest.param(
+            1,
+            [
+                'UPDATE "intfields" SET "intnum"=CASE WHEN "id"=11 THEN {} END WHERE "intnum">=100 AND "id" IN (11)',
+                'UPDATE "intfields" SET "intnum"=CASE WHEN "id"=22 THEN {} END WHERE "intnum">=100 AND "id" IN (22)',
+            ],
+            id="batch_size=1",
+        ),
+    ],
+)
+def test_bulk_update_params_inline(sql_context, batch_size, expected_template):
+    _, dialect, _ = sql_context
+    objects = [IntFields(id=11, intnum=101), IntFields(id=22, intnum=202)]
+    query = IntFields.filter(intnum__gte=100).bulk_update(
+        objects, fields=["intnum"], batch_size=batch_size
+    )
+
+    sql = query.sql(params_inline=True)
+    format_value = "CAST({} AS INT)".format if dialect == "postgres" else str
+    tpl = ";".join(expected_template)
+    if dialect == "mysql":
+        tpl = tpl.replace('"', "`")
+    expected = tpl.format(format_value(101), format_value(202))
+    assert sql == expected
+
+
 @pytest.mark.asyncio
 async def test_bulk_update_multiple_fields(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     obj1 = await IntFields.create(intnum=1, intnum_null=10)
     obj2 = await IntFields.create(intnum=2, intnum_null=20)
     obj1.intnum, obj1.intnum_null = 3, 30
@@ -282,7 +318,7 @@ async def test_bulk_update_multiple_fields(sql_context):
 
 @pytest.mark.asyncio
 async def test_bulk_update_multiple_fields_batch_size(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     obj1 = await IntFields.create(intnum=1, intnum_null=10)
     obj2 = await IntFields.create(intnum=2, intnum_null=20)
     obj1.intnum, obj1.intnum_null = 3, 30
@@ -328,7 +364,7 @@ async def test_bulk_update_multiple_fields_batch_size(sql_context):
 
 @pytest.mark.asyncio
 async def test_bulk_create_autogenerated_pk(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.bulk_create(
         [IntFields(intnum=1, intnum_null=2), IntFields(intnum=3, intnum_null=4)]
     ).sql()
@@ -350,7 +386,7 @@ async def test_bulk_create_autogenerated_pk(sql_context):
 
 @pytest.mark.asyncio
 async def test_bulk_create_specified_pk(sql_context):
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, is_psycopg = sql_context
     sql = IntFields.bulk_create([IntFields(id=1, intnum=1), IntFields(id=2, intnum=2)]).sql()
     if dialect == "mysql":
         expected = "INSERT INTO `intfields` (`id`,`intnum`,`intnum_null`) VALUES (%s,%s,%s)"
@@ -366,7 +402,7 @@ async def test_bulk_create_specified_pk(sql_context):
 
 def test_m2m_filter_two_relations_same_target_produces_aliased_joins(sql_context):
     """Filtering on two M2M relations to the same target table should produce distinct aliased JOINs."""
-    db, dialect, is_psycopg = sql_context
+    _db, dialect, _is_psycopg = sql_context
     sql = Drink.filter(flavors__name="vanilla", toppings__name="mint").sql()
 
     if dialect == "mysql":

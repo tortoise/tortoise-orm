@@ -6,6 +6,8 @@ Here we introduce:
 * Default sorting is honoured
 """
 
+import json
+
 from tortoise import Tortoise, fields, run_async
 from tortoise.contrib.pydantic import pydantic_queryset_creator
 from tortoise.models import Model
@@ -30,7 +32,7 @@ class Tournament(Model):
 # Create a list of models for population from a queryset.
 Tournament_Pydantic_List = pydantic_queryset_creator(Tournament)
 # Print JSON-schema
-print(Tournament_Pydantic_List.schema_json(indent=4))
+print(json.dumps(Tournament_Pydantic_List.model_json_schema(), indent=4))
 
 
 async def run():

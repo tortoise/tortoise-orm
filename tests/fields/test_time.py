@@ -1,6 +1,7 @@
 import contextlib
 import os
 import time as stdlib_time
+from asyncio import sleep
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_timezone
@@ -10,7 +11,6 @@ from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfoNotFoundError
 
 import pytest
-from anyio import sleep
 from iso8601 import ParseError
 
 from tests import testmodels
