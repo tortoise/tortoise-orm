@@ -203,6 +203,16 @@ async def test_offset_negative(db, intfields_data):
         await IntFields.all().offset(-10)
 
 
+@requireCapability(dialect="sqlite")
+@pytest.mark.asyncio
+async def test_offset_without_limit_on_large_table(db):
+    await connections.get("models").execute_query(
+        "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1000002)"
+        " INSERT INTO intfields (intnum) SELECT n FROM seq"
+    )
+    assert await IntFields.all().offset(1).count() == 1_000_001
+
+
 @pytest.mark.asyncio
 async def test_slicing_start_and_stop(db, intfields_data):
     sliced_queryset = IntFields.all().order_by("intnum")[1:5]
