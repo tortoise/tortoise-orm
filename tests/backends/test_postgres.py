@@ -5,6 +5,7 @@ Test some PostgreSQL-specific features
 import json
 import os
 import ssl
+import uuid
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -13,6 +14,7 @@ import yaml
 from tests.testmodels import Tournament
 from tortoise import Tortoise, connections
 from tortoise.backends.base.config_generator import generate_config
+from tortoise.context import TortoiseContext
 from tortoise.contrib.test import requireCapability
 from tortoise.exceptions import OperationalError, UnSupportedError
 
@@ -147,6 +149,41 @@ async def test_application_name(db_isolated):
     finally:
         if Tortoise._inited:
             await Tortoise._drop_databases()
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("named_like_user", [False, True])
+async def test_create_drop_db_without_default_database(db_isolated, monkeypatch, named_like_user):
+    """
+    Regression test for https://github.com/tortoise/tortoise-orm/issues/1973
+    """
+    monkeypatch.delenv("PGDATABASE", raising=False)
+    db_config, _, _ = _get_db_config()
+    credentials = db_config["connections"]["models"]["credentials"]
+    user = f"test_role_{uuid.uuid4().hex}"
+    database = user if named_like_user else f"test_{uuid.uuid4().hex}"
+    # The timeout keeps a failure from hanging for long with psycopg
+    credentials.update(user=user, password="secret", database=database, timeout=5)
+
+    admin = db_isolated.db()
+    await admin.execute_script(f"CREATE ROLE \"{user}\" LOGIN CREATEDB PASSWORD 'secret'")
+    try:
+        async with TortoiseContext():
+            await Tortoise.init(db_config, _create_db=True)
+            _, res = await connections.get("models").execute_query("SELECT current_database()")
+            assert res[0]["current_database"] == database
+            await Tortoise._drop_databases()
+
+        _, res = await admin.execute_query(
+            f"SELECT datname FROM pg_database WHERE datname = '{database}'"  # nosec
+        )
+        assert not res
+    finally:
+        try:
+            await admin.execute_script(f'DROP DATABASE IF EXISTS "{database}"')
+        finally:
+            await admin.execute_script(f'DROP ROLE "{user}"')
 
 
 def _get_query_plan(result: list):

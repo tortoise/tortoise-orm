@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
@@ -72,7 +73,10 @@ class AsyncpgDBClient(BasePostgresClient):
         }
         try:
             # asyncpg resolves a callable password itself, once per new connection
-            self._pool = await self.create_pool(password=self.password, **self._template)
+            if with_db:
+                self._pool = await self.create_pool(password=self.password, **self._template)
+            else:
+                self._pool = await self._create_default_db_pool()
             await self._post_connect()
             self.log.debug("Created connection pool %s with params: %s", self._pool, self._template)
         except asyncpg.InvalidCatalogNameError as ex:
@@ -82,6 +86,16 @@ class AsyncpgDBClient(BasePostgresClient):
             else:
                 msg += f"default database. Verify environment PGDATABASE. Exception: {ex}"
             raise DBConnectionError(msg) from ex
+
+    async def _create_default_db_pool(self) -> asyncpg.Pool:
+        """Connect to ``postgres``, or to the driver's default database if that is refused."""
+        if not os.getenv("PGDATABASE"):
+            try:
+                self._template["database"] = "postgres"
+                return await self.create_pool(password=self.password, **self._template)
+            except asyncpg.PostgresError:
+                self._template["database"] = None
+        return await self.create_pool(password=self.password, **self._template)
 
     async def create_pool(self, **kwargs) -> asyncpg.Pool:
         return await asyncpg.create_pool(None, **kwargs)

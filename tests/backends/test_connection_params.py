@@ -455,6 +455,69 @@ async def test_psycopg_ssl_conflicts_with_sslmode(query):
     create_pool.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pgdatabase,expected", [(None, ["postgres", None]), ("mydb", [None])])
+async def test_asyncpg_default_database(monkeypatch, pgdatabase, expected):
+    try:
+        import asyncpg
+
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient
+    except ImportError:
+        pytest.skip("asyncpg not installed")
+
+    def refuse_postgres(*args, **kwargs):
+        if kwargs["database"] == "postgres":
+            raise asyncpg.InsufficientPrivilegeError("permission denied")
+        return MagicMock()
+
+    monkeypatch.delenv("PGDATABASE", raising=False)
+    if pgdatabase:
+        monkeypatch.setenv("PGDATABASE", pgdatabase)
+    client = AsyncpgDBClient(connection_name="models", host="h1")
+    with patch(
+        "tortoise.backends.asyncpg.client.asyncpg.create_pool",
+        new=AsyncMock(side_effect=refuse_postgres),
+    ) as create_pool:
+        await client.create_connection(with_db=False)
+
+    assert [call.kwargs["database"] for call in create_pool.await_args_list] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pgdatabase,expected", [(None, ["postgres", None]), ("mydb", [None])])
+async def test_psycopg_default_database(monkeypatch, pgdatabase, expected):
+    try:
+        import psycopg
+
+        from tortoise.backends.psycopg.client import PsycopgClient
+    except ImportError:
+        pytest.skip("psycopg not installed")
+
+    def refuse_postgres(*args, **kwargs):
+        if kwargs.get("dbname") == "postgres":
+            raise psycopg.OperationalError("permission denied")
+        return MagicMock()
+
+    monkeypatch.delenv("PGDATABASE", raising=False)
+    if pgdatabase:
+        monkeypatch.setenv("PGDATABASE", pgdatabase)
+    client = PsycopgClient(connection_name="models", host="h1")
+    with (
+        patch.object(PsycopgClient, "create_pool", new=AsyncMock()) as create_pool,
+        patch.object(PsycopgClient, "_post_connect", new=AsyncMock()),
+    ):
+        await client.create_connection(with_db=False)
+
+    assert create_pool.await_args is not None
+    connection_class = create_pool.await_args.kwargs["connection_class"]
+    with patch.object(
+        psycopg.AsyncConnection, "connect", new=AsyncMock(side_effect=refuse_postgres)
+    ) as connect:
+        await connection_class.connect("host=h1")
+
+    assert [call.kwargs.get("dbname") for call in connect.await_args_list] == expected
+
+
 def test_postgres_client_keeps_single_host_types() -> None:
     try:
         from tortoise.backends.asyncpg.client import AsyncpgDBClient

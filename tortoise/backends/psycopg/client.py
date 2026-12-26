@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Callable
 from contextlib import _AsyncGeneratorContextManager
 from ssl import SSLContext
@@ -57,6 +58,29 @@ def password_factory_connection_class(
             return await super().connect(conninfo, **kwargs)
 
     return PasswordFactoryConnection
+
+
+def default_db_connection_class(
+    base: type[psycopg.AsyncConnection],
+) -> type[psycopg.AsyncConnection]:
+    """
+    Build a connection class that connects to ``postgres``, or to the driver's default
+    database if that is refused.
+
+    This has to happen on connect: the pool retries failed connections until it times out
+    and hides their errors.
+    """
+
+    class DefaultDbConnection(base):  # type: ignore[valid-type,misc]
+        @classmethod
+        async def connect(cls, conninfo: str = "", **kwargs: Any) -> Any:
+            try:
+                return await super().connect(conninfo, **{**kwargs, "dbname": "postgres"})
+            # psycopg sets no sqlstate on connection failures, so this can't be any narrower
+            except psycopg.OperationalError:
+                return await super().connect(conninfo, **kwargs)
+
+    return DefaultDbConnection
 
 
 def _join_multi(value: Any) -> Any:
@@ -131,6 +155,8 @@ class PsycopgClient(postgres_client.BasePostgresClient):
         connection_class: type[psycopg.AsyncConnection] = psycopg.AsyncConnection
         if callable(self.password):
             connection_class = password_factory_connection_class(connection_class, self.password)
+        if not with_db and not os.getenv("PGDATABASE"):
+            connection_class = default_db_connection_class(connection_class)
 
         self._template = {
             "conninfo": conninfo,
