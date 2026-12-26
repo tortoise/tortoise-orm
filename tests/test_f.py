@@ -1,8 +1,9 @@
 import pytest
 
-from tests.testmodels import JSONFields
+from tests.testmodels import Event, JSONFields, SourceFields, Tournament
 from tortoise.contrib.test import requireCapability
-from tortoise.expressions import Connector, F
+from tortoise.expressions import Case, Connector, F, ResolveContext, When
+from tortoise.functions import Coalesce, Sum
 
 
 def test_arithmetic():
@@ -161,3 +162,87 @@ async def test_filter_with_json_field_str_array_element(db):
     assert res.id == exp.id
     res = await JSONFields.annotate(array_element=F("data__1")).filter(array_element="b").first()
     assert res.id == exp.id
+
+
+@pytest.mark.asyncio
+async def test_annotation_with_column_shared_with_joined_table(db):
+    """F() refers to the queryset's model when a joined table has a column of the same name."""
+    tournament = await Tournament.create(name="cup")
+    await Event.create(name="final", tournament=tournament)
+    events = Event.annotate(label=F("name"))
+
+    assert await events.filter(tournament__name="cup").values_list("label", flat=True) == ["final"]
+    assert await events.order_by("tournament__name").values_list("label", flat=True) == ["final"]
+    assert await events.values("label", "tournament__name") == [
+        {"label": "final", "tournament__name": "cup"}
+    ]
+    event = await events.select_related("tournament").get()
+    assert (event.label, event.tournament.name) == ("final", "cup")
+
+
+@pytest.mark.asyncio
+async def test_filter_value_with_column_shared_with_joined_table(db):
+    """An F() filter value is a column of the queryset's model, also for a related-field lookup."""
+    tournament = await Tournament.create(name="cup")
+    same_name = await Event.create(name="cup", tournament=tournament)
+    other_name = await Event.create(name="final", tournament=tournament)
+
+    assert await Event.filter(tournament__name=F("name")) == [same_name]
+    assert await Event.exclude(tournament__name=F("name")) == [other_name]
+    assert await Event.filter(tournament__name=F("name")).count() == 1
+
+    assert await Event.filter(tournament__name=F("name")).update(name="renamed") == 1
+    assert await Event.all().order_by("name").values_list("name", flat=True) == ["final", "renamed"]
+
+
+@pytest.mark.asyncio
+async def test_expressions_with_column_shared_with_joined_table(db):
+    """Expressions that contain F() work together with a join."""
+    first = await Tournament.create(name="cup")
+    second = await Tournament.create(name="league", desc="long")
+    await Event.create(name="final", tournament=first)
+    await Event.create(name="semi", tournament=first)
+    joined = Tournament.filter(events__name="final")
+
+    assert await joined.annotate(next_id=F("id") + 1).values_list("next_id", flat=True) == [
+        first.id + 1
+    ]
+    assert await joined.annotate(label=Coalesce("desc", F("name"))).values_list(
+        "label", flat=True
+    ) == ["cup"]
+
+    label = Case(When(events__name="final", then=F("name")), default="other")
+    assert sorted(await Tournament.annotate(label=label).values_list("label", flat=True)) == [
+        "cup",
+        "other",
+        "other",
+    ]
+
+    # The events join yields one row for each event of the tournament.
+    totals = Tournament.annotate(total=Sum(F("id") + F("events__tournament_id"))).order_by("id")
+    assert await totals.values_list("id", "total") == [(first.id, 4 * first.id), (second.id, None)]
+
+
+@pytest.mark.asyncio
+async def test_source_field_shared_with_joined_table(db):
+    """The database column name is qualified for a field with a source_field."""
+    parent = await SourceFields.create(chars="parent")
+    await SourceFields.create(chars="child", fk=parent)
+
+    query = SourceFields.annotate(label=F("chars")).filter(fk__chars="parent")
+    assert await query.values_list("label", flat=True) == ["child"]
+
+
+@requireCapability(support_json_attributes=True)
+@pytest.mark.asyncio
+async def test_json_field_attribute_keeps_table(db):
+    """The column of a JSON path is qualified when the query has joins."""
+    table = JSONFields._meta.basetable
+    term = (
+        F("data__attribute")
+        .resolve(ResolveContext(JSONFields, table, annotations={}, custom_filters={}))
+        .term
+    )
+    context = JSONFields._meta.db.query_class.SQL_CONTEXT
+    assert "jsonfields" not in term.get_sql(context)
+    assert "jsonfields" in term.get_sql(context.copy(with_namespace=True))
