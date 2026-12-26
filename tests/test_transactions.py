@@ -1,9 +1,12 @@
-from unittest.mock import Mock
+import asyncio
+from unittest.mock import AsyncMock, Mock
 
+import anyio
 import pytest
 
 from tests.testmodels import CharPkModel, Event, Team, Tournament
 from tortoise import connections
+from tortoise.backends.base.client import ConnectionWrapper, TransactionContextPooled
 from tortoise.contrib.test import requireCapability
 from tortoise.exceptions import OperationalError, TransactionManagementError
 from tortoise.transactions import atomic, in_transaction
@@ -434,3 +437,150 @@ async def test_commit_raising_exception(db_isolated):
             tx_conn.commit = Mock(side_effect=ValueError("commit"))
 
     assert connections.get("models") == conn
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_mode", ["asyncio", "anyio", "error"])
+async def test_pooled_transaction_releases_connection_when_begin_interrupted(
+    db_isolated, cancel_mode
+):
+    """Ensure TransactionContextPooled releases the connection and resets context on begin failure/cancel."""
+    original_conn = connections.get("models")
+
+    class SingleConnPool:
+        def __init__(self) -> None:
+            self.idle = [object()]
+            self.released = 0
+
+        async def acquire(self):
+            assert self.idle, "pool exhausted (connection leaked)"
+            return self.idle.pop()
+
+        async def release(self, conn) -> None:
+            await asyncio.sleep(0)
+            self.released += 1
+            self.idle.append(conn)
+
+    pool = SingleConnPool()
+    parent = Mock()
+    parent._pool = pool
+
+    def make_tx_client(begin_impl):
+        tx_client = Mock()
+        tx_client.connection_name = "models"
+        tx_client._parent = parent
+        tx_client._connection = None
+        tx_client._finalized = False
+        tx_client.begin = begin_impl
+        tx_client.commit = AsyncMock()
+        tx_client.rollback = AsyncMock()
+        return tx_client
+
+    begin_started = asyncio.Event()
+
+    async def slow_begin():
+        begin_started.set()
+        await asyncio.sleep(10)
+
+    async def failing_begin():
+        raise OperationalError("begin failed")
+
+    if cancel_mode == "asyncio":
+        tx_client = make_tx_client(slow_begin)
+
+        async def enter_tx():
+            async with TransactionContextPooled(tx_client, asyncio.Lock()):
+                pass
+
+        task = asyncio.create_task(enter_tx())
+        await begin_started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    elif cancel_mode == "anyio":
+        tx_client = make_tx_client(slow_begin)
+        with anyio.move_on_after(0.01) as scope:
+            async with TransactionContextPooled(tx_client, asyncio.Lock()):
+                pass
+        assert scope.cancelled_caught
+    else:
+        tx_client = make_tx_client(failing_begin)
+        with pytest.raises(OperationalError, match="begin failed"):
+            async with TransactionContextPooled(tx_client, asyncio.Lock()):
+                pass
+
+    assert pool.released == 1
+    assert len(pool.idle) == 1
+    assert tx_client._connection is None
+    assert connections.get("models") is original_conn
+
+    # Subsequent transaction acquires and releases from the same 1-connection pool without hanging.
+    follow_up_client = make_tx_client(AsyncMock())
+    async with TransactionContextPooled(follow_up_client, asyncio.Lock()):
+        assert connections.get("models") is follow_up_client
+    assert pool.released == 2
+    assert len(pool.idle) == 1
+    assert connections.get("models") is original_conn
+
+
+@pytest.mark.asyncio
+async def test_pooled_transaction_resets_context_when_release_fails(db_isolated):
+    """Context variable is still reset if releasing the pooled connection raises."""
+    original_conn = connections.get("models")
+    pool = Mock()
+    pool.acquire = AsyncMock(return_value=object())
+    pool.release = AsyncMock(side_effect=RuntimeError("release failed"))
+
+    parent = Mock()
+    parent._pool = pool
+
+    tx_client = Mock()
+    tx_client.connection_name = "models"
+    tx_client._parent = parent
+    tx_client._connection = None
+    tx_client._finalized = False
+    tx_client.begin = AsyncMock(side_effect=OperationalError("begin failed"))
+
+    with pytest.raises(RuntimeError, match="release failed"):
+        async with TransactionContextPooled(tx_client, asyncio.Lock()):
+            pass
+
+    assert connections.get("models") is original_conn
+
+
+@requireCapability(dialect="sqlite")
+@pytest.mark.asyncio
+async def test_sqlite_transaction_releases_lock_when_begin_interrupted(db_isolated):
+    """Ensure SQLite transaction context releases _trxlock and resets context if begin() fails."""
+    conn = connections.get("models")
+    ctx = conn._in_transaction()
+    ctx.connection.begin = AsyncMock(side_effect=asyncio.CancelledError())
+
+    with pytest.raises(asyncio.CancelledError):
+        async with ctx:
+            pass
+
+    assert connections.get("models") is conn
+
+    # A subsequent transaction must not deadlock on _trxlock.
+    with anyio.fail_after(2):
+        async with conn._in_transaction():
+            await Tournament.create(name="After Cancel")
+
+    assert await Tournament.filter(name="After Cancel").count() == 1
+
+
+@pytest.mark.asyncio
+async def test_connection_wrapper_releases_lock_when_ensure_connection_fails():
+    """Ensure ConnectionWrapper releases its lock if ensure_connection() fails."""
+    lock = asyncio.Lock()
+    client = Mock()
+    client._connection = None
+    client.create_connection = AsyncMock(side_effect=RuntimeError("connect failed"))
+
+    wrapper = ConnectionWrapper(lock, client)
+    with pytest.raises(RuntimeError, match="connect failed"):
+        async with wrapper:
+            pass
+
+    assert not lock.locked()

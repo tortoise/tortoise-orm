@@ -6,6 +6,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Generic, TypeAlias, TypeVar, cast
 
+import anyio
 from pypika_tortoise import Query
 
 from tortoise.backends.base.executor import BaseExecutor
@@ -345,7 +346,11 @@ class ConnectionWrapper(Generic[T_conn]):
 
     async def __aenter__(self) -> T_conn:
         await self._lock.acquire()
-        await self.ensure_connection()
+        try:
+            await self.ensure_connection()
+        except BaseException:
+            self._lock.release()
+            raise
         return self.connection
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
@@ -365,6 +370,12 @@ class TransactionContext:
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None: ...
 
 
+async def _shielded_pool_release(pool: Any, conn: Any) -> None:
+    """Release a pooled connection even if the surrounding task is being cancelled."""
+    with anyio.CancelScope(shield=True):
+        await asyncio.shield(pool.release(conn))
+
+
 class TransactionContextPooled(TransactionContext):
     "A version of TransactionContext that uses a pool to acquire connections."
 
@@ -382,6 +393,12 @@ class TransactionContextPooled(TransactionContext):
                 if not self.client._parent._pool:
                     await self.client._parent.create_connection(with_db=True)
 
+    async def _release_connection(self) -> None:
+        if self.client._parent._pool and self.client._connection is not None:
+            conn = self.client._connection
+            self.client._connection = None
+            await _shielded_pool_release(self.client._parent._pool, conn)
+
     async def __aenter__(self) -> TransactionalDBClient:
         await self.ensure_connection()
         # Acquire connection first to avoid race condition where concurrent tasks
@@ -390,7 +407,14 @@ class TransactionContextPooled(TransactionContext):
         # Set the context variable so the current task is always seeing a
         # TransactionWrapper connection.
         self.token = get_connections().set(self.connection_name, self.client)
-        await self.client.begin()
+        try:
+            await self.client.begin()
+        except BaseException:
+            try:
+                await self._release_connection()
+            finally:
+                get_connections().reset(self.token)
+            raise
         return self.client
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
@@ -403,9 +427,10 @@ class TransactionContextPooled(TransactionContext):
                 else:
                     await self.client.commit()
         finally:
-            if self.client._parent._pool:
-                await self.client._parent._pool.release(self.client._connection)
-            get_connections().reset(self.token)
+            try:
+                await self._release_connection()
+            finally:
+                get_connections().reset(self.token)
 
 
 class NestedTransactionContext(TransactionContext):
@@ -454,4 +479,7 @@ class PoolConnectionWrapper(Generic[T_conn]):
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         # release the connection back to the pool
-        await self.client._pool.release(self.connection)
+        if self.connection is not None:
+            conn = self.connection
+            self.connection = None
+            await _shielded_pool_release(self.client._pool, conn)

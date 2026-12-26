@@ -195,9 +195,17 @@ class SqliteTransactionContext(TransactionContext):
 
     async def __aenter__(self) -> TransactionalDBClient:
         await self._trxlock.acquire()
-        await self.ensure_connection()
-        self.token = get_connections().set(self.connection_name, self.connection)
-        await self.connection.begin()
+        try:
+            await self.ensure_connection()
+            self.token = get_connections().set(self.connection_name, self.connection)
+            try:
+                await self.connection.begin()
+            except BaseException:
+                get_connections().reset(self.token)
+                raise
+        except BaseException:
+            self._trxlock.release()
+            raise
         return self.connection
 
     async def __aexit__(
