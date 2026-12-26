@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^
+- **Breaking changes**: Slicing a queryset that already has a slice, ``.limit()`` or ``.offset()`` now applies to the rows it selects, like slicing a list. A later slice used to override the earlier limit or offset, so code that relied on that now gets different rows: ``queryset.limit(10)[5:]`` returns rows 5-9 instead of 5-14, and ``queryset[2:][:2]`` returns rows 2-3 instead of 0-1. (#2515)
+
 Fixed
 ^^^^^
 - MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
