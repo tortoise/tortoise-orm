@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import copy
 from hashlib import sha256
 from typing import cast
 
@@ -673,7 +674,6 @@ class BaseSchemaEditor(SchemaQuotingMixin):
 
     async def _alter_field(self, model: type[Model], old_field: Field, new_field: Field) -> None:
         actions: list[str] = []
-        old_db_field = old_field.source_field or old_field.model_field_name
         new_db_field = new_field.source_field or new_field.model_field_name
         qualified_table = self._qualify_table_name(model._meta.db_table, model._meta.schema)
         if await self._alter_generated_field(model, old_field, new_field):
@@ -687,7 +687,7 @@ class BaseSchemaEditor(SchemaQuotingMixin):
             actions.append(self.ALTER_FIELD_TEMPLATE.format(table=qualified_table, changes=changes))
         if old_field.null != new_field.null:
             if new_field.null:
-                changes = self.ALTER_FIELD_NULL_TEMPLATE.format(column=old_db_field)
+                changes = self.ALTER_FIELD_NULL_TEMPLATE.format(column=new_db_field)
             else:
                 changes = self.ALTER_FIELD_NOT_NULL_TEMPLATE.format(column=new_db_field)
 
@@ -731,19 +731,40 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 changes = self.ALTER_FIELD_DROP_DEFAULT_TEMPLATE.format(column=new_db_field)
             actions.append(self.ALTER_FIELD_TEMPLATE.format(table=qualified_table, changes=changes))
 
-        if old_db_field != new_db_field:
-            actions.append(
-                self.RENAME_FIELD_TEMPLATE.format(
-                    table=qualified_table,
-                    old_column=old_db_field,
-                    new_column=new_db_field,
-                )
-            )
-
         if not actions:
             return
         result_query = ";\n".join(actions)
         await self._run_sql(result_query)
+
+    async def _rename_column(
+        self, old_model: type[Model], old_field: Field, new_field: Field
+    ) -> Field:
+        """Rename the column of a field, if it changed, before any other change is made.
+
+        Returns the old field with the new column name, for comparing what is left to alter.
+        """
+        old_db_field = old_field.source_field or old_field.model_field_name
+        new_db_field = new_field.source_field or new_field.model_field_name
+        if old_db_field == new_db_field:
+            return old_field
+        await self._alter_generated_field(old_model, old_field, new_field)
+        renamed_field = copy(old_field)
+        renamed_field.source_field = new_db_field
+        # The names of these come from the old column name, so drop them while it is still known.
+        if old_field.index and not new_field.index:
+            await self.remove_index(old_model, Index(fields=(old_db_field,)))
+            renamed_field.index = False
+        if old_field.unique and not new_field.unique:
+            await self.remove_constraint(old_model, UniqueConstraint(fields=(old_db_field,)))
+            renamed_field.unique = False
+        await self._run_sql(
+            self.RENAME_FIELD_TEMPLATE.format(
+                table=self._qualify_table_name(old_model._meta.db_table, old_model._meta.schema),
+                old_column=old_db_field,
+                new_column=new_db_field,
+            )
+        )
+        return renamed_field
 
     async def alter_field(
         self, old_model: type[Model], new_model: type[Model], field_name: str
@@ -768,6 +789,7 @@ class BaseSchemaEditor(SchemaQuotingMixin):
             old_field = old_model._meta.fields_map[old_source]
             new_field = new_model._meta.fields_map[new_source]
 
+        old_field = await self._rename_column(old_model, old_field, new_field)
         await self._alter_field(new_model, old_field, new_field)
 
     async def remove_field(self, model: type[Model], field: Field) -> None:

@@ -766,3 +766,70 @@ async def test_alter_field_description_change_applied(db_isolated):
     finally:
         with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_item_2141', dialect)}")
+
+
+@pytest.mark.parametrize(
+    "old_options,new_options",
+    [
+        ({}, {"max_length": 200}),
+        ({}, {"null": True}),
+        ({"null": True}, {}),
+        ({}, {"db_default": "unknown"}),
+        ({"db_default": "unknown"}, {}),
+        ({}, {"description": "Full name"}),
+        ({}, {"db_index": True}),
+        ({"db_index": True}, {}),
+        ({}, {"unique": True}),
+        ({"unique": True}, {}),
+    ],
+    ids=[
+        "type",
+        "null",
+        "not-null",
+        "set-default",
+        "drop-default",
+        "description",
+        "add-index",
+        "drop-index",
+        "add-unique",
+        "drop-unique",
+    ],
+)
+@pytest.mark.asyncio
+async def test_alter_field_rename_column_with_other_change(db_isolated, old_options, new_options):
+    """AlterField can change the column name and another option of a field, in both directions."""
+    conn = db_isolated.db()
+    dialect = conn.capabilities.dialect
+    editor = _get_schema_editor(conn)
+    tbl = q("test_person", dialect)
+
+    create_op = CreateModel(
+        name="Person",
+        fields=[
+            ("id", IntField(primary_key=True)),
+            ("name", CharField(**{"max_length": 50, **old_options})),
+        ],
+        options={"table": "test_person"},
+    )
+    alter_op = AlterField(
+        model_name="Person",
+        name="name",
+        field=CharField(**{"max_length": 50, **new_options}, source_field="full_name"),
+    )
+    state = State(models={}, apps=StateApps())
+
+    try:
+        await create_op.run("models", state, dry_run=False, state_editor=editor)
+        await conn.execute_script(f"INSERT INTO {tbl} ({q('name', dialect)}) VALUES ('Ann')")
+
+        old_state = state.clone()
+        await alter_op.run("models", state, dry_run=False, state_editor=editor)
+        rows = await conn.execute_query_dict(f"SELECT * FROM {tbl}")
+        assert rows == [{"id": 1, "full_name": "Ann"}]
+
+        await alter_op.database_backward("models", state, old_state, editor)
+        rows = await conn.execute_query_dict(f"SELECT * FROM {tbl}")
+        assert rows == [{"id": 1, "name": "Ann"}]
+    finally:
+        with contextlib.suppress(Exception):
+            await conn.execute_script(f"DROP TABLE IF EXISTS {tbl}")
