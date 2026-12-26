@@ -5,14 +5,17 @@ import pytest
 from tests.testmodels import (
     Author,
     Book,
+    BooleanFields,
+    EnumFields,
     Event,
     MinRelation,
+    Service,
     Team,
     Tournament,
     ValidatorModel,
 )
 from tortoise.contrib import test
-from tortoise.contrib.test.condition import In
+from tortoise.contrib.test.condition import In, NotEQ
 from tortoise.exceptions import FieldError
 from tortoise.expressions import F, Q
 from tortoise.functions import Avg, Coalesce, Concat, Count, Lower, Max, Min, Sum, Trim
@@ -370,3 +373,33 @@ async def test_function_requiring_nested_joins(db):
 
     res = await Tournament.annotate(avg=Avg("events__participants__alias")).values("avg")
     assert res == [{"avg": 6}]
+
+
+@test.requireCapability(dialect=NotEQ("mssql"))  # AVG() of integers is an integer there
+@pytest.mark.asyncio
+async def test_avg_of_integers_is_not_truncated(db) -> None:
+    await Team.create(name="First", alias=1)
+    await Team.create(name="Second", alias=2)
+
+    query = Team.annotate(avg=Avg("alias"))
+    assert await query.values("avg") == [{"avg": 1.5}]
+    assert await query.values_list("avg", flat=True) == [1.5]
+    assert await Team.annotate(avg=Avg(F("alias") + 1)).values("avg") == [{"avg": 2.5}]
+
+
+@test.requireCapability(dialect=NotEQ("mssql"))
+@pytest.mark.asyncio
+async def test_avg_of_int_enum(db) -> None:
+    await EnumFields.create(service=Service.python_programming)
+    await EnumFields.create(service=Service.database_design)
+
+    assert await EnumFields.annotate(avg=Avg("service")).values("avg") == [{"avg": 1.5}]
+
+
+@test.requireCapability(dialect=In("mysql", "sqlite"))  # AVG() needs a number elsewhere
+@pytest.mark.asyncio
+async def test_avg_of_booleans(db) -> None:
+    await BooleanFields.create(boolean=True)
+    await BooleanFields.create(boolean=False)
+
+    assert await BooleanFields.annotate(avg=Avg("boolean")).values("avg") == [{"avg": 0.5}]
