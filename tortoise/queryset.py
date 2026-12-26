@@ -1324,16 +1324,15 @@ class QuerySet(AwaitableQuery[MODEL]):
                 )
                 added_paths.add(path)
             try:
-                self.query = self.query.select(
-                    *[
-                        table[model._meta.fields_db_projection[field]].as_(
-                            self._make_related_column_alias(table, field)
-                        )
-                        for field in data_fields
-                    ]
-                )
+                columns = [model._meta.fields_db_projection[field] for field in data_fields]
             except KeyError as e:
                 raise FieldError(f'Unknown field "{e.args[0]}" for model "{model.__name__}"') from e
+            self.query = self.query.select(
+                *[
+                    table[column].as_(self._make_related_column_alias(table, field))
+                    for field, column in zip(data_fields, columns)
+                ]
+            )
 
     def _make_query(self) -> None:
         # clean tmp records first
