@@ -385,7 +385,8 @@ With PostgreSQL, ``ArrayField`` can be used with the following lookup types:
 - ``contains`` - ``await ArrayFields.filter(array__contains=[1, 2, 3]).first()`` which will use the ``@>`` operator
 - ``contained_by`` - will use the ``<@`` operator
 - ``overlap`` - will use the ``&&`` operator
-- ``len`` - will use the ``array_length`` function, e.g. ``await ArrayFields.filter(array__len=3).first()``
+- ``len`` - matches the length of the first dimension, e.g. ``await ArrayFields.filter(array__len=3).first()``.
+  ``array__len=0`` matches empty arrays and excludes ``NULL`` values.
 
 
 Complex prefetch
