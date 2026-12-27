@@ -184,15 +184,12 @@ jobs:
             uv.lock
       - name: Install dependencies
         run: make deps
-      - name: Test MySQL MyISAM
-        run: make test_mysql_myisam
-        env:
-          PYTHONDEVMODE: 1
       - name: Test MySQL InnoDB
         run: make test_mysql
         env:
           PYTHONDEVMODE: 1
       - name: Test MySQL asyncmy
+        if: matrix.python-version == '3.10' || matrix.python-version == '3.15'
         run: make test_mysql_asyncmy
         env:
           PYTHONDEVMODE: 1
@@ -200,6 +197,48 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-mysql-${{ matrix.python-version }}
+          path: .coverage
+          if-no-files-found: error
+          include-hidden-files: true
+
+  test-mysql-myisam:
+    runs-on: ubuntu-22.04
+    services:
+      mysql:
+        image: mysql:8
+        ports:
+          - 3306:3306
+        env:
+          MYSQL_ROOT_PASSWORD: 123456
+        options: --health-cmd="mysqladmin ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      TORTOISE_TEST_MODULES: tests.testmodels
+      TORTOISE_MYSQL_PASS: 123456
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "latest-known"
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+      - name: Install dependencies
+        run: make deps
+      - name: Test MySQL MyISAM
+        run: make test_mysql_myisam
+        env:
+          PYTHONDEVMODE: 1
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-mysql-myisam-${{ matrix.python-version }}
           path: .coverage
           if-no-files-found: error
           include-hidden-files: true
@@ -259,7 +298,7 @@ jobs:
           include-hidden-files: true
 
   coverage:
-    needs: [test-sqlite, test-postgres, test-mysql, test-mssql]
+    needs: [test-sqlite, test-postgres, test-mysql, test-mysql-myisam, test-mssql]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
