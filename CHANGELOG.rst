@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
