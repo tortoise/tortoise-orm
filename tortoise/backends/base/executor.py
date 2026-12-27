@@ -54,7 +54,13 @@ class BaseExecutor:
         self.model = model
         self.db: BaseDBAsyncClient = db
         self.prefetch_map = prefetch_map or {}
-        self._prefetch_queries = prefetch_queries or {}
+        # Copy the dict and its lists: _make_prefetch_queries() appends to them,
+        # and they belong to a QuerySet that may be awaited again.
+        self._prefetch_queries = (
+            {field: list(queries) for field, queries in prefetch_queries.items()}
+            if prefetch_queries
+            else {}
+        )
         self.select_related_idx = select_related_idx
         # Per-query contract: related_alias_map must be passed fresh on every
         # execute_select() call and never reused across queries (or stored in
