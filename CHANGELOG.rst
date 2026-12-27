@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- ``truncate_all_models()`` now also empties many-to-many through tables. On SQLite and MySQL, foreign key checks are off while it deletes, so ``ON DELETE CASCADE`` left their rows behind, and a later test that reused primary keys saw the old relations. Through tables with ``db_constraint=False`` kept their rows on every database.
+- ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
 - ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
 - ``.offset()`` without ``.limit()`` no longer stops at 1,000,000 rows on SQLite and MySQL. Later rows were silently left out, and ``.count()`` returned at most 1,000,000. (#2516)
