@@ -7,6 +7,7 @@ from pypika_tortoise.queries import QueryBuilder
 
 from tortoise import Model
 from tortoise.backends.base.executor import BaseExecutor
+from tortoise.backends.sqlite.converters import format_datetime, format_time
 from tortoise.contrib.sqlite.regex import (
     insensitive_posix_sqlite_regexp,
     posix_sqlite_regexp,
@@ -18,8 +19,8 @@ from tortoise.filters import insensitive_posix_regex, posix_regex
 # related field, e.g. in raw queries, math or annotations.
 sqlite3.register_adapter(Decimal, str)
 sqlite3.register_adapter(datetime.date, lambda val: val.isoformat())
-sqlite3.register_adapter(datetime.datetime, lambda val: val.isoformat(" "))
-sqlite3.register_adapter(datetime.time, lambda val: val.isoformat())
+sqlite3.register_adapter(datetime.datetime, format_datetime)
+sqlite3.register_adapter(datetime.time, format_time)
 
 
 class SqliteExecutor(BaseExecutor):

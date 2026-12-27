@@ -48,8 +48,8 @@ class Apps:
         else:
             try:
                 module = importlib.import_module(models_path)
-            except ImportError:
-                raise ConfigurationError(f'Module "{models_path}" not found')
+            except ImportError as e:
+                raise ConfigurationError(f'Module "{models_path}" not found') from e
         discovered_models: list[type[Model]] = []
         if possible_models := getattr(module, "__models__", None):
             try:
@@ -93,10 +93,10 @@ class Apps:
             if self._validate_connections:
                 try:
                     self._connections.get(default_connection)
-                except KeyError:
+                except KeyError as e:
                     raise ConfigurationError(
                         f'Unknown connection "{default_connection}" for app "{name}"'
-                    )
+                    ) from e
             else:
                 if default_connection not in self._connections.db_config:
                     raise ConfigurationError(
@@ -133,17 +133,17 @@ class Apps:
             """
             try:
                 return self.apps[related_app_name][related_model_name]
-            except KeyError:
+            except KeyError as e:
                 if related_app_name not in self.apps:
                     raise ConfigurationError(
                         f"No app with name '{related_app_name}' registered."
                         f" Please check your model names in ForeignKeyFields"
                         f" and configurations."
-                    )
+                    ) from e
                 raise ConfigurationError(
                     f"No model with name '{related_model_name}' registered in"
                     f" app '{related_app_name}'."
-                )
+                ) from e
 
         def split_reference(reference: str) -> tuple[str, str]:
             """
@@ -252,6 +252,7 @@ class Apps:
                 for field in model._meta.o2o_fields:
                     init_fk_o2o_field(model, field, is_o2o=True)
 
+                seen_through: dict[str, tuple[str, bool]] = {}
                 for field in list(model._meta.m2m_fields):
                     m2m_object = cast(ManyToManyFieldInstance, model._meta.fields_map[field])
                     if m2m_object._generated:
@@ -282,11 +283,25 @@ class Apps:
                             f" model {related_model_name}"
                         )
 
+                    defaulted = not m2m_object.through
                     if not m2m_object.through:
                         related_model_table_name = (
                             related_model._meta.db_table or related_model.__name__.lower()
                         )
                         m2m_object.through = f"{model._meta.db_table}_{related_model_table_name}"
+
+                    # Two explicitly named relations may intentionally share a table.
+                    through = m2m_object.through
+                    if previous := seen_through.get(through):
+                        other_field, other_defaulted = previous
+                        if defaulted or other_defaulted:
+                            first, second = sorted((field, other_field))
+                            raise ConfigurationError(
+                                f'ManyToMany fields "{first}" and "{second}" of model'
+                                f' {model_name} use the same through table "{through}",'
+                                " set a different `through` for each of them"
+                            )
+                    seen_through[through] = (field, defaulted)
 
                     m2m_object.through_schema = model._meta.schema
 
@@ -310,12 +325,12 @@ class Apps:
     def get_model(self, app_label: str, model_name: str) -> type[Model]:
         try:
             return self.apps[app_label][model_name]
-        except KeyError:
+        except KeyError as e:
             if app_label not in self.apps:
-                raise ConfigurationError(f"No app with name '{app_label}' registered.")
+                raise ConfigurationError(f"No app with name '{app_label}' registered.") from e
             raise ConfigurationError(
                 f"No model with name '{model_name}' registered in app '{app_label}'."
-            )
+            ) from e
 
     def get_models_iterable(self) -> Iterable[type[Model]]:
         model_list_generator = (

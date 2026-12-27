@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TypedDict, Union, cast
+from typing import TypedDict
 
 import pytest
 import pytest_asyncio
@@ -112,7 +112,7 @@ async def test_execute_pypika_pydantic_schema(query_api_db) -> None:
     table = QueryModel.get_table()
     query = Query.from_(table).select(table.id, table.name).where(table.name == "alpha")
 
-    result = cast(QueryResult[QueryRow], await execute_pypika(query, schema=QueryRow))
+    result = await execute_pypika(query, schema=QueryRow)
 
     assert isinstance(result.rows[0], QueryRow)
     assert result.rows[0].model_dump() == {"id": 1, "name": "alpha"}
@@ -124,7 +124,7 @@ async def test_execute_pypika_pydantic_type_adapter(query_api_db) -> None:
     query = Query.from_(table).select(table.id, table.name).where(table.name == "alpha")
     adapter = TypeAdapter(dict[str, int | str])
 
-    result: QueryResult[dict[str, Union[int, str]]] = await execute_pypika(  # noqa: UP007
+    result: QueryResult[dict[str, int | str]] = await execute_pypika(
         query,
         schema=adapter,
     )

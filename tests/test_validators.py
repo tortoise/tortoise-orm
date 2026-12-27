@@ -255,6 +255,9 @@ class TestEmailValidator:
             "user@sub.domain.com",
             "user@[192.168.1.1]",
             "user@[::1]",
+            "user@[IPv6:2001:db8::1]",
+            "user@[ipv6:::1]",
+            "user@[IPv6:::ffff:192.0.2.1]",
             "a+b@example.com",
             "a-b@example.com",
             "a_b@example.com",
@@ -305,16 +308,25 @@ class TestEmailValidator:
             EmailValidator(),
             EmailValidator(None),
             EmailValidator(allowed_domains=None),
-            EmailValidator([]),
-            EmailValidator(allowed_domains=[]),
         ],
     )
-    def test_email_validator_empty_allowed_domains(self, validator) -> None:
+    def test_email_validator_default_domains(self, validator) -> None:
         validator("allow@any.domain")
         with pytest.raises(InvalidEmailAddress):
             validator("not-allow@invalid-domain")
         with pytest.raises(InvalidEmailAddress):
             validator("not-allow-invalid-user-part@@example.com")
+
+    @pytest.mark.parametrize(
+        "validator",
+        [
+            EmailValidator([]),
+            EmailValidator(allowed_domains=[]),
+        ],
+    )
+    def test_email_validator_rejects_all_domains_when_allowlist_is_empty(self, validator) -> None:
+        with pytest.raises(InvalidEmailAddress):
+            validator("user@example.com")
 
     def test_email_validator_allowed_domains_bypass_domain_syntax(self) -> None:
         # an allowlisted domain is accepted even if it is not a valid public domain
@@ -331,6 +343,9 @@ class TestEmailValidator:
             "user@.com",
             "user@com.",
             "user@com..com",
+            "user@[IPv6:192.0.2.1]",
+            "user@[IPv6:abcd:::123]",
+            "user@[IPv6:]",
             "a" * 330 + "@example.com",
         ],
     )
