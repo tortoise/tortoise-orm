@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^^^
+- ``Model(pk=...)`` with a value other than ``None`` now raises ``TypeError``. Pass the primary key field by its name instead, e.g. ``id=...``. ``pk`` used to be silently ignored, so ``create(pk=...)`` and ``get_or_create(pk=...)`` saved the object with a new key, or failed with ``ValidationError`` if the key has no default, and ``update_or_create(pk=...)`` inserted a new row on every call. ``pk=None`` is still ignored and gets a new key.
+
 Fixed
 ^^^^^
 - ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
