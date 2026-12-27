@@ -45,10 +45,12 @@ def test_unique_fail():
 
 
 def test_index_fail():
-    with pytest.warns(
-        DeprecationWarning, match="`index` is deprecated, please use `db_index` instead"
+    with (
+        pytest.warns(
+            DeprecationWarning, match="`index` is deprecated, please use `db_index` instead"
+        ),
+        pytest.raises(ConfigurationError, match="can't be indexed"),
     ):
-        with pytest.raises(ConfigurationError, match="can't be indexed"):
-            BinaryField(index=True)
+        BinaryField(index=True)
     with pytest.raises(ConfigurationError, match="can't be indexed"):
         BinaryField(db_index=True)

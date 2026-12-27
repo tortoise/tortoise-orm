@@ -1,7 +1,6 @@
 import re
 import sys
 
-import anyio
 import pytest
 import pytest_asyncio
 
@@ -278,9 +277,9 @@ async def test_self_ref_annotate(db):
     await Employee.create(name="2. Second H1", manager=root)
 
     root_ann = await Employee.get(name="Root").annotate(num_team_members=Count("team_members"))
-    assert root_ann.num_team_members == 2  # ty:ignore[unresolved-attribute]
+    assert root_ann.num_team_members == 2  # ty:ignore[missing-attribute]
     root_ann = await Employee.get(name="Loose").annotate(num_team_members=Count("team_members"))
-    assert root_ann.num_team_members == 0  # ty:ignore[unresolved-attribute]
+    assert root_ann.num_team_members == 0  # ty:ignore[missing-attribute]
 
 
 @pytest.mark.asyncio
@@ -608,6 +607,7 @@ async def test_reverse_relation_create_fk_errors_for_unsaved_instance(db):
 @requireCapability(dialect="sqlite")
 @pytest.mark.asyncio
 async def test_recursive(db) -> None:
+    anyio = pytest.importorskip("anyio")
     file = "examples/relations_recursive.py"
     r = await anyio.run_process([sys.executable, file], check=False)  # nosec
     assert r.returncode == 0, f"Script failed (rc={r.returncode}): {r.stderr.decode()}"
