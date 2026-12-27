@@ -154,7 +154,7 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
-  test-mysql-innodb:
+  test-mysql:
     runs-on: ubuntu-22.04
     services:
       mysql:
@@ -188,6 +188,11 @@ jobs:
         run: make test_mysql
         env:
           PYTHONDEVMODE: 1
+      - name: Test MySQL asyncmy
+        if: matrix.python-version == '3.10' || matrix.python-version == '3.15'
+        run: make test_mysql_asyncmy
+        env:
+          PYTHONDEVMODE: 1
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
@@ -196,12 +201,11 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
-  test-mysql-variants:
+  test-mysql-myisam:
     runs-on: ubuntu-22.04
     services:
       mysql:
         image: mysql:8
-        command: --max-connections=500
         ports:
           - 3306:3306
         env:
@@ -213,7 +217,6 @@ jobs:
     strategy:
       matrix:
         python-version: ["3.10", "3.15"]
-        variant: [myisam, asyncmy]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -229,21 +232,13 @@ jobs:
       - name: Install dependencies
         run: make deps
       - name: Test MySQL MyISAM
-        if: matrix.variant == 'myisam'
         run: make test_mysql_myisam
-        env:
-          PYTHONDEVMODE: 1
-      - name: Test MySQL asyncmy
-        if: matrix.variant == 'asyncmy'
-        run: >-
-          make test_mysql_asyncmy
-          pytest_opts='-n 2 --cov=tortoise --cov-append --cov-branch --tb=native -q -m "not benchmark"'
         env:
           PYTHONDEVMODE: 1
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-mysql-${{ matrix.python-version }}-${{ matrix.variant }}
+          name: coverage-mysql-myisam-${{ matrix.python-version }}
           path: .coverage
           if-no-files-found: error
           include-hidden-files: true
@@ -303,7 +298,7 @@ jobs:
           include-hidden-files: true
 
   coverage:
-    needs: [test-sqlite, test-postgres, test-mysql-innodb, test-mysql-variants, test-mssql]
+    needs: [test-sqlite, test-postgres, test-mysql, test-mysql-myisam, test-mssql]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
