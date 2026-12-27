@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
 - ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
