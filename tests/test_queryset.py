@@ -14,6 +14,7 @@ from tests.testmodels import (
     Tree,
 )
 from tortoise import connections
+from tortoise.backends.base.client import Capabilities
 from tortoise.backends.psycopg.client import PsycopgClient
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import NotEQ
@@ -823,10 +824,9 @@ async def test_select_for_update(db, intfields_data):
 
 
 @pytest.mark.asyncio
-async def test_select_for_update_values(db, intfields_data):
+async def test_select_for_update_values(db):
     qs = IntFields.filter(pk=1)
-    object.__setattr__(qs.capabilities, "_mutable", True)
-    qs.capabilities.support_for_update = True
+    qs.capabilities = Capabilities(qs.capabilities.dialect, support_for_update=True)
     sql_values = qs.select_for_update().values("id").sql()
     sql_values_list = qs.select_for_update().values_list("id", flat=True).sql()
 
