@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
 - ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
 - ``.offset()`` without ``.limit()`` no longer stops at 1,000,000 rows on SQLite and MySQL. Later rows were silently left out, and ``.count()`` returned at most 1,000,000. (#2516)
 - ``.only()`` with a field of a related model that has a ``source_field`` (e.g. ``.only("fk__chars")``) no longer fails with a missing column. Unknown fields of related models now raise ``FieldError`` before the query runs. (#2505)
