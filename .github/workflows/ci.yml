@@ -300,6 +300,9 @@ jobs:
   coverage:
     needs: [test-sqlite, test-postgres, test-mysql, test-mysql-myisam, test-mssql]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
