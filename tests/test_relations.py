@@ -1,7 +1,6 @@
 import re
 import sys
 
-import anyio
 import pytest
 import pytest_asyncio
 
@@ -608,6 +607,7 @@ async def test_reverse_relation_create_fk_errors_for_unsaved_instance(db):
 @requireCapability(dialect="sqlite")
 @pytest.mark.asyncio
 async def test_recursive(db) -> None:
+    anyio = pytest.importorskip("anyio")
     file = "examples/relations_recursive.py"
     r = await anyio.run_process([sys.executable, file], check=False)  # nosec
     assert r.returncode == 0, f"Script failed (rc={r.returncode}): {r.stderr.decode()}"

@@ -16,6 +16,7 @@ from tortoise.backends.base.client import (
     PoolConnectionWrapper,
     TransactionalDBClient,
     TransactionContext,
+    shield_call,
 )
 from tortoise.backends.odbc.executor import ODBCExecutor
 from tortoise.exceptions import (
@@ -130,8 +131,8 @@ class ODBCClient(BaseDBAsyncClient, ABC):
             async with connection.cursor() as cursor:
                 try:
                     await cursor.executemany(query, values)
-                except Exception:
-                    await cursor.rollback()
+                except BaseException:
+                    await shield_call(cursor.rollback)
                     raise
                 else:
                     await cursor.commit()
