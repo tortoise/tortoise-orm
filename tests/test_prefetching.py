@@ -234,3 +234,34 @@ async def test_prefetch_direct_relation_to_attr(db):
         Prefetch("tournament", queryset=Tournament.all(), to_attr="to_attr_tournament")
     )
     assert event.to_attr_tournament.id == tournament.id
+
+
+@pytest.mark.asyncio
+async def test_prefetch_direct_relation_keeps_foreign_key(db):
+    """The key must survive if the queryset doesn't return the related object."""
+    tournament = await Tournament.create(name="tournament")
+    event = await Event.create(name="First", tournament=tournament)
+    event = await Event.get(pk=event.pk).prefetch_related(
+        Prefetch("tournament", queryset=Tournament.filter(name="other"))
+    )
+    assert event.tournament is None
+    assert event.tournament_id == tournament.pk
+
+    event.name = "Second"
+    await event.save()
+    event = await Event.get(pk=event.pk).prefetch_related("tournament")
+    assert event.name == "Second"
+    assert event.tournament == tournament
+
+
+@pytest.mark.asyncio
+async def test_prefetch_forward_o2o_keeps_foreign_key(db):
+    tournament = await Tournament.create(name="tournament")
+    event = await Event.create(name="First", tournament=tournament)
+    await Address.create(city="Santa Monica", street="Ocean", event=event)
+    address = await Address.first().prefetch_related(
+        Prefetch("event", queryset=Event.filter(name="other"), to_attr="other_event")
+    )
+    assert address.other_event is None
+    assert address.event is None
+    assert address.event_id == event.pk
