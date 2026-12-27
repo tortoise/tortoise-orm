@@ -26,6 +26,7 @@ Fixed
 - ``prefetch_related()`` now adds its lookups to the ones the queryset already has instead of replacing them, so chained calls no longer drop earlier relations. (#2429)
 - ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)
 - Negative ``timedelta`` values passed to ``tortoise.converters.escape_timedelta`` (e.g. a ``TimeField`` ``db_default`` on MySQL) are now rendered correctly; ``timedelta(minutes=-30)`` used to become ``'-1:30:00'`` instead of ``'-00:30:00'``. (#2472)
+- ``exists()`` and ``contains()`` no longer return ``True`` for an empty queryset annotated with an aggregate such as ``Avg()``.
 - SQLite schema defaults for datetime/time now match the runtime storage format (space separator, six-digit microseconds), fixing string comparison mismatches. (#2275)
 - Roll back a SQLite transaction when its ``COMMIT`` fails, for example with ``database is locked``. It used to stay open, so later writes on the connection could be lost. (#2496)
 - Fixed ``bulk_update(...).sql(params_inline=True)`` returning placeholders instead of inline values in ``CASE`` expressions and filters. (#2471)

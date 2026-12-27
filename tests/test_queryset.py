@@ -63,6 +63,17 @@ async def test_exists(db, intfields_data):
 
 
 @pytest.mark.asyncio
+async def test_exists_with_aggregate_annotation(db, intfields_data):
+    qs = IntFields.annotate(mean=Avg("intnum"))
+    missing = qs.filter(intnum=0)
+
+    assert not await missing.exists()
+    assert not await missing.contains(intfields_data[0])
+    assert await qs.offset(1).exists()
+    assert not await qs.filter(mean__gt=100).exists()
+
+
+@pytest.mark.asyncio
 async def test_exists_with_limit_and_offset(db, intfields_data):
     qs = IntFields.all().order_by("id")
     assert await qs.limit(1).exists()
