@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from itertools import chain
 
-from pypika_tortoise.enums import Comparator
+from pypika_tortoise.enums import Comparator, SqlTypes
+from pypika_tortoise.functions import Cast, Coalesce
 from pypika_tortoise.terms import BasicCriterion, Term, ValueWrapper
 from pypika_tortoise.terms import Function as PypikaFunction
 
@@ -90,6 +91,15 @@ def _resolve_expression(
     return Value(value).resolve(resolve_context)
 
 
+def _null_as_empty_text(result: ResolveResult) -> Term:
+    # A NULL value would make the whole vector NULL, so it is read as an empty string.
+    # Columns that can't be NULL keep their SQL, and with it the names of existing indexes.
+    field = result.output_field  # type: ignore
+    if field is not None and not field.null and not result.joins:
+        return result.term
+    return Coalesce(Cast(result.term, SqlTypes.VARCHAR), "")
+
+
 class SearchVectorCombinable(Expression):
     def _combine(self, other: SearchVectorCombinable, reversed: bool) -> CombinedSearchVector:
         if not isinstance(other, SearchVectorCombinable):
@@ -126,7 +136,7 @@ class SearchVector(SearchVectorCombinable, Expression):
             _resolve_expression(expr, resolve_context, treat_str_as_field=True)
             for expr in self.expressions
         ]
-        terms = [item.term for item in resolved]
+        terms = [_null_as_empty_text(item) for item in resolved]
         joins = _merge_joins(*(item.joins for item in resolved))
 
         combined = terms[0]

@@ -13,6 +13,7 @@ Unreleased
 Fixed
 ^^^^^
 - Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
+- ``SearchVector`` no longer turns NULL when one of its fields is NULL or comes from a missing related object. The other fields were ignored, and ``SearchRank`` returned NULL, which sorts first with ``order_by("-rank")``. Such values now count as empty text; indexes on a ``SearchVector`` with a nullable field get new SQL, and a new name unless they were given one, so the next ``makemigrations`` recreates them. (#2535)
 - Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)

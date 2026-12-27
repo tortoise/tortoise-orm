@@ -3,7 +3,7 @@ import os
 import pytest
 
 from tests.contrib.postgres.models_tsvector import TSVectorEntry
-from tests.testmodels import TextFields
+from tests.testmodels import Event, TextFields, Tournament
 from tortoise import connections
 from tortoise.backends.psycopg.client import PsycopgClient
 from tortoise.contrib.postgres.search import (
@@ -66,6 +66,45 @@ async def test_search_vector_config_weight(db_postgres):
         'SELECT SETWEIGHT(TO_TSVECTOR(%s,"text"),%s) "search" FROM "textfields"',
         'SELECT SETWEIGHT(TO_TSVECTOR($1,"text"),$2) "search" FROM "textfields"',
     )
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_search_vector_null_field(db_postgres):
+    """Test SearchVector keeps the other fields when a nullable field is NULL."""
+    db = connections.get("models")
+    await TextFields.create(text="fat cats", text_null=None)
+    query = SearchQuery("fat")
+    queryset = TextFields.annotate(
+        rank=SearchRank(SearchVector("text", "text_null"), query),
+        text_rank=SearchRank(SearchVector("text"), query),
+    ).values("rank", "text_rank")
+    rows = await queryset
+    assert rows[0]["rank"] == rows[0]["text_rank"] > 0
+    assert_sql(
+        db,
+        queryset.sql(),
+        'SELECT TS_RANK(TO_TSVECTOR((("text" || %s) || COALESCE(CAST("text_null" AS VARCHAR),%s))),'
+        'PLAINTO_TSQUERY(%s)) "rank",TS_RANK(TO_TSVECTOR("text"),PLAINTO_TSQUERY(%s)) "text_rank" '
+        'FROM "textfields"',
+        'SELECT TS_RANK(TO_TSVECTOR((("text" || $1) || COALESCE(CAST("text_null" AS VARCHAR),$2))),'
+        'PLAINTO_TSQUERY($3)) "rank",TS_RANK(TO_TSVECTOR("text"),PLAINTO_TSQUERY($4)) "text_rank" '
+        'FROM "textfields"',
+    )
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_search_vector_missing_related_object(db_postgres):
+    """Test SearchVector keeps the other fields when a related object is missing."""
+    tournament = await Tournament.create(name="Cup")
+    await Event.create(name="Final", tournament=tournament, token="fat cats", reporter=None)
+    query = SearchQuery("fat")
+    rows = await Event.annotate(
+        rank=SearchRank(SearchVector("token", "reporter__name"), query),
+        token_rank=SearchRank(SearchVector("token"), query),
+    ).values("rank", "token_rank")
+    assert rows[0]["rank"] == rows[0]["token_rank"] > 0
 
 
 @requireCapability(dialect="postgres")
