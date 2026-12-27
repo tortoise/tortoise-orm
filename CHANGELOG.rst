@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Inherit a custom ``Meta.manager`` from an abstract model so subclasses keep its default filters. (#1031)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
