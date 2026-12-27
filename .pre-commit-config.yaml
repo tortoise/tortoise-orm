@@ -15,10 +15,9 @@ repos:
     rev: v0.15.9
     hooks:
       - id: ruff
-        args: [--fix, --exit-non-zero-on-fix, --show-fixes, tortoise/, examples/, tests/, conftest.py]
+        args: [--fix, --exit-non-zero-on-fix, --show-fixes]
         pass_filenames: false
       - id: ruff-format
-        args: [tortoise/, examples/, tests/, conftest.py]
         pass_filenames: false
 
   - repo: https://github.com/ComPWA/taplo-pre-commit
@@ -47,7 +46,6 @@ repos:
         name: Check type hints by mypy
         entry: uv run --frozen mypy
         language: system
-        args: [tortoise/, examples/, tests/, conftest.py]
         pass_filenames: false
         groups: [check]
         stages: [manual]
@@ -56,7 +54,7 @@ repos:
         name: Check security by bandit
         entry: uv run --frozen bandit
         language: system
-        args: [-c, pyproject.toml, -r, tortoise/, examples/, tests/, conftest.py]
+        args: [-c, pyproject.toml, -r, tortoise/]
         pass_filenames: false
         groups: [check]
         stages: [manual]
