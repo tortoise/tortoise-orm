@@ -697,7 +697,9 @@ class BaseExecutor:
                 related_object_map = {getattr(obj, key): obj for obj in related_object_list}
             for instance in instance_list:
                 obj = related_object_map.get(getattr(instance, relation_key_field))
-                setattr(instance, field, obj)
+                # The setter of the relation would also set the foreign key, to None if the
+                # queryset doesn't return the related object
+                setattr(instance, f"_{field}", obj)
                 if to_attr:
                     setattr(instance, to_attr, obj)
         return instance_list
