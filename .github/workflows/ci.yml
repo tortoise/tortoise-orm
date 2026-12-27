@@ -205,7 +205,7 @@ jobs:
           - 3306:3306
         env:
           MYSQL_ROOT_PASSWORD: 123456
-        options: --health-cmd="mysqladmin ping" --health-interval 10s --health-timeout 5s --health-retries 5
+        options: --health-cmd="mysqladmin ping" --health-interval 10s --health-timeout 5s --health-retries 5 --max-connections=500
     env:
       TORTOISE_TEST_MODULES: tests.testmodels
       TORTOISE_MYSQL_PASS: 123456
@@ -234,7 +234,9 @@ jobs:
           PYTHONDEVMODE: 1
       - name: Test MySQL asyncmy
         if: matrix.variant == 'asyncmy'
-        run: make test_mysql_asyncmy
+        run: >-
+          make test_mysql_asyncmy
+          pytest_opts='-n 2 --cov=tortoise --cov-append --cov-branch --tb=native -q -m "not benchmark"'
         env:
           PYTHONDEVMODE: 1
       - name: Upload coverage artifact
