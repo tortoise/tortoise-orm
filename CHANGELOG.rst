@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
@@ -65,7 +66,6 @@ Changed
 
 Fixed
 ^^^^^
-- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2372)
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
