@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2374)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
@@ -64,7 +65,6 @@ Changed
 
 Fixed
 ^^^^^
-- Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2374)
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
