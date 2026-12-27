@@ -35,12 +35,11 @@ repos:
           - "--option"
           - "column_width=100"
 
-  - repo: https://github.com/codespell-project/codespell
-    rev: v2.4.2
+  - repo: https://github.com/crate-ci/typos.git
+    rev: v1.53.0
     hooks:
-      - id: codespell  # See pyproject.toml for args
-        additional_dependencies:
-          - tomli
+      - id: typos # See pyproject.toml for args
+        args: []  # Override --write-changes so typos only reports; leave the fix to the author.
 
   - repo: local
     hooks:

@@ -73,7 +73,6 @@ dev = [
     "ruff",
     "pylint",
     "bandit",
-    "codespell",
     # Pypi
     "twine",
     # mypy
@@ -259,5 +258,21 @@ exclude_dirs = [
     "examples/postgres.py",
 ]
 
-[tool.codespell]
-ignore-words-list = "notin,NotIn,brin,BRIN,astroid"
+[tool.typos.default]
+extend-ignore-re = [
+    "ba'a",
+    "left_2nd_lvl",
+    "SeCoNd",
+    "TOURnament",
+    "uidx_sometable_s_backwar_[0-9a-f]+",
+    "rel_froms",
+    "fk_departme_departme_ba[0-9a-f]+",
+    "tourn1ment",
+    "SerDes",
+    "noninit_ser",
+]
+
+[tool.typos.default.extend-words]
+wheres = "wheres"
+astroid = "astroid"
+brin = "brin"
