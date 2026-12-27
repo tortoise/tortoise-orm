@@ -49,6 +49,8 @@ async def test_relation_with_unique(db):
     fetched_school = await School.filter(name="School1").prefetch_related("principal").first()
     assert fetched_school is not None
     assert fetched_school.name == "School1"
+    assert fetched_school.principal.school is fetched_school
+    assert fetched_school.principal.school_id == school1.id
 
 
 @pytest.mark.asyncio

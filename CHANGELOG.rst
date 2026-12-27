@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Reuse the parent instance when following a prefetched reverse one-to-one relation back to its parent. (#1337)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)

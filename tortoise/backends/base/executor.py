@@ -573,6 +573,7 @@ class BaseExecutor:
         related_field: BackwardOneToOneRelation = self.model._meta.fields_map[field]  # type: ignore
         related_field_name = related_field.to_field_instance.model_field_name
         relation_field = related_field.relation_field
+        forward_field = related_field.related_model._meta.fields_map[relation_field].reference
 
         for instance in instance_list:
             if relation_field not in related_objects_for_fetch:
@@ -594,6 +595,9 @@ class BaseExecutor:
 
         for instance in instance_list:
             obj = related_object_map.get(getattr(instance, related_field_name))
+            if obj is not None and forward_field is not None and not instance._partial:
+                # Preserve an explicitly loaded relation and avoid rewriting its key.
+                obj.__dict__.setdefault(f"_{forward_field.model_field_name}", instance)
             setattr(
                 instance,
                 f"_{field}",
