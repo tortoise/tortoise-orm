@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
 - ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
 - ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
@@ -35,7 +36,6 @@ Fixed
 - Fixed relation/join aliases exceeding PostgreSQL's 63-byte limit. Aliases are truncated deterministically and restored via `related_alias_map` on read. (#2459)
 - ``JSONContains`` for MySQL now takes ``target``, ``candidate`` and an optional ``path``, like ``JSON_CONTAINS()``. (#2478)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
-- Making a nullable field required in a migration on SQLite now gives rows without a value the ``default`` as an insert would store it. Enum, date and UUID defaults could end up as other values (``2024-01-01`` as ``2022``), and callable, JSON, datetime or quoted ones made the migration fail. (#2503)
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
 
 1.2.0
