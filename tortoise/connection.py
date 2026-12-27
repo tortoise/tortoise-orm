@@ -121,20 +121,20 @@ class ConnectionHandler:
                 client_class = engine_module.get_client_class(db_info)
             else:
                 client_class = engine_module.client_class
-        except AttributeError:
+        except AttributeError as e:
             raise ConfigurationError(
                 f'Backend for engine "{engine_str}" does not implement db client'
-            )
+            ) from e
         return client_class
 
     def _get_db_info(self, conn_alias: str) -> str | dict:
         try:
             return self.db_config[conn_alias]
-        except KeyError:
+        except KeyError as e:
             raise ConfigurationError(
                 f"Unable to get db settings for alias '{conn_alias}'. Please "
                 f"check if the config dict contains this alias and try again"
-            )
+            ) from e
 
     async def _init_connections(self) -> None:
         for alias in self.db_config:

@@ -125,7 +125,7 @@ async def test_recorder_postgres_placeholders() -> None:
     await recorder.record_applied("app", "0001_initial")
 
     assert len(connection.inserts) == 1
-    query, values = connection.inserts[0]
+    query, _values = connection.inserts[0]
     assert "VALUES ($1, $2, $3)" in query
 
 

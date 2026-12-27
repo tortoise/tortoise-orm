@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import total_ordering
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from tortoise.migrations.exceptions import CircularDependencyError
 
 if TYPE_CHECKING:
     from tortoise.migrations.migration import Migration
@@ -32,7 +34,9 @@ class Node:
     def __lt__(self, other: object) -> bool:
         if isinstance(other, Node):
             return self.key < other.key
-        return self.key < other  # type: ignore[operator]
+        if not isinstance(other, MigrationKey):
+            return NotImplemented
+        return self.key < other
 
     def __hash__(self) -> int:
         return hash(self.key)
@@ -110,21 +114,32 @@ class MigrationGraph:
             if isinstance(node, DummyNode):
                 node.raise_error()
 
-    def root_nodes(self, app_label: str | None = None) -> list[MigrationKey]:
-        nodes = [
+    def _filter_boundary_keys(
+        self, attr: Literal["parents", "children"], app_label: str | None
+    ) -> list[MigrationKey]:
+        nodes = self.node_map.values()
+        if app_label is None:
+            return sorted([node.key for node in nodes if not getattr(node, attr)])
+        keys = [
             node.key
-            for node in self.node_map.values()
-            if not node.parents and (app_label is None or node.key.app_label == app_label)
+            for node in nodes
+            if node.key.app_label == app_label
+            and not self._has_related_node(getattr(node, attr), app_label)
         ]
-        return sorted(nodes)
+        return sorted(keys)
+
+    def root_nodes(self, app_label: str | None = None) -> list[MigrationKey]:
+        return self._filter_boundary_keys("parents", app_label)
 
     def leaf_nodes(self, app_label: str | None = None) -> list[MigrationKey]:
-        nodes = [
-            node.key
-            for node in self.node_map.values()
-            if not node.children and (app_label is None or node.key.app_label == app_label)
-        ]
-        return sorted(nodes)
+        return self._filter_boundary_keys("children", app_label)
+
+    @staticmethod
+    def _has_related_node(related: set[Node], app_label: str) -> bool:
+        # For a single-app request only same-app edges decide whether that app has a root or
+        # a leaf: an app whose newest migration is depended on from another app, or whose
+        # first migration depends on another app, still has its own target.
+        return any(node.key.app_label == app_label for node in related)
 
     def forwards_plan(self, target: MigrationKey) -> list[MigrationKey]:
         if target not in self.nodes:
@@ -139,15 +154,25 @@ class MigrationGraph:
     def _iterative_dfs(self, start: Node, *, forwards: bool) -> list[MigrationKey]:
         visited: list[MigrationKey] = []
         visited_set: set[Node] = set()
+        visiting: set[Node] = set()
+        path: list[Node] = []
         stack: list[tuple[Node, bool]] = [(start, False)]
         while stack:
             node, processed = stack.pop()
-            if node in visited_set:
-                continue
             if processed:
+                visiting.remove(node)
+                path.pop()
                 visited_set.add(node)
                 visited.append(node.key)
                 continue
+            if node in visited_set:
+                continue
+            if node in visiting:
+                cycle_start = path.index(node)
+                cycle = " -> ".join(str(n.key) for n in [*path[cycle_start:], node])
+                raise CircularDependencyError(f"Circular migration dependency detected: {cycle}")
+            visiting.add(node)
+            path.append(node)
             stack.append((node, True))
             neighbors = node.parents if forwards else node.children
             stack.extend((n, False) for n in sorted(neighbors))
