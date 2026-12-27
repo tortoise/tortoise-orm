@@ -34,6 +34,7 @@ from unittest import SkipTest, expectedFailure, skip, skipIf, skipUnless
 from tortoise import Tortoise, run_async
 from tortoise.connection import get_connection
 from tortoise.context import TortoiseContext, tortoise_test_context
+from tortoise.fields.relational import ForeignKeyFieldInstance, ManyToManyFieldInstance
 
 if TYPE_CHECKING:
     from tortoise.models import Model
@@ -82,8 +83,6 @@ async def truncate_all_models() -> None:
     """
     if not Tortoise.apps:
         raise ValueError("apps are not loaded")
-
-    from tortoise.fields.relational import ManyToManyFieldInstance
 
     models = list(Tortoise.apps.get_models_iterable())
 
@@ -146,7 +145,6 @@ def _topological_sort_models(models: list[type[Model]]) -> list[type[Model]]:
     via ForeignKey are placed *before* the models they reference, ensuring
     child rows are deleted before parent rows.
     """
-    from tortoise.fields.relational import ForeignKeyFieldInstance
 
     model_set = set(models)
     # Build adjacency for delete order: parent -> children that must be deleted first
