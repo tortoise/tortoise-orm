@@ -22,7 +22,15 @@ from tortoise.exceptions import (
     OperationalError,
     ParamsError,
 )
-from tortoise.expressions import Expression, Q, RawSQL, ResolveContext, ResolveResult, Value
+from tortoise.expressions import (
+    Aggregate,
+    Expression,
+    Q,
+    RawSQL,
+    ResolveContext,
+    ResolveResult,
+    Value,
+)
 from tortoise.fields.base import DatabaseDefault
 from tortoise.fields.relational import (
     ForeignKeyFieldInstance,
@@ -62,6 +70,10 @@ PRIMARY_KEY = TypeVar("PRIMARY_KEY")
 T_co = TypeVar("T_co", covariant=True)
 SINGLE = TypeVar("SINGLE", bound=bool)
 
+# SQLite and MySQL need a LIMIT before OFFSET, so this stands for "all rows" there.
+# It is the largest value that both accept.
+NO_LIMIT = 2**63 - 1
+
 
 class QuerySetSingle(Protocol[T_co]):
     """
@@ -71,7 +83,7 @@ class QuerySetSingle(Protocol[T_co]):
     # pylint: disable=W0104
     def __await__(self) -> Generator[Any, None, T_co]: ...  # pragma: nocoverage
 
-    def sql(self, params_inline=False) -> str: ...  # pragma: nocoverage
+    def sql(self, params_inline: bool = False) -> str: ...  # pragma: nocoverage
 
     def prefetch_related(
         self, *args: str | Prefetch
@@ -284,7 +296,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             elif field_name in annotations:
                 term: Term
                 if not fields_for_select or field_name in fields_for_select:
-                    # The annotation is SELECTed, we can just reference it in the following cases:
+                    # The annotation is `SELECT`ed, we can just reference it in the following cases:
                     # - Empty fields_for_select means that all columns and annotations are selected,
                     #   hence we can reference the annotation.
                     # - The annotation is in fields_for_select, hence we can reference it.
@@ -346,7 +358,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         return any(info.term.is_aggregate for info in annotation_info.values())
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         """
         Returns the SQL query that will be executed. By default, it will return the query with
         placeholders, but if you set `params_inline=True`, it will inline the parameters.
@@ -589,7 +601,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset = self._clone()
         queryset._offset = offset
         if self.capabilities.requires_limit and queryset._limit is None:
-            queryset._limit = 1000000
+            queryset._limit = NO_LIMIT
         return queryset
 
     def __getitem__(self, key: slice) -> QuerySet[MODEL]:
@@ -1134,7 +1146,9 @@ class QuerySet(AwaitableQuery[MODEL]):
         :raises FieldError: If the field to prefetch on is not a relation, or not found.
         """
         queryset = self._clone()
-        queryset._prefetch_map = {}
+        queryset._prefetch_map = {
+            field: set(relations) for field, relations in self._prefetch_map.items()
+        }
 
         for relation in args:
             if isinstance(relation, Prefetch):
@@ -1276,9 +1290,7 @@ class QuerySet(AwaitableQuery[MODEL]):
                     ]
                 )
             except KeyError as e:
-                raise FieldError(
-                    f'Unknown field "{e.args[0]}" for model "{self.model.__name__}"'
-                ) from e
+                raise FieldError(f"Unknown field {e} for model {self.model.__name__!r}") from e
 
         else:
             # even though no data fields are selected, we need to let the executor know
@@ -1323,10 +1335,14 @@ class QuerySet(AwaitableQuery[MODEL]):
                     )
                 )
                 added_paths.add(path)
+            try:
+                columns = [model._meta.fields_db_projection[field] for field in data_fields]
+            except KeyError as e:
+                raise FieldError(f"Unknown field {e} for model {model.__name__!r}") from e
             self.query = self.query.select(
                 *[
-                    table[field].as_(self._make_related_column_alias(table, field))
-                    for field in data_fields
+                    table[column].as_(self._make_related_column_alias(table, field))
+                    for field, column in zip(data_fields, columns, strict=True)
                 ]
             )
 
@@ -1796,6 +1812,8 @@ class FieldSelectQuery(AwaitableQuery):
             annotation = self._annotations[field]
             field_object = getattr(annotation, "field_object", None)
             if field_object:
+                if isinstance(annotation, Aggregate):
+                    return annotation.to_python_value
                 return field_object.to_python_value
             return lambda x: x
 
@@ -2166,7 +2184,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         self._batch_size = batch_size
         self._queries: list[QueryBuilder] = []
 
-    def _make_queries(self) -> list[tuple[str, list[Any]]]:
+    def _make_queries(self, *, params_inline: bool = False) -> list[tuple[str, list[Any]]]:
         if not self._objects or not self.fields:
             return []
         self._queries = []
@@ -2200,6 +2218,8 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                 query = query.set(field, case)
             query = query.where(pk.isin(pk_list))
             self._queries.append(query)
+        if params_inline:
+            return [(query.get_sql(), []) for query in self._queries]
         return [query.get_parameterized_sql() for query in self._queries]
 
     async def _execute_many(self, queries_with_params: list[tuple[str, list[Any]]]) -> int:
@@ -2213,9 +2233,9 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         queries = self._make_queries()
         return self._execute_many(queries).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
-        queries = self._make_queries()
+        queries = self._make_queries(params_inline=params_inline)
         return ";".join(sql for sql, _ in queries)
 
 
@@ -2420,7 +2440,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             insert_sql, insert_sql_all, effective_columns, effective_columns_all
         ).__await__()
 
-    def sql(self, params_inline=False) -> str:
+    def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
         self._executor = self._db.executor_class(model=self.model, db=self._db)
         self._objects = list(self._objects)
@@ -2553,7 +2573,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         if self._offset is not None:
             # SQLite and MySQL need a LIMIT for OFFSET to be valid, same as QuerySet.offset()
             if self._limit is None and self._choose_db().capabilities.requires_limit:
-                self._union_query = self._union_query.limit(1000000)
+                self._union_query = self._union_query.limit(NO_LIMIT)
             self._union_query = self._union_query.offset(self._offset)
 
     def __await__(self) -> Generator[Any, None, Sequence[MODEL]]:
