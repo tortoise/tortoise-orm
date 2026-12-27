@@ -979,9 +979,10 @@ class JSONField(Field[T], dict, list):  # type:ignore
             try:
                 data = self.decoder(value)
             except Exception as e:
-                raise FieldError(
-                    f"Value {value if isinstance(value, str) else value.decode()} is invalid json value."
-                ) from e
+                text = (
+                    value.decode(errors="backslashreplace") if isinstance(value, bytes) else value
+                )
+                raise FieldError(f"Value {text} is invalid json value.") from e
 
             if (
                 _PydanticModelMetaclass is not None

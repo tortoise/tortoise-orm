@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``JSONField`` now raises ``FieldError`` instead of ``UnicodeDecodeError`` when the JSON decoder rejects invalid UTF-8 bytes.
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
