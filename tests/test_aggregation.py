@@ -159,9 +159,10 @@ async def test_aggregation_with_filter(db):
         .first()
     )
     if TYPE_CHECKING:
+        from typing import Protocol
 
-        class AnnotatedTournament(Tournament):
-            all: int
+        class AnnotatedTournament(Protocol):
+            all: int  # This attr conflict with Tournament, so can't inherit from it
             one: int
             two: int
 
