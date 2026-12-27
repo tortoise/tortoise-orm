@@ -1,6 +1,5 @@
 src_dir = tortoise
 package = tortoise-orm
-checkfiles = $(src_dir) examples/ tests/ conftest.py
 py_warn = PYTHONDEVMODE=1
 pytest_opts = -n auto --cov=$(src_dir) --cov-append --cov-branch --tb=native -q -m "not benchmark"
 
@@ -36,15 +35,14 @@ deps_with_asyncmy:
 
 check: build _check
 _check:
-	uv run --frozen ruff format --check $(checkfiles) || (echo "Please run 'make style' to auto-fix style issues" && false)
-	uv run --frozen ruff check $(checkfiles)
-	#pylint -d C,W,R $(checkfiles)
+	uv run --frozen ruff format --check || (echo "Please run 'make style' to auto-fix style issues" && false)
+	uv run --frozen ruff check
 	$(MAKE) _codeqc
 
 style: deps _style
 _style:
-	uv run --frozen ruff format $(checkfiles)
-	uv run --frozen ruff check --fix $(checkfiles)
+	uv run --frozen ruff format
+	uv run --frozen ruff check --fix
 
 lint: build _lint
 _lint:
@@ -53,8 +51,8 @@ _lint:
 
 codeqc: build _codeqc
 _codeqc:
-	uv run --frozen mypy $(checkfiles)
-	uv run --frozen bandit -c pyproject.toml -r $(checkfiles)
+	uv run --frozen mypy
+	uv run --frozen bandit -c pyproject.toml -r $(src_dir)
 	uv run --frozen twine check dist/*
 
 test: deps
