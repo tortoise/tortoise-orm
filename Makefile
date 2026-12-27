@@ -1,6 +1,8 @@
-checkfiles = tortoise/ examples/ tests/ conftest.py
+src_dir = tortoise
+package = tortoise-orm
+checkfiles = $(src_dir) examples/ tests/ conftest.py
 py_warn = PYTHONDEVMODE=1
-pytest_opts = -n auto --cov=tortoise --cov-append --cov-branch --tb=native -q -m "not benchmark"
+pytest_opts = -n auto --cov=$(src_dir) --cov-append --cov-branch --tb=native -q -m "not benchmark"
 
 TORTOISE_MYSQL_PASS ?= 123456
 TORTOISE_POSTGRES_PASS ?= 123456
@@ -23,11 +25,14 @@ help:
 up:
 	uv lock --upgrade
 
+_deps:
+	uv sync --reinstall-package $(package) --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc $(options)
+
 deps:
-	uv sync --reinstall-package tortoise-orm --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc --extra aiomysql $(options)
+	$(MAKE) _deps options="--extra aiomysql $(options)"
 
 deps_with_asyncmy:
-	uv sync --reinstall-package tortoise-orm --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc --extra asyncmy $(options)
+	$(MAKE) _deps options="--extra asyncmy $(options)"
 
 check: build _check
 _check:
@@ -104,8 +109,7 @@ docs:
 	uv run --frozen sphinx-build -M html docs build
 
 build: deps
-	rm -fR dist/
-	uv build
+	uv build --clear
 
 _build:
 	uv build --offline --clear
