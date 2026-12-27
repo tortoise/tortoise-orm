@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)

@@ -103,6 +103,15 @@ class ImportManager:
 
 
 def _resolve_import(value: Any) -> tuple[str, str, bool]:
+    owner = getattr(value, "__self__", None)
+    if isinstance(owner, type):
+        # A method bound to a class, such as datetime.now. Methods of built-in classes
+        # have no __module__, and __qualname__ names the class that defines the method
+        # rather than the one it was taken from, so both come from the class.
+        if "<locals>" in owner.__qualname__:
+            raise ValueError(f"Cannot resolve import for {value!r}")
+        module_name = owner.__module__
+        return module_name, f"{module_name}.{owner.__qualname__}.{value.__name__}", True
     module_name = value.__module__
     module = importlib.import_module(module_name)
     for name, obj in module.__dict__.items():
