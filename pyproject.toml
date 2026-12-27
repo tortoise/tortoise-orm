@@ -150,6 +150,7 @@ warn_unreachable = true
 allow_redefinition = true
 strict_equality = true
 show_error_context = true
+files = ["tortoise", "tests", "examples", "conftest.py"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
@@ -228,6 +229,7 @@ exclude_also = [
 [tool.ruff]
 line-length = 100
 exclude = ["docs/type_globals.py"]
+include = ["tortoise", "tests", "examples", "conftest.py"]
 [tool.ruff.lint]
 ignore = [
     "BLE001", # https://docs.astral.sh/ruff/rules/blind-except/

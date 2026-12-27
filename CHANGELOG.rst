@@ -13,6 +13,8 @@ Unreleased
 Fixed
 ^^^^^
 - Prefetching a foreign key or one-to-one relation no longer sets the key of the instance to ``None`` when the related object isn't returned, for example because the default manager of its model hides it. A later ``save()`` then removed the relation from the database, or failed if the relation isn't nullable. (#2534)
+- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
+- Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
