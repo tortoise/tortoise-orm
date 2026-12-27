@@ -16,7 +16,7 @@ from pypika_tortoise.utils import format_alias_sql
 
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
-from tortoise.fields.data import JSONField
+from tortoise.fields.data import JSONField, TimeDeltaField
 from tortoise.fields.relational import RelationalField
 from tortoise.query_utils import (
     QueryModifier,
@@ -653,6 +653,19 @@ class Aggregate(Function):
         if self.distinct:
             return function.distinct()
         return function
+
+    def to_python_value(self, value: Any) -> Any:
+        """
+        Convert an aggregate returned by the database, based on the type of the field.
+
+        :param value: Value from the database
+        """
+        field_object = cast("Field", self.field_object)
+        if value is not None and isinstance(field_object, TimeDeltaField):
+            # Depending on the database this is an int, a float or a Decimal, and timedelta()
+            # doesn't accept a Decimal. The column holds whole microseconds, so drop any fraction.
+            value = int(value)
+        return field_object.to_python_value(value)
 
     def _resolve_argument(
         self, resolve_context: ResolveContext, value: Any, *, treat_str_as_field: bool
