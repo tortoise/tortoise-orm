@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
 from tests.testmodels import UUIDFkRelatedNullModel, UUIDPkModel
@@ -13,4 +15,11 @@ async def test_null_relation_sets_custom_prefetch_attribute(db, relation):
         .prefetch_related(Prefetch(relation, UUIDPkModel.all(), to_attr="cached_parent"))
         .get()
     )
+    if TYPE_CHECKING:
+
+        class ToAttrObject(UUIDFkRelatedNullModel):
+            cached_parent: UUIDPkModel | None
+
+        fetched = cast(ToAttrObject, fetched)
+
     assert fetched.cached_parent is None
