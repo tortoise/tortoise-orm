@@ -3,8 +3,11 @@ from __future__ import annotations
 from typing import Any
 
 from tortoise.backends.base.schema_generator import BaseSchemaGenerator
-from tortoise.converters import encoders
+from tortoise.backends.sqlite.converters import SQLITE_ENCODERS
+from tortoise.converters import encoders as _encoders
 from tortoise.schema_quoting import SqliteQuotingMixin
+
+encoders = {**_encoders, **SQLITE_ENCODERS}
 
 
 class SqliteSchemaGenerator(SqliteQuotingMixin, BaseSchemaGenerator):
