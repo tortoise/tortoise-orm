@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, Protocol, cast
+
 import pytest
 
 from tests.testmodels import Event, Tournament
@@ -5,6 +7,14 @@ from tortoise.contrib import test
 from tortoise.contrib.test.condition import NotEQ
 from tortoise.expressions import F
 from tortoise.functions import Length
+
+if TYPE_CHECKING:
+
+    class _AnnotatedTournament(Protocol):
+        id: int
+        id_plus_one: int
+        id_plus_two: int
+        id_plus_three: int
 
 
 @pytest.mark.asyncio
@@ -15,20 +25,29 @@ async def test_annotations(db):
     query1 = base_query.annotate(id_plus_two=F("id") + 2)
     query2 = base_query.annotate(id_plus_three=F("id") + 3)
     res = await query1.first()
+    if TYPE_CHECKING:
+        res = cast(_AnnotatedTournament, res)
+    assert res is not None
     assert res.id_plus_one == a.id + 1
     assert res.id_plus_two == a.id + 2
     with pytest.raises(AttributeError):
-        getattr(res, "id_plus_three")
+        _ = res.id_plus_three
 
     res = await query2.first()
+    if TYPE_CHECKING:
+        res = cast(_AnnotatedTournament, res)
+    assert res is not None
     assert res.id_plus_one == a.id + 1
     assert res.id_plus_three == a.id + 3
     with pytest.raises(AttributeError):
-        getattr(res, "id_plus_two")
+        _ = res.id_plus_two
 
     res = await query1.first()
+    if TYPE_CHECKING:
+        res = cast(_AnnotatedTournament, res)
+    assert res is not None
     with pytest.raises(AttributeError):
-        getattr(res, "id_plus_three")
+        _ = res.id_plus_three
 
 
 @pytest.mark.asyncio

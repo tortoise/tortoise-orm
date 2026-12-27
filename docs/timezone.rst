@@ -18,7 +18,8 @@ use_tz
 ``use_tz`` defaults to ``True``. When enabled, all datetimes are stored as UTC in the database and ``tortoise.timezone.now()`` returns a timezone-aware datetime. ``MySQL`` uses ``DATETIME(6)``, ``PostgreSQL`` uses ``TIMESTAMPTZ``, and ``SQLite`` uses ``TIMESTAMP`` for schema generation.
 For ``TimeField``, ``MySQL`` uses ``TIME(6)``, ``PostgreSQL`` uses ``TIMETZ``, and ``SQLite`` uses ``TIME``.
 
-When ``use_tz = False``, datetimes are stored and returned as naive (no timezone info). ``tortoise.timezone.now()`` returns a naive datetime in this mode.
+When ``use_tz = False``, datetimes are returned as naive (no timezone info), and ``tortoise.timezone.now()`` returns a naive datetime using the configured ``TIMEZONE`` in this mode. On write, the stored form depends on the DB type: aware for PostgreSQL ``TIMESTAMPTZ``, Oracle ``TIMESTAMP WITH TIME ZONE``, and SQLite ``TIMESTAMP`` (ISO strings, treated as aware by the field); naive for MySQL ``DATETIME(6)`` and MSSQL ``DATETIME2``.
+See :meth:`DatetimeField.is_aware_db_type <tortoise.fields.data.DatetimeField.is_aware_db_type>` for the exact DB type check.
 
 timezone
 --------

@@ -4,7 +4,7 @@ import pytest
 import pytest_asyncio
 
 from tests.testmodels import Event, EventTwo, TeamTwo, Tournament
-from tortoise.context import TortoiseContext
+from tortoise.context import TortoiseContext, _drop_testing_databases
 from tortoise.exceptions import OperationalError, ParamsError
 from tortoise.transactions import in_transaction
 
@@ -27,8 +27,7 @@ async def two_databases():
     db1_config = expand_db_url(db_url, testing=True)
     db2_config = expand_db_url(db_url, testing=True)
 
-    ctx = TortoiseContext()
-    async with ctx:
+    async with TortoiseContext() as ctx:
         await ctx.init(
             config={
                 "connections": {
@@ -44,10 +43,13 @@ async def two_databases():
         )
         await ctx.generate_schemas()
 
-        db = ctx.connections.get("models")
-        second_db = ctx.connections.get("events")
-
-        yield db, second_db
+        conn_handler = ctx.connections
+        db = conn_handler.get("models")
+        second_db = conn_handler.get("events")
+        try:
+            yield db, second_db
+        finally:
+            await _drop_testing_databases(conn_handler)
 
 
 def build_select_sql(db) -> str:
@@ -115,8 +117,10 @@ async def test_two_databases_transactions_switch_db(two_databases):
             await event.participants.add(team)
 
     saved_tournament = await Tournament.filter(name="Tournament").first()
+    assert saved_tournament is not None
     assert tournament.id == saved_tournament.id
     saved_event = await EventTwo.filter(tournament_id=tournament.id).first()
+    assert saved_event is not None
     assert event.id == saved_event.id
 
 

@@ -18,10 +18,11 @@ Usage:
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import importlib
 import os
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +34,9 @@ from tortoise.timezone import _reset_timezone_cache
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from types import ModuleType
+    from types import ModuleType, TracebackType
+
+    from typing_extensions import Self
 
     from tortoise.apps import Apps
     from tortoise.backends.base.client import BaseDBAsyncClient
@@ -348,8 +351,8 @@ class TortoiseContext:
                 try:
                     module_name, class_name = r.rsplit(".", 1)
                     router_cls.append(getattr(importlib.import_module(module_name), class_name))
-                except Exception:
-                    raise ConfigurationError(f"Can't import router from `{r}`")
+                except Exception as e:
+                    raise ConfigurationError(f"Can't import router from `{r}`") from e
             elif isinstance(r, type):
                 router_cls.append(r)
             else:
@@ -445,7 +448,7 @@ class TortoiseContext:
         if _global_context is self:
             _global_context = None
 
-    def __enter__(self) -> TortoiseContext:
+    def __enter__(self) -> Self:
         """
         Enter the context manager and set this context as current.
 
@@ -455,7 +458,12 @@ class TortoiseContext:
         self._token = _current_context.set(self)
         return self
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """
         Exit the context manager and restore the previous context.
         """
@@ -463,7 +471,7 @@ class TortoiseContext:
             _current_context.reset(self._token)
             self._token = None
 
-    async def __aenter__(self) -> TortoiseContext:
+    async def __aenter__(self) -> Self:
         """
         Enter the async context manager and set this context as current.
 
@@ -473,7 +481,12 @@ class TortoiseContext:
         self.__enter__()
         return self
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """
         Exit the async context manager, close connections, and restore previous context.
         """
@@ -493,7 +506,7 @@ async def tortoise_test_context(
     use_tz: bool = True,
     timezone: str = "UTC",
     routers: list[str | type] | None = None,
-) -> AsyncIterator[TortoiseContext]:
+) -> AsyncGenerator[TortoiseContext]:
     """
     Async context manager for isolated test database setup.
 
@@ -539,8 +552,7 @@ async def tortoise_test_context(
 
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=TortoiseLoopSwitchWarning)
-        ctx = TortoiseContext()
-        async with ctx:
+        async with TortoiseContext() as ctx:
             config = generate_config(
                 db_url,
                 app_modules={app_label: modules},
@@ -555,7 +567,20 @@ async def tortoise_test_context(
                 routers=routers,
             )
             await ctx.generate_schemas(safe=False)
-            yield ctx
+            try:
+                yield ctx
+            finally:
+                if ctx._connections is not None and ctx._connections._db_config is not None:
+                    await _drop_testing_databases(ctx._connections)
+
+
+async def _drop_testing_databases(conn_handler: ConnectionHandler) -> None:
+    await conn_handler.close_all(discard=False)
+    for conn in conn_handler.all():
+        if getattr(conn, "database", "").startswith("test_"):
+            with contextlib.suppress(ConnectionError):
+                await conn.db_delete()
+        conn_handler.discard(conn.connection_name)
 
 
 __all__ = [

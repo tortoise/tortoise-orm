@@ -62,7 +62,7 @@ class Migration:
                 before = len(schema_editor.collected_sql)
                 await self._run_database_forward(
                     operation,
-                    old_state,  # type: ignore[arg-type]
+                    old_state,  # type:ignore
                     state,
                     schema_editor,
                     supports_transactions,
@@ -74,7 +74,7 @@ class Migration:
                 continue
             await self._run_database_forward(
                 operation,
-                old_state,  # type: ignore[arg-type]
+                old_state,  # type:ignore
                 state,
                 schema_editor,
                 supports_transactions,
