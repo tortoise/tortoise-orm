@@ -23,6 +23,7 @@ from tortoise.exceptions import (
     ParamsError,
 )
 from tortoise.expressions import (
+    Aggregate,
     Expression,
     Q,
     RawSQL,
@@ -1847,6 +1848,8 @@ class FieldSelectQuery(AwaitableQuery):
             annotation = self._annotations[field]
             field_object = getattr(annotation, "field_object", None)
             if field_object:
+                if isinstance(annotation, Aggregate):
+                    return annotation.to_python_value
                 return field_object.to_python_value
             return lambda x: x
 
