@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^
+- Speed up multi-row ``values_list()`` queries that select multiple database-native columns without field conversion. (#2525)
+
 Fixed
 ^^^^^
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
@@ -49,7 +53,6 @@ Added
 
 Changed
 ^^^^^
-- Speed up multi-row ``values_list()`` queries that select multiple database-native columns without field conversion.
 - **Breaking changes**: Always store aware datetime values with six-digit microseconds on SQLite, in UTC when ``use_tz=True``, and in the configured ``TIMEZONE`` when ``use_tz=False``. (#2413)
 - Store aware datetimes in the configured ``TIMEZONE`` for PostgreSQL ``TIMESTAMPTZ`` and Oracle ``TIMESTAMP WITH TIME ZONE`` when ``use_tz=False``; differs from previous releases only when the configured ``TIMEZONE`` is not the host's local timezone. (#2413)
 - ``tortoise.timezone.now`` returns a naive datetime in the configured ``TIMEZONE`` instead of the host's local time when ``use_tz=False``; callers see no difference when the two match. (#2413)
