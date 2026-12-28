@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
