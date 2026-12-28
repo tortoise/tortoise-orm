@@ -83,11 +83,11 @@ class MinValueValidator(NumericValidator):
     Min value validator for FloatField, IntField, SmallIntField, BigIntField
     """
 
-    def __init__(self, min_value: int | float | Decimal) -> None:
+    def __init__(self, min_value: float | Decimal) -> None:
         self._validate_type(min_value)
         self.min_value = min_value
 
-    def __call__(self, value: int | float | Decimal) -> None:
+    def __call__(self, value: float | Decimal) -> None:
         self._validate_type(value)
         if value < self.min_value:
             raise ValidationError(f"Value should be greater or equal to {self.min_value}")
@@ -98,11 +98,11 @@ class MaxValueValidator(NumericValidator):
     Max value validator for FloatField, IntField, SmallIntField, BigIntField
     """
 
-    def __init__(self, max_value: int | float | Decimal) -> None:
+    def __init__(self, max_value: float | Decimal) -> None:
         self._validate_type(max_value)
         self.max_value = max_value
 
-    def __call__(self, value: int | float | Decimal) -> None:
+    def __call__(self, value: float | Decimal) -> None:
         self._validate_type(value)
         if value > self.max_value:
             raise ValidationError(f"Value should be less or equal to {self.max_value}")
@@ -118,7 +118,7 @@ class CommaSeparatedIntegerListValidator(Validator):
             neg="(-)?" if allow_negative else "",
             sep=re.escape(","),
         )
-        self.regex = RegexValidator(pattern, re.I)
+        self.regex = RegexValidator(pattern, re.IGNORECASE)
 
     def __call__(self, value: str) -> None:
         self.regex(value)
@@ -170,7 +170,7 @@ class DomainNameValidator(Validator):
 
     @cached_property
     def _accept_idna_regex(self) -> re.Pattern[str]:
-        return re.compile(r"^" + HOSTNAME_REGEX + DOMAIN_REGEX + TLD_REGEX + r"$", re.IGNORECASE)
+        return re.compile(r"^" + HOSTNAME_REGEX + DOMAIN_REGEX + TLD_REGEX + r"\Z", re.IGNORECASE)
 
     @cached_property
     def _do_not_accept_idna_regex(self) -> re.Pattern[str]:
@@ -179,7 +179,7 @@ class DomainNameValidator(Validator):
             + self.ASCII_ONLY_HOSTNAME_REGEX
             + self.ASCII_ONLY_DOMAIN_REGEX
             + self.ASCII_ONLY_TLD_REGEX
-            + r"$",
+            + r"\Z",
             re.IGNORECASE,
         )
 
@@ -219,7 +219,8 @@ class URLValidator(Validator):
     Validates URLs according to RFC 3986. Checks scheme, host, port, and path
     components. Supports HTTP, HTTPS, FTP, and FTPS schemes by default.
 
-    :param allowed_schemes: List of allowed URL schemes. Defaults to ["http", "https", "ftp", "ftps"].
+    :param allowed_schemes: List of allowed URL schemes. Defaults to ["http", "https",
+        "ftp", "ftps"] when omitted or None. An empty list blocks all schemes.
     :raises InvalidURL: if the value is not a valid URL.
     :raises InvalidScheme: if the URL scheme is not in the allowed list.
     """
@@ -253,7 +254,9 @@ class URLValidator(Validator):
         return re.compile(self.URL_REGEX, re.IGNORECASE)
 
     def __init__(self, allowed_schemes: list[str] | None = None) -> None:
-        self.allowed_schemes = allowed_schemes or ["http", "https", "ftp", "ftps"]
+        self.allowed_schemes = (
+            allowed_schemes if allowed_schemes is not None else ["http", "https", "ftp", "ftps"]
+        )
 
     def __call__(self, value: str) -> None:
         if len(value) > self.MAX_URL_LENGTH:
@@ -303,8 +306,8 @@ class EmailValidator(Validator):
     (before @) and domain part (after @). Supports domain allowlisting for
     restricting to specific domains.
 
-    :param allowed_domains: List of allowed domain names. If provided, only emails
-                            from these domains will be accepted.
+    :param allowed_domains: List of allowed domain names. Defaults to None (all valid
+        domains accepted). An empty list blocks all domains.
     :raises InvalidEmailAddress: if the value is not a valid email address.
     """
 
@@ -318,10 +321,8 @@ class EmailValidator(Validator):
         r'|^"([\001-\010\013\014\016-\037!#-\[\]-\177]|\\[\001-\011\013\014\016-\177])'
         r'*"\Z)'
     )
-    LITERAL_REGEX = (
-        # literal form, ipv4 or ipv6 address (SMTP 4.1.3)
-        r"\[([A-F0-9:.]+)\]\Z"
-    )
+    # RFC 5321 section 4.1.3; retain support for untagged IPv6 addresses.
+    LITERAL_REGEX = r"\[(IPv6:)?([A-F0-9:.]+)\]\Z"
 
     @cached_property
     def _user_regex(self) -> re.Pattern[str]:
@@ -335,23 +336,29 @@ class EmailValidator(Validator):
 
     @cached_property
     def _literal_regex(self) -> re.Pattern[str]:
-        return re.compile(self.LITERAL_REGEX, re.IGNORECASE)
+        # Without re.ASCII, re.IGNORECASE also matches dotted and dotless I in the IPv6: prefix.
+        return re.compile(self.LITERAL_REGEX, re.IGNORECASE | re.ASCII)
 
     def _validate_domain_part(self, domain_part: str) -> bool:
         if self._domain_regex.match(domain_part):
             return True
 
         if literal_match := self._literal_regex.match(domain_part):
-            ip_address = literal_match[1]
+            ipv6_prefix, ip_address = literal_match.groups()
             try:
-                validate_ipv46_address(ip_address)
+                if ipv6_prefix:
+                    validate_ipv6_address(ip_address)
+                else:
+                    validate_ipv46_address(ip_address)
                 return True
             except ValidationError:
                 pass
         return False
 
     def __init__(self, allowed_domains: list[str] | None = None) -> None:
-        self.allowed_domains: list[str] = allowed_domains or []
+        self.allowed_domains: list[str] | None = (
+            [i.lower() for i in allowed_domains] if allowed_domains is not None else None
+        )
 
     def __call__(self, value: str) -> None:
         if "@" not in value or len(value) > self.MAX_EMAIL_LENGTH:
@@ -362,8 +369,8 @@ class EmailValidator(Validator):
         if not self._user_regex.match(user_part):
             raise InvalidEmailAddress()
 
-        if self.allowed_domains:
-            if domain_part not in self.allowed_domains:
+        if self.allowed_domains is not None:
+            if domain_part.lower() not in self.allowed_domains:
                 raise InvalidEmailAddress()
         elif not self._validate_domain_part(domain_part):
             raise InvalidEmailAddress()

@@ -55,7 +55,7 @@ You can also use your own formatter to add syntax coloration to sql, by using `p
             logging.Formatter.__init__(self, None, datefmt)
 
         def format(self, record: logging.LogRecord):
-            """Format the logging record with slq's syntax coloration."""
+            """Format the logging record with sql's syntax coloration."""
             own_records = {
                 attr: val
                 for attr, val in record.__dict__.items()
