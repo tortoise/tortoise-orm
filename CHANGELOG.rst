@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- ``PostgreSQLIndex`` accepts ``unique`` and ``nulls_not_distinct`` (PostgreSQL 15 or later). (#2247)
+
 Fixed
 ^^^^^
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)

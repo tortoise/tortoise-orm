@@ -8,8 +8,10 @@ from tests.utils.fake_client import FakeClient
 from tortoise import fields
 from tortoise.backends.base.schema_generator import BaseSchemaGenerator
 from tortoise.backends.base_postgres.schema_generator import BasePostgresSchemaGenerator
+from tortoise.backends.sqlite.schema_generator import SqliteSchemaGenerator
 from tortoise.contrib.postgres.fields import TSVectorField
-from tortoise.contrib.postgres.indexes import GinIndex
+from tortoise.contrib.postgres.indexes import GinIndex, PostgreSQLIndex
+from tortoise.exceptions import ConfigurationError
 from tortoise.indexes import Index
 from tortoise.migrations.constraints import CheckConstraint, UniqueConstraint
 from tortoise.migrations.schema_editor.base import BaseSchemaEditor
@@ -196,6 +198,105 @@ async def test_add_index_generates_gin_tsvector_sql() -> None:
     assert (
         f'CREATE INDEX "{expected_name}" ON "search_document" USING GIN ("search_vector");'
     ) == client.executed[0]
+
+
+@pytest.mark.asyncio
+async def test_postgres_unique_index_nulls_not_distinct() -> None:
+    index = PostgreSQLIndex(
+        name="uq", fields=("phone",), condition={"id": 1}, unique=True, nulls_not_distinct=True
+    )
+
+    class Customer(Model):
+        id = fields.IntField(pk=True)
+        phone = fields.CharField(max_length=20, null=True)
+
+        class Meta:
+            table = "customer"
+            app = "models"
+            indexes = [index]
+
+    client = FakeClient("postgres", inline_comment=False)
+    editor = BasePostgresSchemaEditor(client)
+
+    await editor.create_model(Customer)
+    await editor.add_index(Customer, index)
+
+    index_sql = 'CREATE UNIQUE INDEX "uq" ON "customer" ("phone") NULLS NOT DISTINCT WHERE id = 1;'
+    assert client.executed[0].endswith(index_sql)
+    assert client.executed[1] == index_sql
+    assert PostgreSQLIndex(**index.deconstruct()[2]) == index
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("name", "nulls_not_distinct", "expected_extra"),
+    [
+        (None, False, ""),
+        ("uq", False, ""),
+        (None, True, " NULLS NOT DISTINCT"),
+        ("uq", True, " NULLS NOT DISTINCT"),
+    ],
+)
+async def test_postgres_unique_index_auto_and_explicit_names(
+    name: str | None, nulls_not_distinct: bool, expected_extra: str
+) -> None:
+    index = PostgreSQLIndex(
+        fields=("a",), name=name, unique=True, nulls_not_distinct=nulls_not_distinct
+    )
+
+    class Item(Model):
+        id = fields.IntField(pk=True)
+        a = fields.CharField(max_length=20, null=True)
+
+        class Meta:
+            table = "item"
+            app = "models"
+            indexes = [index]
+
+    client = FakeClient("postgres", inline_comment=False)
+    editor = BasePostgresSchemaEditor(client)
+    generator = BasePostgresSchemaGenerator(client)  # type: ignore[arg-type]
+
+    expected_name = name or editor._generate_index_name("idx", Item, ["a"])
+    expected_sql = f'CREATE UNIQUE INDEX "{expected_name}" ON "item" ("a"){expected_extra};'
+
+    await editor.create_model(Item)
+    await editor.add_index(Item, index)
+    await editor.remove_index(Item, index)
+
+    assert client.executed[0].endswith(expected_sql)
+    assert client.executed[1] == expected_sql
+    assert client.executed[2] == f'DROP INDEX "{expected_name}"'
+    assert index.get_sql(generator, Item, safe=False) == expected_sql
+    assert index.index_name(generator, Item) == expected_name
+    assert PostgreSQLIndex(**index.deconstruct()[2]) == index
+
+
+def test_postgres_index_plain_works_on_sqlite() -> None:
+    class Item(Model):
+        id = fields.IntField(pk=True)
+        a = fields.CharField(max_length=20)
+
+        class Meta:
+            table = "item"
+            app = "models"
+            indexes = [PostgreSQLIndex(fields=("a",))]
+
+    generator = SqliteSchemaGenerator(FakeClient("sqlite"))
+    sql = generator._get_table_sql(Item, safe=False)["table_creation_string"]
+    expected_name = generator._get_index_name("idx", Item, ["a"])
+    assert f'CREATE INDEX "{expected_name}" ON "item" ("a");' in sql
+
+
+def test_postgres_unique_index_validation() -> None:
+    with pytest.raises(ConfigurationError):
+        GinIndex(fields=("search_vector",), unique=True)
+    with pytest.raises(ConfigurationError, match="nulls_not_distinct requires unique=True"):
+        PostgreSQLIndex(fields=("a",), nulls_not_distinct=True)
+    with pytest.raises(ConfigurationError, match="nulls_not_distinct requires unique=True"):
+        GinIndex(fields=("a",), nulls_not_distinct=True)
+    with pytest.raises(ConfigurationError):
+        GinIndex(fields=("a",), unique=True, nulls_not_distinct=True)
 
 
 @pytest.mark.asyncio

@@ -32,5 +32,6 @@ class Index(Model):
             SpGistIndex(fields=("sp_gist",)),
             HashIndex(fields=("hash",)),
             PostgreSQLIndex(fields=("partial",), condition={"id": 1}),
+            PostgreSQLIndex(name="uq", fields=("title",), unique=True, nulls_not_distinct=True),
             GinIndex(SearchVector("title", "body", config="english")),
         ]

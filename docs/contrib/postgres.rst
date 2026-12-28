@@ -9,6 +9,7 @@ Indexes
 
 Postgres specific indexes.
 
+.. autoclass:: tortoise.contrib.postgres.indexes.PostgreSQLIndex
 .. autoclass:: tortoise.contrib.postgres.indexes.BloomIndex
 .. autoclass:: tortoise.contrib.postgres.indexes.BrinIndex
 .. autoclass:: tortoise.contrib.postgres.indexes.GinIndex
