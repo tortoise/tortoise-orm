@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Escape string items in array literals rendered by ``tortoise.converters.escape_sequence`` (used for list ``db_default`` values), so values containing single quotes, double quotes or backslashes no longer produce invalid SQL.
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
