@@ -16,63 +16,57 @@ from tortoise import Tortoise, run_async
 from tortoise.context import get_current_context
 
 
-@pytest.fixture
-def holder():
-    return {"value": 1}
-
-
-@pytest.fixture
-def requires_no_context():
-    """Skip the test if there's already an active TortoiseContext."""
-    if get_current_context() is not None:
-        pytest.skip("Test requires no active TortoiseContext - run in isolation")
-
-
-async def init_and_check(holder):
-    """Initialize Tortoise and verify context is set up."""
-    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["tests.testmodels"]})
-    holder["value"] = 2
-    # Verify we have an active context
-    ctx = get_current_context()
-    assert ctx is not None
-    assert ctx.connections._get_storage() != {}
-
-
-async def init_and_raise(holder):
-    """Initialize Tortoise and raise an exception."""
-    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["tests.testmodels"]})
-    holder["value"] = 3
-    # Verify we have an active context
-    ctx = get_current_context()
-    assert ctx is not None
-    assert ctx.connections._get_storage() != {}
-    raise Exception("Some exception")
-
-
 @pytest.mark.skipif(os.name == "nt", reason="stuck with Windows")
-def test_run_async(holder, requires_no_context):
-    """Test that run_async properly cleans up after successful execution."""
-    # No context should be active before run_async
-    assert get_current_context() is None
-    assert holder["value"] == 1
+class TestRunAsync:
+    """Verify run_async cleans up Tortoise state after execution."""
 
-    run_async(init_and_check(holder))
+    @pytest.fixture
+    def holder(self):
+        return {"value": 1}
 
-    # After run_async, context should be cleaned up
-    assert get_current_context() is None
-    assert holder["value"] == 2
+    @pytest.fixture(autouse=True)
+    def _requires_no_context(self):
+        """Skip the whole class if there's already an active TortoiseContext."""
+        pytest.importorskip("anyio")
+        if get_current_context() is not None:
+            pytest.skip("Test requires no active TortoiseContext - run in isolation")
 
+    @staticmethod
+    async def _init_and_check(holder):
+        """Initialize Tortoise and verify context is set up."""
+        await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["tests.testmodels"]})
+        holder["value"] = 2
+        ctx = get_current_context()
+        assert ctx is not None
+        assert ctx.connections._get_storage() != {}
 
-@pytest.mark.skipif(os.name == "nt", reason="stuck with Windows")
-def test_run_async_raised(holder, requires_no_context):
-    """Test that run_async properly cleans up even when an exception is raised."""
-    # No context should be active before run_async
-    assert get_current_context() is None
-    assert holder["value"] == 1
+    @staticmethod
+    async def _init_and_raise(holder):
+        """Initialize Tortoise and raise an exception."""
+        await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["tests.testmodels"]})
+        holder["value"] = 3
+        ctx = get_current_context()
+        assert ctx is not None
+        assert ctx.connections._get_storage() != {}
+        raise Exception("Some exception")
 
-    with pytest.raises(Exception, match="Some exception"):
-        run_async(init_and_raise(holder))
+    def test_success(self, holder):
+        """Context is cleaned up after successful execution."""
+        assert get_current_context() is None
+        assert holder["value"] == 1
 
-    # After run_async (even with exception), context should be cleaned up
-    assert get_current_context() is None
-    assert holder["value"] == 3
+        run_async(self._init_and_check(holder))
+
+        assert get_current_context() is None
+        assert holder["value"] == 2
+
+    def test_exception(self, holder):
+        """Context is cleaned up even when an exception escapes."""
+        assert get_current_context() is None
+        assert holder["value"] == 1
+
+        with pytest.raises(Exception, match="Some exception"):
+            run_async(self._init_and_raise(holder))
+
+        assert get_current_context() is None
+        assert holder["value"] == 3

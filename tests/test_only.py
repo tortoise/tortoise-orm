@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, cast
+
 import pytest
 import pytest_asyncio
 
@@ -50,6 +52,7 @@ async def test_only_straight_filter(db, straight_fields_instance):
 async def test_only_straight_first(db, straight_fields_instance):
     instance_part = await StraightFields.filter(chars="Test").only("chars", "blip").first()
 
+    assert instance_part is not None
     assert instance_part.chars == "Test"
     with pytest.raises(AttributeError):
         _ = instance_part.nullable
@@ -118,6 +121,7 @@ async def test_only_source_filter(db, source_fields_instance):
 async def test_only_source_first(db, source_fields_instance):
     instance_part = await SourceFields.filter(chars="Test").only("chars", "blip").first()
 
+    assert instance_part is not None
     assert instance_part.chars == "Test"
     with pytest.raises(AttributeError):
         _ = instance_part.nullable
@@ -171,11 +175,12 @@ async def test_only_recursive_one_level(db):
     ret = await DoubleFK.filter(pk=root.pk).only("name", "left__name", "left__left__name").first()
     assert ret is not None
     with pytest.raises(AttributeError):
-        _ = ret.id
+        _ = ret.id  # ty:ignore[missing-attribute]
     assert ret.name == "root"
+    assert ret.left is not None
     assert ret.left.name == "1st"
     with pytest.raises(AttributeError):
-        _ = ret.left.id
+        _ = ret.left.id  # ty:ignore[missing-attribute]
     with pytest.raises(AttributeError):
         _ = ret.right
 
@@ -189,11 +194,13 @@ async def test_only_recursive_two_levels(db):
     ret = await DoubleFK.filter(pk=root.pk).only("name", "left__name", "left__left__name").first()
     assert ret is not None
     with pytest.raises(AttributeError):
-        _ = ret.id
+        _ = ret.id  # ty:ignore[missing-attribute]
     assert ret.name == "root"
+    assert ret.left is not None
     assert ret.left.name == "1st"
     with pytest.raises(AttributeError):
-        _ = ret.left.id
+        _ = ret.left.id  # ty:ignore[missing-attribute]
+    assert ret.left.left is not None
     assert ret.left.left.name == "second leaf"
 
 
@@ -206,11 +213,13 @@ async def test_only_recursive_two_levels_reverse_argument_order(db):
     ret = await DoubleFK.filter(pk=root.pk).only("left__left__name", "left__name", "name").first()
     assert ret is not None
     with pytest.raises(AttributeError):
-        _ = ret.id
+        _ = ret.id  # ty:ignore[missing-attribute]
     assert ret.name == "root"
+    assert ret.left is not None
     assert ret.left.name == "1st"
     with pytest.raises(AttributeError):
-        _ = ret.left.id
+        _ = ret.left.id  # ty:ignore[missing-attribute]
+    assert ret.left.left is not None
     assert ret.left.left.name == "second leaf"
 
 
@@ -266,6 +275,55 @@ async def test_only_related_just_related(db):
     assert len(ret) == 2
     assert ret[0].tournament.name == "New Tournament"
     assert ret[1].tournament.name == "New Tournament"
+
+
+@pytest.mark.asyncio
+async def test_only_related_source_field(db):
+    root = await SourceFields.create(chars="root")
+    parent = await SourceFields.create(chars="parent", fk=root)
+    await SourceFields.create(chars="child", fk=parent)
+
+    child = await SourceFields.get(chars="child").only("chars", "fk__chars", "fk__fk__chars")
+
+    assert child.chars == "child"
+    assert child.fk is not None
+    assert child.fk.chars == "parent"
+    assert child.fk.fk is not None
+    assert child.fk.fk.chars == "root"
+    with pytest.raises(AttributeError):
+        _ = child.fk.blip
+
+
+@pytest.mark.asyncio
+async def test_only_related_source_field_reverse_one_to_one(db):
+    target = await SourceFields.create(chars="target")
+    source = await SourceFields.create(chars="source", o2o=target)
+
+    ret = await SourceFields.get(chars="target").only("eyedee", "o2o_rev__eyedee", "o2o_rev__blip")
+
+    assert ret.o2o_rev.eyedee == source.eyedee
+    assert ret.o2o_rev.blip == "BLIP"
+
+
+@pytest.mark.asyncio
+async def test_only_related_source_field_can_be_updated(db):
+    parent = await SourceFields.create(chars="parent")
+    await SourceFields.create(chars="child", fk=parent)
+
+    child = await SourceFields.get(chars="child").only("eyedee", "fk__eyedee", "fk__chars")
+    assert child.fk is not None
+    child.fk.chars = "changed"
+    await child.fk.save(update_fields=["chars"])
+
+    await parent.refresh_from_db()
+    assert parent.chars == "changed"
+    assert parent.blip == "BLIP"
+
+
+@pytest.mark.asyncio
+async def test_only_related_unknown_field(db):
+    with pytest.raises(FieldError, match="Unknown field 'unknown' for model 'Tournament'"):
+        await Event.all().only("name", "tournament__unknown")
 
 
 # ============================================================================
@@ -333,6 +391,7 @@ async def test_only_advanced_values(db, tournament_with_events):
 async def test_only_advanced_pk_field(db, tournament_with_events):
     """Test .only() with just the primary key field"""
     tournament = await Tournament.first().only("id")
+    assert tournament is not None
     assert tournament.id is not None
     with pytest.raises(AttributeError):
         _ = tournament.name
@@ -348,6 +407,12 @@ async def test_only_advanced_empty(db, tournament_with_events):
 @pytest.mark.asyncio
 async def test_only_advanced_annotate(db, tournament_with_events):
     tournaments = await Tournament.annotate(event_count=Count("events")).only("name", "event_count")
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            event_count: int
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
 
     assert tournaments[0].name == "Tournament A"
     assert tournaments[0].event_count == 2
@@ -365,11 +430,13 @@ async def test_only_advanced_nonexistent_field(db, tournament_with_events):
 @pytest.mark.asyncio
 async def test_only_advanced_join_in_filter(db, tournament_with_events):
     event = await Event.filter(name="Event 1").only("name").first()
+    assert event is not None
     assert event.name == "Event 1"
     with pytest.raises(AttributeError):
         _ = event.tournament
 
     event = await Event.filter(tournament__name="Tournament A").only("name").first()
+    assert event is not None
     assert event.name == "Event 1"
     with pytest.raises(AttributeError):
         _ = event.tournament
@@ -377,6 +444,7 @@ async def test_only_advanced_join_in_filter(db, tournament_with_events):
     event = (
         await Event.filter(tournament__name="Tournament A").only("name", "tournament__name").first()
     )
+    assert event is not None
     assert event.name == "Event 1"
     assert event.tournament.name == "Tournament A"
 
@@ -408,10 +476,12 @@ async def test_only_advanced_select_related(db, tournament_with_events):
         .first()
     )
 
+    assert event is not None
     assert event.name == "Event 1"
+    assert event.tournament is not None
     assert event.tournament.name == "Tournament A"
 
     with pytest.raises(AttributeError):
-        _ = event.id
+        _ = event.id  # ty:ignore[missing-attribute]
     with pytest.raises(AttributeError):
         _ = event.tournament.id

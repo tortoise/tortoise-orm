@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from pypika_tortoise.terms import Function as PupikaFunction
@@ -22,7 +23,7 @@ from tests.testmodels import (
     Tournament,
     UUIDFields,
 )
-from tortoise import timezone
+from tortoise import connections, timezone
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import In, NotEQ
 from tortoise.expressions import Case, F, Q, Subquery, When
@@ -69,7 +70,7 @@ async def test_bulk_update_iterables(db, object_iterator: bool, field_iterator: 
         == 2
     )
     qs = Tournament.all().order_by("id")
-    assert await qs.values_list("name", flat=True) == ["new1", "new2"]  # type:ignore[comparison-overlap]
+    assert await qs.values_list("name", flat=True) == ["new1", "new2"]
 
 
 @pytest.mark.asyncio
@@ -338,3 +339,41 @@ async def test_update_with_filter_subquery(db):
 
     await e1.refresh_from_db(fields=["token"])
     assert e1.token == "hello_world"
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_empty_objects_or_fields(db):
+    rows = await Tournament.bulk_update([], fields=["name"])
+    rows2 = await Tournament.bulk_update(iter([]), fields=["name"])
+    assert rows == rows2 == 0
+    sql = Tournament.bulk_update([], fields=["name"]).sql()
+    sql2 = Tournament.bulk_update(iter([]), fields=["name"]).sql()
+    assert sql == sql2 == ""
+
+    objs = [await Tournament.create(name="keep")]
+    rows_empty_fields = await Tournament.bulk_update(objs, fields=[])
+    assert rows_empty_fields == 0
+
+
+@pytest.mark.asyncio
+async def test_bulk_update_sql_preview_does_not_duplicate_execution(db):
+    objects = [await Tournament.create(name="old") for _ in range(2)]
+    for obj in objects:
+        obj.name = "new"
+
+    query = Tournament.bulk_update(objects, fields=["name"])
+    parameterized = query.sql()
+    assert query.sql(params_inline=True) != parameterized
+    assert query.sql() == parameterized
+
+    connection = connections.get("models")
+    with patch.object(connection, "execute_query", wraps=connection.execute_query) as execute:
+        rows = await query
+
+    first, second = objects
+    execute.assert_awaited_once_with(
+        parameterized, [first.pk, "new", second.pk, "new", first.pk, second.pk]
+    )
+    assert rows == 2
+    assert (await Tournament.get(pk=objects[0].pk)).name == "new"
+    assert (await Tournament.get(pk=objects[1].pk)).name == "new"
