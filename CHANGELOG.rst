@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- ``parse_timezone`` now accepts zone names case-insensitively even when a component is not title-cased in the zone key, such as ``us/central``, ``america/port-au-prince`` and ``etc/gmt+12``; these used to raise ``ZoneInfoNotFoundError``.
+- ``parse_timezone`` now accepts zone names case-insensitively even when a component is not title-cased in the zone key, such as ``us/central``, ``america/port-au-prince`` and ``etc/gmt+12``; these used to raise ``ZoneInfoNotFoundError``. (#2540)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
