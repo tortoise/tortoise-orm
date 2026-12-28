@@ -1985,13 +1985,11 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
 
     async def _execute(self) -> list[Any] | tuple:
         _, result = await self._db.execute_query(*self.query.get_parameterized_sql())
-        columns = []
-        native = True
-        for key, name in self.fields.items():
-            converter = self.resolve_to_python_value(self.model, name)
-            if converter is not _native_value:
-                native = False
-            columns.append((key, converter))
+        columns = [
+            (key, self.resolve_to_python_value(self.model, name))
+            for key, name in self.fields.items()
+        ]
+        native = all(converter is _native_value for _, converter in columns)
 
         if self._flat:
             func = columns[0][1]
