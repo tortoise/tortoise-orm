@@ -2460,10 +2460,11 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             for _ in range(count_default):
                 await self._db.execute_insert(insert_sql, [])
 
-    def __await__(self) -> Generator[Any, None, None]:
-        self._choose_db_if_not_chosen(True)
-        self._executor = self._db.executor_class(model=self.model, db=self._db)
-        self._objects = list(self._objects)  # materialize for multi-pass
+    async def _execute(self) -> None:
+        # Before any query, so a failing default leaves no partial insert.
+        for instance in self._objects:
+            if instance._await_when_save:
+                await instance._set_async_default_field()
 
         omit_fields = self._analyze_db_default_fields(self._executor.regular_columns)
 
@@ -2472,9 +2473,15 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
         effective_columns_all = [
             c for c in self._executor.regular_columns_all if c not in omit_fields
         ]
-        return self._execute_many(
+        await self._execute_many(
             insert_sql, insert_sql_all, effective_columns, effective_columns_all
-        ).__await__()
+        )
+
+    def __await__(self) -> Generator[Any, None, None]:
+        self._choose_db_if_not_chosen(True)
+        self._executor = self._db.executor_class(model=self.model, db=self._db)
+        self._objects = list(self._objects)  # materialize for multi-pass
+        return self._execute().__await__()
 
     def sql(self, params_inline: bool = False) -> str:
         self._choose_db_if_not_chosen()
