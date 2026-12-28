@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import abc
 import asyncio
+import functools
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Generic, TypeAlias, TypeVar, cast
 
-import anyio
 from pypika_tortoise import Query
 
 from tortoise.backends.base.executor import BaseExecutor
@@ -370,12 +370,6 @@ class TransactionContext:
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None: ...
 
 
-async def _shielded_pool_release(pool: Any, conn: Any) -> None:
-    """Release a pooled connection even if the surrounding task is being cancelled."""
-    with anyio.CancelScope(shield=True):
-        await asyncio.shield(pool.release(conn))
-
-
 class TransactionContextPooled(TransactionContext):
     "A version of TransactionContext that uses a pool to acquire connections."
 
@@ -397,7 +391,7 @@ class TransactionContextPooled(TransactionContext):
         if self.client._parent._pool and self.client._connection is not None:
             conn = self.client._connection
             self.client._connection = None
-            await _shielded_pool_release(self.client._parent._pool, conn)
+            await shield_call(functools.partial(self.client._parent._pool.release, conn))
 
     async def __aenter__(self) -> TransactionalDBClient:
         await self.ensure_connection()
@@ -482,4 +476,4 @@ class PoolConnectionWrapper(Generic[T_conn]):
         if self.connection is not None:
             conn = self.connection
             self.connection = None
-            await _shielded_pool_release(self.client._pool, conn)
+            await shield_call(functools.partial(self.client._pool.release, conn))
