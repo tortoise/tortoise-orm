@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from asgi_lifespan import LifespanManager
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 try:
     from main import app
