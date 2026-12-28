@@ -16,6 +16,13 @@ Changed
 
 Fixed
 ^^^^^
+- Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
+- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
+- Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
+- Run configured ``UUIDField`` validators before writing values. (#2408)
+- Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
+- SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
+- ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
 - ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
 - ``.offset()`` without ``.limit()`` no longer stops at 1,000,000 rows on SQLite and MySQL. Later rows were silently left out, and ``.count()`` returned at most 1,000,000. (#2516)
