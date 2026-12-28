@@ -6,7 +6,7 @@ import sys
 from datetime import datetime, time, tzinfo
 from typing import Annotated, TypeAlias
 from zoneinfo import ZoneInfo as _ZoneInfo
-from zoneinfo import ZoneInfoNotFoundError
+from zoneinfo import TZPATH, ZoneInfoNotFoundError, available_timezones
 
 if sys.version_info >= (3, 11):
     from datetime import UTC
@@ -49,20 +49,37 @@ class ZoneInfo(_ZoneInfo):
         return self.key
 
 
+@functools.cache
+def _timezone_keys_by_lower() -> dict[str, str]:
+    keys = set(available_timezones())
+    # available_timezones() omits link names such as US/Central, so also
+    # collect the keys installed under TZPATH.
+    for base in TZPATH:
+        for root, _dirs, files in os.walk(base):
+            for name in files:
+                key = os.path.relpath(os.path.join(root, name), base).replace(os.sep, "/")
+                if not key.startswith(("posix/", "right/")):
+                    keys.add(key)
+    return {key.lower(): key for key in keys}
+
+
 def parse_timezone(zone: str) -> tzinfo:
     if zone.upper() == "UTC":
         return ZoneInfo("UTC")
     try:
         return ZoneInfo(zone)
     except ZoneInfoNotFoundError:
-        words = zone.split("/")
-        # Compatible with `pytz.timezone`:
-        #   US/central -> US/Central
-        #   Europe/moscow -> Europe/Moscow
-        #   asia/ShangHai -> Asia/Shanghai
-        styled = "/".join([i if i.isupper() else i.title() for i in words])
-        if styled != zone:
-            return ZoneInfo(styled)
+        # Compatible with `pytz.timezone`, which accepts names case-insensitively:
+        #   us/central -> US/Central
+        #   america/port-au-prince -> America/Port-au-Prince
+        #   etc/gmt+12 -> Etc/GMT+12
+        # Title-casing each component is not enough for these, so look the
+        # name up among the known zone keys instead.
+        if key := _timezone_keys_by_lower().get(zone.lower()):
+            try:
+                return ZoneInfo(key)
+            except (ZoneInfoNotFoundError, ValueError):
+                pass
         raise
 
 
