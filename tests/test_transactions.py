@@ -1,7 +1,6 @@
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
-import anyio
 import pytest
 
 from tests.testmodels import CharPkModel, Event, Team, Tournament
@@ -498,6 +497,7 @@ async def test_pooled_transaction_releases_connection_when_begin_interrupted(
         with pytest.raises(asyncio.CancelledError):
             await task
     elif cancel_mode == "anyio":
+        anyio = pytest.importorskip("anyio")
         tx_client = make_tx_client(slow_begin)
         with anyio.move_on_after(0.01) as scope:
             async with TransactionContextPooled(tx_client, asyncio.Lock()):
@@ -563,9 +563,11 @@ async def test_sqlite_transaction_releases_lock_when_begin_interrupted(db_isolat
     assert connections.get("models") is conn
 
     # A subsequent transaction must not deadlock on _trxlock.
-    with anyio.fail_after(2):
+    async def run_follow_up() -> None:
         async with conn._in_transaction():
             await Tournament.create(name="After Cancel")
+
+    await asyncio.wait_for(run_follow_up(), timeout=2)
 
     assert await Tournament.filter(name="After Cancel").count() == 1
 
