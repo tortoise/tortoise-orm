@@ -902,6 +902,14 @@ def test_zoneinfo():
     tz = parse_timezone("US/central")
     tz2 = parse_timezone("US/Central")
     assert now.replace(tzinfo=tz) == now.replace(tzinfo=tz2)
+    # Components that are not title-cased in the zone key itself
+    for zone, key in [
+        ("us/central", "US/Central"),
+        ("america/port-au-prince", "America/Port-au-Prince"),
+        ("etc/gmt+12", "Etc/GMT+12"),
+        ("gmt", "GMT"),
+    ]:
+        assert parse_timezone(zone).key == key  # type: ignore[attr-defined]
     tz_utc = parse_timezone("UTC")
     tz_utc2 = parse_timezone("utc")
     tz_utc3 = parse_timezone("Utc")
