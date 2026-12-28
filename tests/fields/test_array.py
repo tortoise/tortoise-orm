@@ -191,3 +191,16 @@ async def test_array_length(db_array_fields):
 
     found = await testmodels.ArrayFields.filter(array__len=0).values_list("array", flat=True)
     assert list(found) == []
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_array_str_db_default_escaping(db_array_fields):
+    """ArrayField db_default with quotes/backslash survives CREATE TABLE + INSERT.
+
+    The default is rendered by escape_sequence() into the DDL, so this
+    exercises PostgreSQL's array input parser, not just string comparison.
+    """
+    obj0 = await testmodels.ArrayFields.create(array=[0])
+    obj = await testmodels.ArrayFields.get(id=obj0.id)
+    assert obj.array_str_default == ["O'Brien", 'a"b', "a\\b"]
