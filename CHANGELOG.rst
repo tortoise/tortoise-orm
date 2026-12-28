@@ -23,7 +23,7 @@ Fixed
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
-- On SQLite, filters comparing an aggregate or calculated annotation with a ``Decimal``, e.g. ``annotate(total=Sum("price")).filter(total__gt=Decimal("100"))``, now compare numbers instead of a number with text, which could return, update or delete the wrong rows.
+- On SQLite, filters comparing an aggregate or calculated annotation with a ``Decimal``, e.g. ``annotate(total=Sum("price")).filter(total__gt=Decimal("100"))``, now compare numbers instead of a number with text, which could return, update or delete the wrong rows. (#2545)
 - ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
 - ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
