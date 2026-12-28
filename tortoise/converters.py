@@ -32,8 +32,13 @@ def escape_item(val: Any, mapping=None) -> str:
     if isinstance(val, str):
         # String items are rendered as double-quoted elements of an array
         # literal inside a single-quoted SQL string (see escape_sequence),
-        # so backslashes and double quotes must be escaped for the array
-        # parser and single quotes doubled for the SQL string literal.
+        # so two escaping layers apply, in this order:
+        # 1. backslashes and double quotes are backslash-escaped for the
+        #    PostgreSQL array parser, which treats them specially inside
+        #    double-quoted elements;
+        # 2. single quotes are doubled for the surrounding SQL string
+        #    literal.
+        # See https://www.postgresql.org/docs/current/arrays.html#ARRAYS-INPUT
         escaped = val.replace("\\", "\\\\").replace('"', '\\"').replace("'", "''")
         return f'"{escaped}"'
 
