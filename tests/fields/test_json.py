@@ -14,6 +14,7 @@ from tortoise.exceptions import (
     FieldError,
     IntegrityError,
 )
+from tortoise.expressions import F
 from tortoise.fields import JSONField
 from tortoise.indexes import Index
 
@@ -119,6 +120,25 @@ async def test_list(db):
     await obj.save()
     obj2 = await testmodels.JSONFields.get(id=obj.id)
     assert obj == obj2
+
+
+@requireCapability(dialect=In("mysql", "postgres", "sqlite"))
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value", [["text", 3], {"b": [1, {"c": None}], "a": 'back\\slash "é"'}, [], {}, 5]
+)
+async def test_filter_equal(db, value):
+    """Test filtering and excluding by the whole JSON value."""
+    obj = await testmodels.JSONFields.create(data=value, data_null=value)
+    other = await testmodels.JSONFields.create(data=["other"], data_null=["other"])
+    empty = await testmodels.JSONFields.create(data=["empty"])
+
+    assert await testmodels.JSONFields.filter(data=value) == [obj]
+    assert await testmodels.JSONFields.filter(data_null=value) == [obj]
+    assert await testmodels.JSONFields.filter(data__not=value).order_by("id") == [other, empty]
+    assert await testmodels.JSONFields.filter(data_null__not=value).order_by("id") == [other, empty]
+    assert await testmodels.JSONFields.filter(data=F("data_null")).order_by("id") == [obj, other]
+    assert await testmodels.JSONFields.get_or_create(data=value) == (obj, False)
 
 
 @requireCapability(dialect=In("mysql", "postgres"))
