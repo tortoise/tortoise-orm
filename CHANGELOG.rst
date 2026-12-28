@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
 - Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
 - Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
