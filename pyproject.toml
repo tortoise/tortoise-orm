@@ -73,7 +73,6 @@ dev = [
     "ruff",
     "pylint",
     "bandit",
-    "codespell",
     # Pypi
     "twine",
     # mypy
@@ -151,6 +150,7 @@ warn_unreachable = true
 allow_redefinition = true
 strict_equality = true
 show_error_context = true
+files = ["tortoise", "tests", "examples", "conftest.py"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
@@ -189,6 +189,9 @@ disallow_untyped_defs = false
 [tool.ty.rules]
 incompatible-attribute-override = "ignore"
 
+[tool.ty.analysis]
+allowed-unresolved-imports = ["asyncmy.**"]
+
 [tool.flake8]
 ignore = "E203,E501,W503,DAR101,DAR201,DAR402"
 max-line-length = 100
@@ -226,14 +229,15 @@ exclude_also = [
 [tool.ruff]
 line-length = 100
 exclude = ["docs/type_globals.py"]
+include = ["tortoise", "tests", "examples", "conftest.py"]
 [tool.ruff.lint]
 ignore = [
-    "BLE001",  # https://docs.astral.sh/ruff/rules/blind-except/
+    "BLE001", # https://docs.astral.sh/ruff/rules/blind-except/
 ]
 extend-select = [
-    "I", # https://docs.astral.sh/ruff/rules/#isort-i
-    "FA", # https://docs.astral.sh/ruff/rules/#flake8-future-annotations-fa
-    "UP", # https://docs.astral.sh/ruff/rules/#pyupgrade-up
+    "I",      # https://docs.astral.sh/ruff/rules/#isort-i
+    "FA",     # https://docs.astral.sh/ruff/rules/#flake8-future-annotations-fa
+    "UP",     # https://docs.astral.sh/ruff/rules/#pyupgrade-up
     "RUF100", # https://docs.astral.sh/ruff/rules/#ruff-specific-rules-ruf
 ]
 
@@ -256,5 +260,21 @@ exclude_dirs = [
     "examples/postgres.py",
 ]
 
-[tool.codespell]
-ignore-words-list = "notin,NotIn,brin,BRIN,astroid"
+[tool.typos.default]
+extend-ignore-re = [
+    "ba'a",
+    "left_2nd_lvl",
+    "SeCoNd",
+    "TOURnament",
+    "uidx_sometable_s_backwar_[0-9a-f]+",
+    "rel_froms",
+    "fk_departme_departme_ba[0-9a-f]+",
+    "tourn1ment",
+    "SerDes",
+    "noninit_ser",
+]
+
+[tool.typos.default.extend-words]
+wheres = "wheres"
+astroid = "astroid"
+brin = "brin"
