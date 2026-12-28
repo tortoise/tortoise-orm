@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from tortoise.converters import escape_timedelta
+from tortoise.converters import escape_sequence, escape_timedelta
 
 
 @pytest.mark.parametrize(
@@ -22,3 +22,18 @@ from tortoise.converters import escape_timedelta
 )
 def test_escape_timedelta(value: timedelta, expected: str) -> None:
     assert escape_timedelta(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (["a", "b"], '\'{"a","b"}\''),
+        ([1, 2], "'{1,2}'"),
+        (["O'Brien"], '\'{"O\'\'Brien"}\''),
+        (['a"b'], '\'{"a\\"b"}\''),
+        (["a\\b"], '\'{"a\\\\b"}\''),
+        (["a,b", "NULL", ""], '\'{"a,b","NULL",""}\''),
+    ],
+)
+def test_escape_sequence(value, expected) -> None:
+    assert escape_sequence(value) == expected
