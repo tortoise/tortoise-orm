@@ -1,5 +1,6 @@
 import copy
-from typing import Annotated, Any, Literal
+from enum import Enum
+from typing import Annotated, Any, Literal, get_args
 
 import pytest
 import pytest_asyncio
@@ -98,6 +99,92 @@ async def test_backward_relations_with_meta_override(db, pydantic_setup):
     assert "address" not in event_non_backward_schema_by_override["properties"]
     del event_schema["properties"]["address"]
     assert event_schema["properties"] == event_non_backward_schema_by_override["properties"]
+
+
+@pytest.mark.asyncio
+async def test_root_meta_override_limits_pydantic_recursion(db):
+    class PydanticMetaOverrideNoRelations:
+        max_recursion = 0
+
+    class PydanticMetaOverride:
+        max_recursion = 1
+
+    flat_model = pydantic_model_creator(Tournament, meta_override=PydanticMetaOverrideNoRelations)
+    tournament_model = pydantic_model_creator(Tournament, meta_override=PydanticMetaOverride)
+    event_model = get_args(tournament_model.model_fields["events"].annotation)[0]
+
+    assert "events" not in flat_model.model_fields
+    assert "name" in event_model.model_fields
+    assert "participants" not in event_model.model_fields
+
+
+@pytest.mark.asyncio
+async def test_nested_pydantic_recursion_limit_is_preserved(db, monkeypatch):
+    class PydanticMeta:
+        max_recursion = 1
+
+    monkeypatch.setattr(Event, "PydanticMeta", PydanticMeta, raising=False)
+    tournament_model = pydantic_model_creator(Tournament)
+    event_model = get_args(tournament_model.model_fields["events"].annotation)[0]
+
+    assert "name" in event_model.model_fields
+    assert "participants" not in event_model.model_fields
+
+
+@pytest.mark.asyncio
+async def test_root_max_recursion_above_default_is_respected(db, monkeypatch):
+    """Root max_recursion > 3 should not be capped by nested default limits (#1287)."""
+
+    class DeepRootMeta:
+        allow_cycles = True
+        max_recursion = 4
+
+    class NestedMetaWithoutMaxRecursion:
+        allow_cycles = True
+        exclude = ("team_members", "talks_to", "gets_talked_to")
+
+    class NestedMetaWithExplicitLimit:
+        allow_cycles = True
+        exclude = ("team_members", "talks_to", "gets_talked_to")
+        max_recursion = 2
+
+    def depth(model_cls: type[PydanticModel]) -> int:
+        level = 0
+        current: Any = model_cls
+        while "manager" in current.model_fields:
+            level += 1
+            ann = current.model_fields["manager"].annotation
+            current = next(arg for arg in get_args(ann) if arg is not type(None))
+        return level
+
+    monkeypatch.setattr(Employee, "PydanticMeta", NestedMetaWithoutMaxRecursion, raising=False)
+
+    default_model = pydantic_model_creator(Employee)
+    assert depth(default_model) == 3
+
+    deep_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
+    assert depth(deep_model) == 4
+
+    emp = await Employee.create(name="L4")
+    for name in ("L3", "L2", "L1", "L0"):
+        emp = await Employee.create(name=name, manager=emp)
+    loaded = await deep_model.from_tortoise_orm(emp)
+    assert loaded.manager.manager.manager.manager.name == "L4"
+
+    # An explicit max_recursion on a nested model still caps recursion below the root limit.
+    monkeypatch.setattr(Employee, "PydanticMeta", NestedMetaWithExplicitLimit, raising=False)
+    capped_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
+    assert depth(capped_model) == 2
+
+    # A max_recursion inherited from a user-defined base meta is still user-specified.
+    class InheritedNestedMeta(NestedMetaWithExplicitLimit):
+        pass
+
+    monkeypatch.setattr(Employee, "PydanticMeta", InheritedNestedMeta, raising=False)
+    inherited_model = pydantic_model_creator(
+        Employee, name="EmployeeInheritedMeta", meta_override=DeepRootMeta
+    )
+    assert depth(inherited_model) == 2
 
 
 @pytest.mark.asyncio
@@ -2027,7 +2114,7 @@ def test_optional_update(db_simple):
     ).model_dump() == {"username": "name", "mail": "a@example.com", "bio": ""}
 
 
-# Tests for TestPydanticMutlipleModelUses
+# Tests for TestPydanticMultipleModelUses
 def test_no_relations_model_reused(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel)
@@ -2230,6 +2317,29 @@ def test_enum(db_simple):
         "title": "EnumFields",
         "type": "object",
     }
+
+
+def test_plain_enum():
+    """CharEnumField also takes enums whose members are not strings."""
+
+    class Color(Enum):
+        RED = "red"
+        BLUE = "blue"
+
+    class Paint(Model):
+        id = fields.IntField(primary_key=True)
+        color = fields.CharEnumField(Color, default=Color.RED)
+        accent = fields.CharEnumField(Color, null=True)
+
+    Paint_Pydantic = pydantic_model_creator(Paint)
+    from_values = Paint_Pydantic.model_validate({"id": 1, "color": "blue", "accent": "red"})
+    from_model = Paint_Pydantic.model_validate(Paint(id=1, color=Color.BLUE, accent=Color.RED))
+
+    assert from_values == from_model
+    assert from_model.color is Color.BLUE
+    assert from_model.model_dump(mode="json") == {"id": 1, "color": "blue", "accent": "red"}
+    with pytest.raises(ValidationError, match="Input should be 'red' or 'blue'"):
+        Paint_Pydantic.model_validate({"id": 1, "color": "green"})
 
 
 def test_nullable_fk_not_required(db):

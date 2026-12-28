@@ -161,10 +161,11 @@ class MSSQLSchemaEditor(MSSQLQuotingMixin, BaseSchemaEditor):
                     model._meta.db_table, db_field, model._meta.schema
                 )
             if new_has_default:
-                if hasattr(new_field.db_default, "get_sql"):
-                    default_sql = new_field.db_default.get_sql(dialect=self.DIALECT)
+                db_default = new_field.db_default
+                if hasattr(db_default, "get_sql"):
+                    default_sql = db_default.get_sql(dialect=self.DIALECT)  # ty:ignore[not-callable]
                 else:
-                    db_val = new_field.to_db_value(new_field.db_default, model)
+                    db_val = new_field.to_db_value(db_default, model)
                     default_sql = self._escape_default_value(db_val)
                 await self._run_sql(
                     f"ALTER TABLE {qualified_table} ADD DEFAULT {default_sql} FOR [{db_field}]"

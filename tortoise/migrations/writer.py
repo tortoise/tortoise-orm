@@ -37,6 +37,7 @@ from tortoise.migrations.operations import (
     RenameIndex,
     RenameModel,
     RunPython,
+    RunSQL,
     SQLOperation,
 )
 
@@ -194,7 +195,9 @@ def render_value(value: Any, imports: ImportManager) -> str:
             imports.add_from(module_name, name)
             func_ref = name
         imports.add_module("functools")
-        return f"functools.partial({', '.join([func_ref, parts]) if parts else func_ref})"
+        if parts:
+            return f"functools.partial({func_ref}, {parts})"
+        return f"functools.partial({func_ref})"
     # Check type before inspect.isfunction (classes are callable too)
     if isinstance(value, type):
         if value.__module__ == "builtins":
@@ -432,6 +435,19 @@ class MigrationWriter:
             if operation.reverse_code is not None:
                 reverse_expr = render_value(operation.reverse_code, imports)
                 lines.append(f"{indent}    reverse_code={reverse_expr},")
+            if operation.atomic is not None:
+                lines.append(f"{indent}    atomic={operation.atomic!r},")
+            lines.append(f"{indent}),")
+            return lines
+        if isinstance(operation, RunSQL):
+            sql_expr = render_value(operation.sql, imports)
+            lines = [
+                f"{indent}ops.RunSQL(",
+                f"{indent}    sql={sql_expr},",
+            ]
+            if operation.reverse_sql is not None:
+                reverse_expr = render_value(operation.reverse_sql, imports)
+                lines.append(f"{indent}    reverse_sql={reverse_expr},")
             if operation.atomic is not None:
                 lines.append(f"{indent}    atomic={operation.atomic!r},")
             lines.append(f"{indent}),")

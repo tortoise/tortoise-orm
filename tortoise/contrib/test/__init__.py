@@ -34,6 +34,7 @@ from unittest import SkipTest, expectedFailure, skip, skipIf, skipUnless
 from tortoise import Tortoise, run_async
 from tortoise.connection import get_connection
 from tortoise.context import TortoiseContext, tortoise_test_context
+from tortoise.fields.relational import ForeignKeyFieldInstance, ManyToManyFieldInstance
 
 if TYPE_CHECKING:
     from tortoise.models import Model
@@ -71,7 +72,7 @@ async def truncate_all_models() -> None:
     Truncate all models in the current context.
 
     This is a utility function for test cleanup that deletes all rows from
-    all registered model tables.
+    all registered model tables and their many-to-many through tables.
 
     On PostgreSQL, uses ``TRUNCATE ... CASCADE`` for a single fast statement.
     On other databases, deletes in topological (FK dependency) order so that
@@ -90,10 +91,24 @@ async def truncate_all_models() -> None:
 
     db = models[0]._meta.db
     dialect = db.capabilities.dialect
+    # M2M through tables without a model of their own have to be emptied as well:
+    # ON DELETE CASCADE doesn't run while FK checks are off on SQLite and MySQL,
+    # and through tables with db_constraint=False have no foreign keys at all
+    model_tables = {model._meta.db_table for model in models}
+    through_tables = {
+        field.through: model._meta.db
+        for model in models
+        for field in model._meta.fields_map.values()
+        if isinstance(field, ManyToManyFieldInstance)
+        and not field._generated
+        and field.through not in model_tables
+    }
 
     if dialect == "postgres":
         # PostgreSQL supports TRUNCATE with CASCADE — single statement, fast
-        tables = ", ".join(f'"{m._meta.db_table}"' for m in models)
+        tables = ", ".join(
+            f'"{table}"' for table in [*(m._meta.db_table for m in models), *through_tables]
+        )
         await db.execute_script(f"TRUNCATE {tables} CASCADE")
     else:
         # For other dialects, topologically sort by FK dependencies (children first)
@@ -106,6 +121,11 @@ async def truncate_all_models() -> None:
             await db.execute_script("PRAGMA foreign_keys = OFF")
 
         try:
+            for table, table_db in through_tables.items():
+                quote_char = table_db.query_class.SQL_CONTEXT.quote_char
+                await table_db.execute_script(
+                    f"DELETE FROM {quote_char}{table}{quote_char}"  # nosec
+                )
             for model in sorted_models:
                 quote_char = model._meta.db.query_class.SQL_CONTEXT.quote_char
                 await model._meta.db.execute_script(
@@ -125,7 +145,6 @@ def _topological_sort_models(models: list[type[Model]]) -> list[type[Model]]:
     via ForeignKey are placed *before* the models they reference, ensuring
     child rows are deleted before parent rows.
     """
-    from tortoise.fields.relational import ForeignKeyFieldInstance
 
     model_set = set(models)
     # Build adjacency for delete order: parent -> children that must be deleted first

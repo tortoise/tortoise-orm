@@ -261,18 +261,15 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             db_field = field.source_field or field.model_field_name
             column_mapping[db_field] = self.quote(db_field)
 
-        if create_field:
-            if not isinstance(
-                create_field,
-                (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation),
-            ):
-                db_field = create_field.source_field or create_field.model_field_name
-                if create_field.default is not None:
-                    default_value = create_field.default
-                    default_val = self._default_to_sql_literal(default_value)
-                    column_mapping[db_field] = default_val
-                else:
-                    column_mapping[db_field] = "NULL"
+        if create_field and not isinstance(
+            create_field, (ManyToManyFieldInstance, BackwardFKRelation, BackwardOneToOneRelation)
+        ):
+            db_field = create_field.source_field or create_field.model_field_name
+            if create_field.default is not None:
+                default_val = await self._default_to_sql_literal(model, create_field)
+                column_mapping[db_field] = default_val
+            else:
+                column_mapping[db_field] = "NULL"
 
         for old_field, new_field in alter_fields:
             old_db_field = old_field.source_field or old_field.model_field_name
@@ -280,17 +277,16 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             column_mapping.pop(old_db_field, None)
 
             if old_field.null and not new_field.null and new_field.default is not None:
-                default_val = self._default_to_sql_literal(new_field.default)
+                default_val = await self._default_to_sql_literal(model, new_field)
                 column_mapping[new_db_field] = (
                     f"COALESCE({self.quote(old_db_field)}, {default_val})"
                 )
             else:
                 column_mapping[new_db_field] = self.quote(old_db_field)
 
-        if delete_field:
-            if not isinstance(delete_field, ManyToManyFieldInstance):
-                db_field = delete_field.source_field or delete_field.model_field_name
-                column_mapping.pop(db_field, None)
+        if delete_field and not isinstance(delete_field, ManyToManyFieldInstance):
+            db_field = delete_field.source_field or delete_field.model_field_name
+            column_mapping.pop(db_field, None)
 
         fields_by_db_column = {}
         for field in model._meta.fields_map.values():
@@ -387,16 +383,7 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
 
             field_definitions.append(field_def)
 
-        # Include CHECK constraints from model._meta.constraints in the CREATE TABLE
-        from tortoise.migrations.constraints import CheckConstraint as _CheckConstraint
-
-        for constraint in getattr(model._meta, "constraints", None) or ():
-            if isinstance(constraint, _CheckConstraint):
-                field_definitions.append(
-                    self.CHECK_CONSTRAINT_CREATE_TEMPLATE.format(
-                        name=constraint.name, check=constraint.check
-                    )
-                )
+        field_definitions.extend(self._table_constraint_sqls(model))
 
         qualified_new = self._qualify_table_name(new_table_name, model._meta.schema)
         qualified_old = self._qualify_table_name(db_table, model._meta.schema)
@@ -415,13 +402,18 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
         await self._run_sql(f"ALTER TABLE {qualified_new} RENAME TO {qualified_old}")
 
     @staticmethod
-    def _default_to_sql_literal(value) -> str:
-        from decimal import Decimal
+    async def _default_to_sql_literal(model, field) -> str:
+        """The default of a field as SQL, in the format in which an insert stores it."""
+        import inspect
+        import sqlite3
+        from contextlib import closing
 
-        if isinstance(value, Decimal):
-            return str(value)
-        if isinstance(value, str):
-            return f"'{value}'"
-        if isinstance(value, bool):
-            return "1" if value else "0"
-        return str(value)
+        default = field.default
+        if callable(default):
+            default = default()
+            if inspect.isawaitable(default):
+                default = await default
+        value = field.to_db_value(default, model)
+        # Let SQLite quote the value, so that it goes through the adapters of the backend.
+        with closing(sqlite3.connect(":memory:")) as connection:
+            return connection.execute("SELECT quote(?)", (value,)).fetchone()[0]
