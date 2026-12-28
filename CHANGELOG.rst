@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2366)
+- Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
 - Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
