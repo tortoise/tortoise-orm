@@ -93,7 +93,7 @@ contrib = [
     # FastAPI support
     "fastapi >=0.115.0",
     "asgi_lifespan",
-    "httpx",
+    "httpx2",
     # Aiohttp support
     "aiohttp",
     # BlackSheep support
