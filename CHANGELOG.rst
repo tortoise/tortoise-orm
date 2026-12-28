@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- The date lookups ``year``, ``quarter``, ``month``, ``week``, ``day``, ``hour``, ``minute``, ``second`` and ``microsecond`` now work on SQLite, where they used to raise ``OperationalError``. ``week`` is the ISO week number, as in PostgreSQL. (#2519)
+
 Fixed
 ^^^^^
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)

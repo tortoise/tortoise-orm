@@ -300,7 +300,7 @@ the search type and configuration.
         search__search=SearchQuery("fast & search", search_type="raw", config="english")
     )
 
-For PostgreSQL and MySQL, the following date related lookup types are available:
+For PostgreSQL, MySQL and SQLite, the following date related lookup types are available:
 
 - ``year`` - e.g. ``await Team.filter(created_at__year=2020)``
 - ``quarter``

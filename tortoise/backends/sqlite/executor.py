@@ -8,12 +8,35 @@ from pypika_tortoise.queries import QueryBuilder
 from tortoise import Model
 from tortoise.backends.base.executor import BaseExecutor
 from tortoise.backends.sqlite.converters import format_datetime, format_time
+from tortoise.contrib.sqlite.date_functions import (
+    sqlite_extract_day_equal,
+    sqlite_extract_hour_equal,
+    sqlite_extract_microsecond_equal,
+    sqlite_extract_minute_equal,
+    sqlite_extract_month_equal,
+    sqlite_extract_quarter_equal,
+    sqlite_extract_second_equal,
+    sqlite_extract_week_equal,
+    sqlite_extract_year_equal,
+)
 from tortoise.contrib.sqlite.regex import (
     insensitive_posix_sqlite_regexp,
     posix_sqlite_regexp,
 )
 from tortoise.fields import BigIntField, IntField, SmallIntField
-from tortoise.filters import insensitive_posix_regex, posix_regex
+from tortoise.filters import (
+    extract_day_equal,
+    extract_hour_equal,
+    extract_microsecond_equal,
+    extract_minute_equal,
+    extract_month_equal,
+    extract_quarter_equal,
+    extract_second_equal,
+    extract_week_equal,
+    extract_year_equal,
+    insensitive_posix_regex,
+    posix_regex,
+)
 
 # Conversion for the cases where it's hard to know the
 # related field, e.g. in raw queries, math or annotations.
@@ -29,6 +52,15 @@ class SqliteExecutor(BaseExecutor):
     FILTER_FUNC_OVERRIDE = {
         posix_regex: posix_sqlite_regexp,
         insensitive_posix_regex: insensitive_posix_sqlite_regexp,
+        extract_year_equal: sqlite_extract_year_equal,
+        extract_quarter_equal: sqlite_extract_quarter_equal,
+        extract_month_equal: sqlite_extract_month_equal,
+        extract_week_equal: sqlite_extract_week_equal,
+        extract_day_equal: sqlite_extract_day_equal,
+        extract_hour_equal: sqlite_extract_hour_equal,
+        extract_minute_equal: sqlite_extract_minute_equal,
+        extract_second_equal: sqlite_extract_second_equal,
+        extract_microsecond_equal: sqlite_extract_microsecond_equal,
     }
 
     def _add_returning_to_insert(

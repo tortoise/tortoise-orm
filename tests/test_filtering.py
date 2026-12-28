@@ -207,7 +207,7 @@ async def test_filter_not_with_or(db):
     assert {t.name for t in tournaments} == {"0", "1"}
 
 
-@test.requireCapability(dialect=In("postgres", "mysql"))
+@test.requireCapability(dialect=In("postgres", "mysql", "sqlite"))
 @pytest.mark.asyncio
 async def test_filter_exact(db):
     obj = await DatetimeFields.create(
@@ -221,6 +221,9 @@ async def test_filter_exact(db):
     assert await DatetimeFields.filter(datetime__day=20).count() == 1
     if db.db().capabilities.dialect == "mysql":
         assert await DatetimeFields.filter(datetime__week=20).count() == 1
+        assert await DatetimeFields.filter(datetime__hour=0).count() == 1
+    elif db.db().capabilities.dialect == "sqlite":
+        assert await DatetimeFields.filter(datetime__week=21).count() == 1
         assert await DatetimeFields.filter(datetime__hour=0).count() == 1
     else:
         # PostgreSQL stores timestamptz and EXTRACT uses the session timezone.
