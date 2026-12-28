@@ -22,7 +22,15 @@ from tortoise.exceptions import (
     OperationalError,
     ParamsError,
 )
-from tortoise.expressions import Expression, Q, RawSQL, ResolveContext, ResolveResult, Value
+from tortoise.expressions import (
+    Aggregate,
+    Expression,
+    Q,
+    RawSQL,
+    ResolveContext,
+    ResolveResult,
+    Value,
+)
 from tortoise.fields.base import DatabaseDefault
 from tortoise.fields.relational import (
     ForeignKeyFieldInstance,
@@ -288,7 +296,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             elif field_name in annotations:
                 term: Term
                 if not fields_for_select or field_name in fields_for_select:
-                    # The annotation is SELECTed, we can just reference it in the following cases:
+                    # The annotation is `SELECT`ed, we can just reference it in the following cases:
                     # - Empty fields_for_select means that all columns and annotations are selected,
                     #   hence we can reference the annotation.
                     # - The annotation is in fields_for_select, hence we can reference it.
@@ -437,7 +445,9 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset.query = self.query
         queryset.capabilities = self.capabilities
         queryset._prefetch_map = copy(self._prefetch_map)
-        queryset._prefetch_queries = copy(self._prefetch_queries)
+        queryset._prefetch_queries = {
+            field: list(queries) for field, queries in self._prefetch_queries.items()
+        }
         queryset._single = self._single
         queryset._raise_does_not_exist = self._raise_does_not_exist
         queryset._db = self._db
@@ -1838,6 +1848,8 @@ class FieldSelectQuery(AwaitableQuery):
             annotation = self._annotations[field]
             field_object = getattr(annotation, "field_object", None)
             if field_object:
+                if isinstance(annotation, Aggregate):
+                    return annotation.to_python_value
                 return field_object.to_python_value
             return lambda x: x
 
