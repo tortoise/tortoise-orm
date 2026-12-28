@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
