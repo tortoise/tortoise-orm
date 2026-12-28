@@ -11,6 +11,8 @@ from tortoise.validators import (
     InvalidEmailAddress,
     InvalidScheme,
     InvalidURL,
+    MaxValueValidator,
+    MinValueValidator,
     URLValidator,
     validate_domain_name,
     validate_email,
@@ -352,3 +354,15 @@ class TestEmailValidator:
     def test_email_validator_invalid(self, value) -> None:
         with pytest.raises(InvalidEmailAddress):
             validate_email(value)
+
+
+@pytest.mark.parametrize("validator_class", [MinValueValidator, MaxValueValidator])
+@pytest.mark.parametrize("value", [float("nan"), Decimal("NaN"), Decimal("sNaN")])
+class TestRejectsNan:
+    def test_range_validator_rejects_nan_values(self, validator_class, value):
+        with pytest.raises(ValidationError):
+            validator_class(0)(value)
+
+    def test_range_validator_rejects_nan_bounds(self, validator_class, value):
+        with pytest.raises(ValidationError):
+            validator_class(value)
