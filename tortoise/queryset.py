@@ -1274,10 +1274,11 @@ class QuerySet(AwaitableQuery[MODEL]):
         data_fields = fetch_to_fields.pop("", None)
         if data_fields:
             table = self.model._meta.basetable
+            model_fields = [field for field in data_fields if field not in self._annotations]
             self._select_related_idx.append(
                 (
                     self.model,
-                    len(data_fields),
+                    len(model_fields),
                     table,
                     self.model,
                     (None,),
@@ -1287,8 +1288,7 @@ class QuerySet(AwaitableQuery[MODEL]):
                 self.query = self.query.select(
                     *[
                         table[self.model._meta.fields_db_projection[field]].as_(field)
-                        for field in data_fields
-                        if field not in self._annotations
+                        for field in model_fields
                     ]
                 )
             except KeyError as e:
