@@ -30,7 +30,12 @@ escape_string = _escape_unicode
 
 def escape_item(val: Any, mapping=None) -> str:
     if isinstance(val, str):
-        return f'"{val}"'
+        # String items are rendered as double-quoted elements of an array
+        # literal inside a single-quoted SQL string (see escape_sequence),
+        # so backslashes and double quotes must be escaped for the array
+        # parser and single quotes doubled for the SQL string literal.
+        escaped = val.replace("\\", "\\\\").replace('"', '\\"').replace("'", "''")
+        return f'"{escaped}"'
 
     if mapping is None:
         mapping = encoders
