@@ -3,6 +3,7 @@ from __future__ import annotations
 import operator
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from decimal import Decimal
 from enum import Enum
 from typing import TYPE_CHECKING, Any, cast
 
@@ -16,7 +17,7 @@ from pypika_tortoise.utils import format_alias_sql
 
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
-from tortoise.fields.data import JSONField, TimeDeltaField
+from tortoise.fields.data import DecimalField, JSONField, TimeDeltaField
 from tortoise.fields.relational import RelationalField
 from tortoise.query_utils import (
     QueryModifier,
@@ -370,10 +371,21 @@ class Q:
         )
         if overridden_operator:
             operator = overridden_operator
+        term = annotation_info.term
+        values = value if isinstance(value, (list, tuple, set, frozenset)) else (value,)
+        if any(isinstance(item, Decimal) for item in values):
+            # SQLite gets a Decimal as text and only converts it for a numeric column or a cast.
+            # Compared with an aggregate or a calculation it stays text, so cast those.
+            decimal_field = DecimalField(max_digits=1, decimal_places=0)
+            func = decimal_field.get_for_dialect(
+                resolve_context.model._meta.db.capabilities.dialect, "function_cast"
+            )
+            if func is not None:
+                term = func(decimal_field, term)
         if annotation_info.term.is_aggregate:
-            modifier = QueryModifier(having_criterion=operator(annotation_info.term, value))
+            modifier = QueryModifier(having_criterion=operator(term, value))
         else:
-            modifier = QueryModifier(where_criterion=operator(annotation_info.term, value))
+            modifier = QueryModifier(where_criterion=operator(term, value))
         return modifier
 
     def _process_filter_kwarg(

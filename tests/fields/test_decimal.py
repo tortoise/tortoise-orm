@@ -5,8 +5,8 @@ import pytest
 from tests import testmodels
 from tortoise import fields
 from tortoise.exceptions import ConfigurationError, FieldError, IntegrityError
-from tortoise.expressions import F
-from tortoise.functions import Avg, Max, Sum
+from tortoise.expressions import Case, F, When
+from tortoise.functions import Avg, Coalesce, Max, Sum
 
 
 def test_max_digits_empty():
@@ -73,6 +73,56 @@ async def test_filter(db):
     assert obj in objs
     objs = await testmodels.DecimalFields.filter(decimal_nodec__lt=100).all()
     assert obj in objs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        Sum("decimal"),
+        Max("decimal"),
+        Avg("decimal"),
+        F("decimal") * 1,
+        Coalesce("decimal", Decimal("0")),
+        Case(When(decimal__gt=0, then=F("decimal")), default=0),
+    ],
+    ids=["sum", "max", "avg", "calculation", "coalesce", "case"],
+)
+@pytest.mark.parametrize(
+    ("lookup", "value", "expected"),
+    [
+        ("d__gt", Decimal("70"), ["200"]),
+        ("d__gte", Decimal("70"), ["70", "200"]),
+        ("d__lt", Decimal("70"), ["9"]),
+        ("d", Decimal("70"), ["70"]),
+        ("d__not", Decimal("70"), ["9", "200"]),
+        ("d__in", [Decimal("9"), Decimal("70")], ["9", "70"]),
+        ("d__range", (Decimal("10"), Decimal("100")), ["70"]),
+    ],
+)
+async def test_filter_annotation(db, annotation, lookup, value, expected):
+    for decimal in ("9", "70", "200"):
+        await testmodels.DecimalFields.create(decimal=decimal, decimal_nodec=1)
+    values = (
+        await testmodels.DecimalFields.annotate(d=annotation)
+        .filter(**{lookup: value})
+        .order_by("decimal")
+        .values_list("decimal", flat=True)
+    )
+    assert values == [Decimal(item) for item in expected]
+
+
+@pytest.mark.asyncio
+async def test_filter_annotation_in_update_and_delete(db):
+    for decimal in ("9", "70", "200"):
+        await testmodels.DecimalFields.create(decimal=decimal, decimal_nodec=1)
+    query = testmodels.DecimalFields.annotate(double=F("decimal") * 2)
+    assert await query.filter(double__gt=Decimal("100")).update(decimal_nodec=2) == 2
+    assert await query.filter(double__lt=Decimal("100")).delete() == 1
+    values = (
+        await testmodels.DecimalFields.all().order_by("decimal").values_list("decimal", flat=True)
+    )
+    assert values == [Decimal("70"), Decimal("200")]
 
 
 @pytest.mark.asyncio
