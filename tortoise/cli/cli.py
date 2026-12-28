@@ -261,10 +261,8 @@ def _supports_color() -> bool:
     """Check if the terminal supports ANSI colors."""
     if not hasattr(sys.stdout, "isatty") or not sys.stdout.isatty():
         return False
-    if sys.platform == "win32":
-        # Windows 10+ supports ANSI via Virtual Terminal Processing
-        return "WT_SESSION" in os.environ or "ANSICON" in os.environ
-    return True
+    # Windows 10+ supports ANSI via Virtual Terminal Processing
+    return sys.platform != "win32" or "WT_SESSION" in os.environ or "ANSICON" in os.environ
 
 
 _COLOR = _supports_color()
@@ -580,10 +578,7 @@ async def downgrade(
         raise utils.CLIUsageError(f"app_label is required. Available app labels: {available}")
     if not migration and "." in app_label:
         app_label, migration = app_label.split(".", 1)
-    if migration:
-        target = f"{app_label}.{migration}"
-    else:
-        target = f"{app_label}.__first__"
+    target = f"{app_label}.{migration or '__first__'}"
     await _run_migrate(
         ctx,
         app_label,

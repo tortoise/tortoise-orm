@@ -53,8 +53,8 @@ def test_index_repr():
     assert repr(Index(fields=("id",))) == "Index(fields=['id'])"
     assert repr(Index(fields=("id", "name"))) == "Index(fields=['id', 'name'])"
     assert repr(Index(fields=("id",), name="MyIndex")) == "Index(fields=['id'], name='MyIndex')"
-    assert repr(Index(Field("id"))) == f"Index({str(Field('id'))})"
-    assert repr(Index(Field("a"), name="Id")) == f"Index({str(Field('a'))}, name='Id')"
+    assert repr(Index(Field("id"))) == f"Index({Field('id')!s})"
+    assert repr(Index(Field("a"), name="Id")) == f"Index({Field('a')!s}, name='Id')"
     with pytest.raises(ConfigurationError):
         Index(Field("id"), fields=("name",))
 

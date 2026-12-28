@@ -51,6 +51,7 @@ json_pydantic_default = TestSchemaForJSONField(foo=1, bar="baz")
 class Author(Model):
     name = fields.CharField(max_length=255)
     id: int
+    books: fields.ReverseRelation["Book"]
 
 
 class Book(Model):
@@ -870,8 +871,13 @@ class Currency(str, Enum):
 
 
 class EnumFields(Model):
+    id: int
     service: Field[Service] = fields.IntEnumField(Service)
     currency: Field[Currency] = fields.CharEnumField(Currency, default=Currency.HUF)
+
+
+class EnumManualPk(Model):
+    id: Field[Service] = fields.IntEnumField(Service, primary_key=True, generated=False)
 
 
 class DoubleFK(Model):

@@ -59,7 +59,7 @@ class StateApps(Apps):
         for model in uninited_models:
             for field_name in (*model._meta.fk_fields, *model._meta.o2o_fields):
                 fk_object = model._meta.fields_map[field_name]
-                reference = fk_object.model_name  # type: ignore[attr-defined]
+                reference = fk_object.model_name  # type:ignore
                 if isinstance(reference, str):
                     parts = reference.split(".")
                     if len(parts) == 2:
@@ -73,7 +73,7 @@ class StateApps(Apps):
 
             for field_name in model._meta.m2m_fields:
                 m2m_object = model._meta.fields_map[field_name]
-                reference = m2m_object.model_name  # type: ignore[attr-defined]
+                reference = m2m_object.model_name  # type:ignore
                 if isinstance(reference, str):
                     parts = reference.split(".")
                     if len(parts) == 2:

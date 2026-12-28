@@ -1,24 +1,28 @@
 from __future__ import annotations
 
-import json
 import operator
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from pypika_tortoise.functions import Cast
 from pypika_tortoise.terms import Criterion, Term, ValueWrapper
 from pypika_tortoise.terms import Function as PypikaFunction
 
+from tortoise.fields.data import JSON_DUMPS
 from tortoise.filters import not_equal
 from tortoise.query_utils import get_json_filter_operator
 
 
 class JSONContains(PypikaFunction):
-    def __init__(self, column_name: Term, target_list: Term) -> None:
-        super().__init__("JSON_CONTAINS", column_name, target_list)
+    def __init__(self, target: Term, candidate: Term, path: Term | None = None) -> None:
+        if path is not None:
+            super().__init__("JSON_CONTAINS", target, candidate, path)
+        else:
+            super().__init__("JSON_CONTAINS", target, candidate)
 
 
 class JSONExtract(PypikaFunction):
-    def __init__(self, column_name: Term, query_list: list[int | str | Term]) -> None:
+    def __init__(self, column_name: Term, query_list: Sequence[int | str | Term]) -> None:
         query = self.make_query(query_list)
         super().__init__("JSON_EXTRACT", column_name, query)
 
@@ -27,30 +31,19 @@ class JSONExtract(PypikaFunction):
         if isinstance(value, int):
             return f"[{value}]"
         if isinstance(value, str):
-            return f".{value}"
+            return "." + JSON_DUMPS(value)
         return str(value)
 
-    def make_query(self, query_list: list[Term | int | str]) -> str:
-        query = ["$"]
-        for value in query_list:
-            query.append(self.serialize_value(value))
-
-        return "".join(query)
+    def make_query(self, query_list: Sequence[int | str | Term]) -> str:
+        return "$" + "".join(self.serialize_value(v) for v in query_list)
 
 
 def mysql_json_contains(field: Term, value: str) -> Criterion:
     return JSONContains(field, ValueWrapper(value))
 
 
-def mysql_json_contained_by(field: Term, value_str: str) -> JSONContains | None:
-    values = json.loads(value_str)
-    contained_by = None
-    for value in values:
-        if contained_by is None:
-            contained_by = JSONContains(field, ValueWrapper(json.dumps([value])))
-        else:
-            contained_by |= JSONContains(field, ValueWrapper(json.dumps([value])))  # type:ignore[assignment]
-    return contained_by
+def mysql_json_contained_by(field: Term, value: str) -> Criterion:
+    return JSONContains(ValueWrapper(value), field)
 
 
 def _mysql_json_is_null(left: Term, is_null: bool) -> Criterion:
@@ -64,7 +57,7 @@ def _mysql_json_not_is_null(left: Term, is_null: bool) -> Criterion:
     return _mysql_json_is_null(left, not is_null)
 
 
-operator_keywords = {
+operator_keywords: dict[str, Callable[..., Criterion]] = {
     "not": not_equal,
     "isnull": _mysql_json_is_null,
     "not_isnull": _mysql_json_not_is_null,
@@ -72,5 +65,5 @@ operator_keywords = {
 
 
 def mysql_json_filter(field: Term, value: dict) -> Criterion:
-    key_parts, filter_value, operator_ = get_json_filter_operator(value, operator_keywords)
-    return operator_(JSONExtract(field, key_parts), filter_value)  # type:ignore[arg-type]
+    key_parts, filter_value, op = get_json_filter_operator(value, operator_keywords)
+    return op(JSONExtract(field, key_parts), filter_value)

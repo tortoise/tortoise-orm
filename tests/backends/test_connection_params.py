@@ -1,6 +1,7 @@
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -12,8 +13,9 @@ except ImportError:
 
 from tortoise import timezone
 from tortoise.backends.base.config_generator import expand_db_url
-from tortoise.backends.mysql.client import MySQLClient
+from tortoise.backends.mysql.client import MySQLClient, _format_utc_offset
 from tortoise.context import TortoiseContext
+from tortoise.exceptions import ConfigurationError
 
 
 @asynccontextmanager
@@ -222,7 +224,16 @@ async def test_psycopg_pool_checks_connection_health_on_checkout():
 
 
 @pytest.mark.asyncio
-async def test_mysql_session_timezone_uses_configured_tz():
+@pytest.mark.parametrize(
+    ("zone", "expected"),
+    [
+        ("Asia/Shanghai", "+8:00"),
+        ("Asia/Kathmandu", "+5:45"),
+        ("Etc/GMT+8", "-8:00"),
+        ("Pacific/Marquesas", "-9:30"),
+    ],
+)
+async def test_mysql_session_timezone_uses_configured_tz(zone, expected):
     """Test that MySQL session timezone reflects the configured timezone, not UTC.
 
     Regression test for https://github.com/tortoise/tortoise-orm/issues/2114
@@ -245,7 +256,7 @@ async def test_mysql_session_timezone_uses_configured_tz():
     old_tz = os.environ.get("TIMEZONE")
     try:
         os.environ["USE_TZ"] = "True"
-        os.environ["TIMEZONE"] = "Asia/Shanghai"
+        os.environ["TIMEZONE"] = zone
         timezone._reset_timezone_cache()
 
         with patch(
@@ -271,14 +282,11 @@ async def test_mysql_session_timezone_uses_configured_tz():
                 )
                 await ctx.connections.get("models").create_connection(with_db=True)
 
-                # Verify SET time_zone was called with Asia/Shanghai offset (+8:00)
                 tz_calls = [
                     call for call in mock_cursor.execute.await_args_list if "time_zone" in str(call)
                 ]
                 assert len(tz_calls) == 1, f"Expected 1 SET time_zone call, got {tz_calls}"
-                assert "+8:00" in str(tz_calls[0]), (
-                    f"Expected +8:00 for Asia/Shanghai, got {tz_calls[0]}"
-                )
+                assert tz_calls[0].args == (f"SET time_zone='{expected}';",)
     finally:
         if old_use_tz is not None:
             os.environ["USE_TZ"] = old_use_tz
@@ -356,6 +364,97 @@ async def test_psycopg_target_session_attrs_in_server_settings():
     assert "target_session_attrs=primary" in create_pool.await_args.kwargs["conninfo"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("sslmode=disable", "disable"),
+        ("sslmode=verify-full", "verify-full"),
+    ],
+)
+async def test_asyncpg_url_sslmode(query, expected):
+    try:
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient
+    except ImportError:
+        pytest.skip("asyncpg not installed")
+
+    credentials = expand_db_url(f"postgres://u:p@h1/test?{query}")["credentials"]
+    client = AsyncpgDBClient(connection_name="models", **credentials)
+    with patch(
+        "tortoise.backends.asyncpg.client.asyncpg.create_pool", new=AsyncMock()
+    ) as create_pool:
+        # The client can connect more than once, e.g. to create the database first
+        for with_db in (False, True):
+            await client.create_connection(with_db=with_db)
+            assert create_pool.await_args is not None
+            assert create_pool.await_args.kwargs["ssl"] == expected
+            assert "sslmode" not in create_pool.await_args.kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("sslmode=disable", "disable"),
+        ("sslmode=verify-full", "verify-full"),
+    ],
+)
+async def test_psycopg_url_sslmode(query, expected):
+    try:
+        from tortoise.backends.psycopg.client import PsycopgClient
+    except ImportError:
+        pytest.skip("psycopg not installed")
+
+    credentials = expand_db_url(f"psycopg://u:p@h1/test?{query}")["credentials"]
+    client = PsycopgClient(connection_name="models", **credentials)
+    with (
+        patch.object(PsycopgClient, "create_pool", new=AsyncMock()) as create_pool,
+        patch.object(PsycopgClient, "_post_connect", new=AsyncMock()),
+    ):
+        for with_db in (False, True):
+            await client.create_connection(with_db=with_db)
+            assert create_pool.await_args is not None
+            assert f"sslmode={expected}" in create_pool.await_args.kwargs["conninfo"].split()
+            assert "sslmode" not in create_pool.await_args.kwargs
+            await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["ssl=true&sslmode=disable", "ssl=false&sslmode=require"])
+async def test_asyncpg_ssl_conflicts_with_sslmode(query):
+    try:
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient
+    except ImportError:
+        pytest.skip("asyncpg not installed")
+
+    credentials = expand_db_url(f"asyncpg://u:p@h1/test?{query}")["credentials"]
+    client = AsyncpgDBClient(connection_name="models", **credentials)
+    with (
+        patch.object(AsyncpgDBClient, "create_pool", new=AsyncMock()) as create_pool,
+        pytest.raises(ConfigurationError, match="Use either ssl or sslmode"),
+    ):
+        await client.create_connection(with_db=True)
+    create_pool.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["ssl=true&sslmode=disable", "ssl=false&sslmode=require"])
+async def test_psycopg_ssl_conflicts_with_sslmode(query):
+    try:
+        from tortoise.backends.psycopg.client import PsycopgClient
+    except ImportError:
+        pytest.skip("psycopg not installed")
+
+    credentials = expand_db_url(f"psycopg://u:p@h1/test?{query}")["credentials"]
+    client = PsycopgClient(connection_name="models", **credentials)
+    with (
+        patch.object(PsycopgClient, "create_pool", new=AsyncMock()) as create_pool,
+        pytest.raises(ConfigurationError, match="Use either ssl or sslmode"),
+    ):
+        await client.create_connection(with_db=True)
+    create_pool.assert_not_awaited()
+
+
 def test_postgres_client_keeps_single_host_types() -> None:
     try:
         from tortoise.backends.asyncpg.client import AsyncpgDBClient
@@ -401,3 +500,16 @@ async def test_mysql_execute_query_uses_cursor_description():
         assert await client.execute_query_dict("SELECT 1 AS answer, NULL AS missing") == [
             {"answer": 1, "missing": None}
         ]
+
+
+@pytest.mark.parametrize(
+    ("offset", "expected"),
+    [
+        (timedelta(hours=8), "+8:00"),
+        (timedelta(hours=5, minutes=45), "+5:45"),
+        (timedelta(hours=-8), "-8:00"),
+        (timedelta(hours=-9, minutes=-30), "-9:30"),
+    ],
+)
+def test_format_utc_offset(offset, expected):
+    assert _format_utc_offset(offset) == expected

@@ -209,6 +209,18 @@ async def test_plan_cross_app_dependency(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
+async def test_plan_explicit_latest_with_downstream_app_dependency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _setup_cross_app_projects(tmp_path, monkeypatch)
+
+    async with _teardown_tortoise("app_a", "app_b"):
+        output = await plan(config=config, app_labels=["app_a", "app_b"], target="app_a.__latest__")
+        assert any("app_a.0001_initial" in line for line in output)
+        assert not any("app_b.0001_initial" in line for line in output)
+
+
+@pytest.mark.asyncio
 async def test_plan_multi_connection_empty_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
