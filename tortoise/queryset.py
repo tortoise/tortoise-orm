@@ -2569,6 +2569,17 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             if select.alias not in [cls.TORTOISE_APP_FIELD, cls.TORTOISE_MODEL_FIELD]
         ]
 
+    @classmethod
+    def _sort_selects(cls, query: QueryBuilder) -> None:
+        """
+        Sort the selected columns by name. UNION combines columns by position, so every query
+        has to list them in the same order.
+        """
+        markers = (cls.TORTOISE_APP_FIELD, cls.TORTOISE_MODEL_FIELD)
+        columns = [select for select in query._selects if select.alias not in markers]
+        others = [select for select in query._selects if select.alias in markers]
+        query._selects = sorted(columns, key=lambda select: select.name) + others
+
     def _make_query(self) -> None:
         self._union_query = None
         for qs in self._qs:
@@ -2580,6 +2591,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             }
             qs = qs.annotate(**model_annotations)
             qs._make_query()
+            self._sort_selects(qs.query)
             qs.query.wrap_set_operation_queries = False
             if not self._union_query:
                 self._union_query = qs.query

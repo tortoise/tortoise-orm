@@ -1345,6 +1345,34 @@ async def test_union_count(db):
 
 
 @pytest.mark.asyncio
+async def test_union_same_fields_in_different_order(db):
+    t1 = await Tournament.create(name="T1")
+    r1 = await Reporter.create(name="R1")
+
+    qs1 = Tournament.all().only("id", "name")
+    qs2 = Reporter.all().only("name", "id")
+
+    result = await qs1.union(qs2).order_by("name")
+    assert result == [r1, t1]
+    assert [(obj.id, obj.name) for obj in result] == [(r1.id, "R1"), (t1.id, "T1")]
+    assert await qs1.union(qs2).count() == 2
+
+
+@pytest.mark.asyncio
+async def test_union_all_columns_in_different_order(db, monkeypatch):
+    # Without only() the columns come from a set, so their order can differ between two models.
+    for model, columns in ((Author, ("id", "name")), (Reporter, ("name", "id"))):
+        query = model._meta.basequery.select(*columns)
+        monkeypatch.setattr(model._meta, "basequery_all_fields", query)
+    a1 = await Author.create(name="A1")
+    r1 = await Reporter.create(name="R1")
+
+    result = await Author.all().union(Reporter.all()).order_by("name")
+    assert result == [a1, r1]
+    assert [obj.name for obj in result] == ["A1", "R1"]
+
+
+@pytest.mark.asyncio
 async def test_union_different_select_fields_raises(db):
     await Tournament.create(name="T1")
 
