@@ -952,17 +952,22 @@ class Model(metaclass=ModelMeta):
         :raises ParamsError: If pk is required but not provided.
         """
         obj = copy(self)
-        if pk is EMPTY:
-            pk_field: Field = self._meta.pk
-            if pk_field.generated is False and pk_field.default is None:
-                raise ParamsError(
-                    f"{self._meta.full_name} requires explicit primary key. Please use .clone(pk=<value>)"
-                )
-            else:
-                obj.pk = None
-        else:
-            obj.pk = pk
         obj._saved_in_db = False
+        obj._await_when_save = copy(self._await_when_save)
+        if pk is not EMPTY:
+            obj.pk = pk
+        else:
+            obj.pk = None
+            pk_field: Field = self._meta.pk
+            if not pk_field.generated:
+                if (default := pk_field.default) is None:
+                    raise ParamsError(
+                        f"{self._meta.full_name} requires explicit primary key. Please use .clone(pk=<value>)"
+                    )
+                if inspect.iscoroutinefunction(default):
+                    obj._await_when_save[obj._meta.pk_attr] = default
+                else:
+                    obj.pk = default() if callable(default) else deepcopy(default)
         return obj
 
     @classmethod

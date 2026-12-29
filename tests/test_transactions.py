@@ -32,6 +32,7 @@ async def test_transactions(db_isolated):
             await tournament.save()
             await Tournament.filter(id=tournament.id).update(name="Updated name")
             saved_event = await Tournament.filter(name="Updated name").first()
+            assert saved_event is not None
             assert saved_event.id == tournament.id
             raise SomeException("Some error")
 
@@ -80,11 +81,13 @@ async def test_caught_exception_in_nested_transaction(db_isolated):
         tournament = await Tournament.create(name="Test")
         await Tournament.filter(id=tournament.id).update(name="Updated name")
         saved_event = await Tournament.filter(name="Updated name").first()
+        assert saved_event is not None
         assert saved_event.id == tournament.id
         with pytest.raises(SomeException):
             async with in_transaction():
                 tournament = await Tournament.create(name="Nested")
                 saved_tournament = await Tournament.filter(name="Nested").first()
+                assert saved_tournament is not None
                 assert tournament.id == saved_tournament.id
                 raise SomeException("Some error")
 
@@ -211,11 +214,13 @@ async def test_transaction_decorator(db_isolated):
         await tournament.save()
         await Tournament.filter(id=tournament.id).update(name="Updated name")
         saved_event = await Tournament.filter(name="Updated name").first()
+        assert saved_event is not None
         assert saved_event.id == tournament.id
         return tournament
 
     tournament = await bound_to_succeed()
     saved_event = await Tournament.filter(name="Updated name").first()
+    assert saved_event is not None
     assert saved_event.id == tournament.id
 
 
@@ -225,6 +230,7 @@ async def test_transaction_decorator_defined_before_init(db_isolated):
     """Test @atomic decorator defined before Tortoise init."""
     tournament = await atomic_decorated_func()
     saved_event = await Tournament.filter(name="Test").first()
+    assert saved_event is not None
     assert saved_event.id == tournament.id
 
 
@@ -237,15 +243,18 @@ async def test_transaction_decorator_fail(db_isolated):
     @atomic()
     async def bound_to_fall():
         saved_event = await Tournament.filter(name="Test").first()
+        assert saved_event is not None
         assert saved_event.id == tournament.id
         await Tournament.filter(id=tournament.id).update(name="Updated name")
         saved_event = await Tournament.filter(name="Updated name").first()
+        assert saved_event is not None
         assert saved_event.id == tournament.id
         raise OperationalError()
 
     with pytest.raises(OperationalError):
         await bound_to_fall()
     saved_event = await Tournament.filter(name="Test").first()
+    assert saved_event is not None
     assert saved_event.id == tournament.id
     saved_event = await Tournament.filter(name="Updated name").first()
     assert saved_event is None

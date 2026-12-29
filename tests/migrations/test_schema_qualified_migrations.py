@@ -173,7 +173,7 @@ async def test_base_fk_references_qualified() -> None:
 @pytest.mark.asyncio
 async def test_base_m2m_table_qualified() -> None:
     """M2M through table is schema-qualified."""
-    *_, SchemaTag, SchemaProductWithTags = _make_schema_models()
+    *_, _SchemaTag, SchemaProductWithTags = _make_schema_models()
     client = FakeClient("sql")
     editor = _TestEditor(client)
 

@@ -126,7 +126,7 @@ def schema_generator_sql(
     model: type[Model],
     models: Iterable[type[Model]],
 ) -> list[str]:
-    class TestGenerator(generator_cls):  # type: ignore[misc, valid-type]
+    class TestGenerator(generator_cls):  # type:ignore
         def __init__(
             self, client: BaseDBAsyncClient, models_to_create: Iterable[type[Model]]
         ) -> None:
