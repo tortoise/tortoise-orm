@@ -3,8 +3,17 @@ from typing import TYPE_CHECKING, cast
 import pytest
 import pytest_asyncio
 
-from tests.testmodels import DoubleFK, Event, SourceFields, StraightFields, Tournament
+from tests.testmodels import (
+    Address,
+    DoubleFK,
+    Event,
+    Reporter,
+    SourceFields,
+    StraightFields,
+    Tournament,
+)
 from tortoise.exceptions import FieldError, IncompleteInstanceError
+from tortoise.expressions import F
 from tortoise.functions import Count
 
 # ============================================================================
@@ -275,6 +284,57 @@ async def test_only_related_just_related(db):
     assert len(ret) == 2
     assert ret[0].tournament.name == "New Tournament"
     assert ret[1].tournament.name == "New Tournament"
+
+
+@pytest.mark.asyncio
+async def test_only_related_falsy_value(db):
+    tournament = await Tournament.create(name="New Tournament")
+    event = await Event.create(name="Event 1", alias=0, tournament=tournament)
+    await Address.create(city="City", street="Street", event=event)
+
+    address = await Address.get(city="City").only("city", "event__alias")
+
+    assert address.event is not None
+    assert address.event.alias == 0
+
+
+@pytest.mark.asyncio
+async def test_only_related_falsy_value_nested(db):
+    tournament = await Tournament.create(name="New Tournament")
+    event = await Event.create(name="Event 1", alias=0, tournament=tournament)
+    await Address.create(city="City", street="Street", event=event)
+
+    address = await Address.get(city="City").only("city", "event__alias", "event__tournament__name")
+
+    assert address.event is not None
+    assert address.event.alias == 0
+    assert address.event.tournament.name == "New Tournament"
+
+
+@pytest.mark.asyncio
+async def test_only_related_null_relation(db):
+    tournament = await Tournament.create(name="New Tournament")
+    await Event.create(name="Event 1", tournament=tournament)
+
+    event = await Event.get(name="Event 1").only("name", "reporter__name")
+
+    assert event.reporter is None
+
+
+@pytest.mark.asyncio
+async def test_only_related_with_annotation(db):
+    tournament = await Tournament.create(name="New Tournament")
+    reporter = await Reporter.create(name="Reporter")
+    await Event.create(name="Event 1", alias=0, tournament=tournament, reporter=reporter)
+    await Event.create(name="Event 2", alias=0, tournament=tournament)
+    await Event.create(name="Event 3", alias=5, tournament=tournament, reporter=reporter)
+
+    ret = await Event.annotate(a=F("alias")).only("name", "a", "reporter__name").order_by("name")
+
+    assert [e.a for e in ret] == [0, 0, 5]
+    assert ret[0].reporter.name == "Reporter"
+    assert ret[1].reporter is None
+    assert ret[2].reporter.name == "Reporter"
 
 
 @pytest.mark.asyncio
