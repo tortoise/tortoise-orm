@@ -935,6 +935,10 @@ class QuerySet(AwaitableQuery[MODEL]):
             custom_filters=self._custom_filters,
             force_indexes=self._force_indexes,
             use_indexes=self._use_indexes,
+            limit=self._limit,
+            offset=self._offset,
+            orderings=self._orderings,
+            distinct=self._distinct,
             obj=obj,
         )
 
@@ -1279,10 +1283,11 @@ class QuerySet(AwaitableQuery[MODEL]):
         data_fields = fetch_to_fields.pop("", None)
         if data_fields:
             table = self.model._meta.basetable
+            model_fields = [field for field in data_fields if field not in self._annotations]
             self._select_related_idx.append(
                 (
                     self.model,
-                    len(data_fields),
+                    len(model_fields),
                     table,
                     self.model,
                     (None,),
@@ -1292,8 +1297,7 @@ class QuerySet(AwaitableQuery[MODEL]):
                 self.query = self.query.select(
                     *[
                         table[self.model._meta.fields_db_projection[field]].as_(field)
-                        for field in data_fields
-                        if field not in self._annotations
+                        for field in model_fields
                     ]
                 )
             except KeyError as e:
@@ -1624,7 +1628,9 @@ class ExistsQuery(AwaitableQuery):
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
         self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
+        self._apply_index_hints()
 
+    def _apply_index_hints(self) -> None:
         if self._force_indexes:
             self.query._force_indexes = []
             self.query = self.query.force_index(*self._force_indexes)
@@ -1648,16 +1654,44 @@ class ContainsQuery(ExistsQuery):
     def __init__(
         self,
         obj: MODEL,
+        orderings: list[tuple[str, Any]],
+        distinct: bool = False,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
         self._obj = obj
+        self._orderings = orderings
+        self._distinct = distinct
 
     def _make_query(self) -> None:
-        super()._make_query()
-        pk_field: Field = self.model._meta.basetable[self.model._meta.db_pk_column]
+        pk_column = self.model._meta.db_pk_column
         pk_value = self.model._meta.pk.to_db_value(self._obj.pk, self._obj)
-        self.query = self.query.where(pk_field.eq(pk_value))
+        if self._limit is None and not self._offset:
+            super()._make_query()
+            pk_field: Field = self.model._meta.basetable[pk_column]
+            self.query = self.query.where(pk_field.eq(pk_value))
+            return
+
+        # LIMIT/OFFSET must be applied before looking for the object, so select the same
+        # rows as the queryset in a subquery and search in them.
+        self._joined_tables = []
+        self.query = copy(self.model._meta.basequery_all_fields)
+        self.resolve_ordering(
+            self.model, self.model._meta.basetable, self._orderings, self._annotations
+        )
+        self.resolve_filters()
+        if self._limit is not None:
+            self.query._limit = self.query._wrapper_cls(self._limit)
+        if self._offset:
+            self.query._offset = self.query._wrapper_cls(self._offset)
+        self.query._distinct = self._distinct
+        self._apply_index_hints()
+        alias = "_t"
+        self.query = (
+            self._db.query_class.from_(self.query.as_(alias))
+            .select(ValueWrapper(1, allow_parametrize=False))
+            .where(Table(alias)[pk_column].eq(pk_value))
+        )
 
 
 class CountQuery(AwaitableQuery):
@@ -1933,7 +1967,7 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
             fields_for_select=self._fields_for_select_list,
         )
         self.resolve_filters(self._fields_for_select_list)
-        if self._limit:
+        if self._limit is not None:
             self.query._limit = self.query._wrapper_cls(self._limit)
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
@@ -2076,7 +2110,7 @@ class ValuesQuery(FieldSelectQuery, Generic[SINGLE]):
         )
         self.resolve_filters(own_names)
 
-        if self._limit:
+        if self._limit is not None:
             self.query._limit = self.query._wrapper_cls(self._limit)
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)

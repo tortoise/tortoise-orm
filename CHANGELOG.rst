@@ -12,6 +12,12 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
+- ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
+- Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
+- Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
+- Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
+- Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - ``values()`` and ``values_list()`` no longer add their output names to the annotations of the queryset, so selecting an annotation under the name of a field can't make that field return the annotation. (#2518)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
