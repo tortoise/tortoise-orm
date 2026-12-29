@@ -17,6 +17,7 @@ Fixed
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
 - Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
 - Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
+- Aggregates of ``Length()``, e.g. ``Sum(Length("name"))``, now return a number instead of a string in ``values()`` and ``values_list()``, and ``Length()`` can be added to an integer field.
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)

@@ -1,6 +1,7 @@
 from pypika_tortoise import SqlContext, functions
 
-from tortoise.expressions import Aggregate, Function
+from tortoise.expressions import Aggregate, Function, ResolveContext, ResolveResult
+from tortoise.fields import IntField
 
 ##############################################################################
 # Standard functions
@@ -25,6 +26,11 @@ class Length(Function):
     """
 
     database_func = functions.Length
+
+    def resolve(self, resolve_context: ResolveContext) -> ResolveResult:
+        result = super().resolve(resolve_context)
+        # The length is a number, whatever the type of the field.
+        return ResolveResult(term=result.term, joins=result.joins, output_field=IntField())
 
 
 class Coalesce(Function):
