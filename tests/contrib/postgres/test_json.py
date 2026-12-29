@@ -84,6 +84,46 @@ async def test_json_float_comparisons(json_obj):
 
 @test.requireCapability(dialect="postgres")
 @pytest.mark.asyncio
+async def test_json_number_in(json_obj):
+    assert await get_by_data_filter(json_obj, int_val__in=[123, 456]) == json_obj
+    assert await get_by_data_filter(json_obj, int_val__in=(123.0, Decimal("456"))) == json_obj
+    assert await get_by_data_filter(json_obj, float_val__in=[Decimal("123.1")]) == json_obj
+    assert await get_by_data_filter(json_obj, int_val__not_in=[1, 2]) == json_obj
+    assert await get_by_data_filter(json_obj, int_list__0__in=[1]) == json_obj
+
+    with pytest.raises(DoesNotExist):
+        await get_by_data_filter(json_obj, int_val__in=[1, 2])
+    with pytest.raises(DoesNotExist):
+        await get_by_data_filter(json_obj, int_val__not_in=[123, 456])
+    with pytest.raises(DoesNotExist):
+        await get_by_data_filter(json_obj, int_val__in=[])
+
+
+@test.requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_json_booleans(db_postgres):
+    active = await JSONFields.create(data={"active": True})
+    inactive = await JSONFields.create(data={"active": False})
+    # values that can't be cast to boolean must not make the query fail
+    other = await JSONFields.create(data={"active": "unknown"})
+    missing = await JSONFields.create(data={})
+
+    async def ids(**kwargs) -> list[int]:
+        return (
+            await JSONFields.filter(data__filter=kwargs).order_by("id").values_list("id", flat=True)
+        )
+
+    assert await ids(active=True) == [active.id]
+    assert await ids(active=False) == [inactive.id]
+    assert await ids(active__not=True) == [inactive.id, other.id, missing.id]
+    assert await ids(active__in=[True, False]) == [active.id, inactive.id]
+    assert await ids(active__not_in=[True]) == [inactive.id, other.id, missing.id]
+    assert await ids(active__isnull=True) == [missing.id]
+    assert await ids(active__isnull=False) == [active.id, inactive.id, other.id]
+
+
+@test.requireCapability(dialect="postgres")
+@pytest.mark.asyncio
 async def test_json_string_comparisons(json_obj):
     assert await get_by_data_filter(json_obj, val__contains="ord") == json_obj
     assert await get_by_data_filter(json_obj, val__icontains="OrD") == json_obj
@@ -111,6 +151,23 @@ async def test_date_comparisons(json_obj):
     assert await get_by_data_filter(json_obj, date_val__minute=36) == json_obj
     assert await get_by_data_filter(json_obj, date_val__second=Decimal("59.123456")) == json_obj
     assert await get_by_data_filter(json_obj, date_val__microsecond=59123456) == json_obj
+
+
+@test.requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_json_date_range_and_in(json_obj):
+    value = datetime(1970, 1, 1, 12, 36, 59, 123456)
+    before, after = datetime(1969, 1, 1), datetime(1971, 1, 1)
+    assert await get_by_data_filter(json_obj, date_val__range=[before, after]) == json_obj
+    assert (
+        await get_by_data_filter(json_obj, date_val__range=(before.date(), after.date()))
+        == json_obj
+    )
+    assert await get_by_data_filter(json_obj, date_val__in=[before, value]) == json_obj
+    assert await get_by_data_filter(json_obj, date_val__not_in=[before, after]) == json_obj
+
+    with pytest.raises(DoesNotExist):
+        await get_by_data_filter(json_obj, date_val__range=[after, datetime(1972, 1, 1)])
 
 
 @test.requireCapability(dialect="postgres")
