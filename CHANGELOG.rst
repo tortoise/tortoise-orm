@@ -18,6 +18,7 @@ Fixed
 - Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
 - Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
+- ``Model.clone()`` no longer shares the backward and many-to-many relations of the original. If they had been used before cloning, ``add()``, ``clear()``, ``remove()`` and ``create()`` on the clone's relations changed the rows of the original.
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
