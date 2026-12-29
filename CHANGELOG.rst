@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``JSONField`` ``filter`` on PostgreSQL now accepts numbers and dates in ``in`` and ``not_in``, dates in ``range``, and booleans, e.g. ``data__filter={"active": True}``. These raised ``OperationalError``. (#2556)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)

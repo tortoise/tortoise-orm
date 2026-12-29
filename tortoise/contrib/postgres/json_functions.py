@@ -75,10 +75,17 @@ operator_keywords: dict[str, Callable[..., Criterion]] = {
 }
 
 
+def _is_all(values: list[Any], types: tuple[type, ...]) -> bool:
+    return bool(values) and all(isinstance(value, types) for value in values)
+
+
 def _create_json_criterion(
     key_parts: list[str | int], field_term: Term, operator_: Callable, value: Any
 ):
-    criteria: tuple[Term, str] = resolve_field_json_path(field_term, key_parts), value
+    term = resolve_field_json_path(field_term, key_parts)
+    # ``->>`` returns text, so pick the cast from the items of a list, not from the list itself
+    has_many = operator_ in [is_in, not_in, between_and]
+    values = list(value) if has_many else [value]
 
     if operator_ in [
         extract_day_equal,
@@ -90,18 +97,22 @@ def _create_json_criterion(
         extract_second_equal,
         extract_week_equal,
         extract_year_equal,
-    ] or isinstance(value, (date, datetime)):
-        criteria = Cast(criteria[0], "timestamp"), criteria[1]
-    elif operator_ in [
+    ] or _is_all(values, (date, datetime)):
+        return operator_(Cast(term, "timestamp"), value)
+    if operator_ in [operator.eq, not_equal, is_in, not_in] and _is_all(values, (bool,)):
+        # Compare with the text of JSON booleans, as a cast to boolean fails on other values
+        texts = ["true" if item else "false" for item in values]
+        return operator_(term, texts if has_many else texts[0])
+    if operator_ in [
         operator.gt,
         operator.ge,
         operator.lt,
         operator.le,
         between_and,
-    ] or type(value) in (int, float, Decimal):
-        criteria = Cast(criteria[0], "numeric"), criteria[1]
+    ] or (_is_all(values, (int, float, Decimal)) and not _is_all(values, (bool,))):
+        return operator_(Cast(term, "numeric"), value)
 
-    return operator_(*criteria)
+    return operator_(term, value)
 
 
 def postgres_json_filter(field: Term, value: dict) -> Criterion:
