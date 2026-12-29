@@ -1373,6 +1373,18 @@ async def test_union_all_columns_in_different_order(db, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_union_uses_column_order_of_first_query(db):
+    # Without order_by() some databases return the rows sorted by the first column.
+    qs1 = Tournament.all().only("name", "id")
+
+    for fields in (("name", "id"), ("id", "name")):
+        sql = qs1.union(Reporter.all().only(*fields)).count().sql()
+        first, second = sql.split(" UNION ")
+        assert first.index("name") < first.index("id")
+        assert second.index("name") < second.index("id")
+
+
+@pytest.mark.asyncio
 async def test_union_different_select_fields_raises(db):
     await Tournament.create(name="T1")
 

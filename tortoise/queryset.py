@@ -2569,16 +2569,16 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             if select.alias not in [cls.TORTOISE_APP_FIELD, cls.TORTOISE_MODEL_FIELD]
         ]
 
-    @classmethod
-    def _sort_selects(cls, query: QueryBuilder) -> None:
+    def _reorder_selects(self, query: QueryBuilder) -> None:
         """
-        Sort the selected columns by name. UNION combines columns by position, so every query
-        has to list them in the same order.
+        List the columns in the order of the first query, because UNION combines columns by
+        position. The app and model markers stay at the end.
         """
-        markers = (cls.TORTOISE_APP_FIELD, cls.TORTOISE_MODEL_FIELD)
-        columns = [select for select in query._selects if select.alias not in markers]
-        others = [select for select in query._selects if select.alias in markers]
-        query._selects = sorted(columns, key=lambda select: select.name) + others
+        position = {name: index for index, name in enumerate(self._selects)}
+        query._selects = sorted(
+            query._selects,
+            key=lambda select: position.get(getattr(select, "name", ""), len(position)),
+        )
 
     def _make_query(self) -> None:
         self._union_query = None
@@ -2591,12 +2591,13 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             }
             qs = qs.annotate(**model_annotations)
             qs._make_query()
-            self._sort_selects(qs.query)
             qs.query.wrap_set_operation_queries = False
             if not self._union_query:
                 self._union_query = qs.query
                 self._selects = self._get_selects(qs)
             else:
+                if self._get_selects(qs) != self._selects:
+                    self._reorder_selects(qs.query)
                 if self._get_selects(qs) != self._selects:
                     raise ParamsError("Union queries must have the same select fields")
                 self._union_query = (
