@@ -173,8 +173,10 @@ def contains(field: Term, value: str) -> Criterion:
 
 
 def search(field: Term, value: str) -> Any:
-    # will be override in each executor
-    pass
+    # Will be overridden in each executor
+    raise NotImplementedError(
+        "The search filter operator is not supported by your database backend"
+    )
 
 
 def posix_regex(field: Term, value: str) -> Criterion:

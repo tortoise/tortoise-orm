@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``__search`` now raises ``NotImplementedError`` on databases without full text search support, like SQLite. The filter used to be dropped, so ``filter(...).delete()`` removed every row. (#2549)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
