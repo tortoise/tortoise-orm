@@ -197,6 +197,20 @@ async def test_filter_with_f_expression(db):
 
 
 @pytest.mark.asyncio
+async def test_filter_with_f_expression_column_name_in_joined_table(db):
+    tournament = await Tournament.create(name="same")
+    other = await Tournament.create(name="other")
+    await Event.create(name="same", tournament=tournament)
+    await Event.create(name="different", tournament=other)
+
+    # both tables have a "name" column, so F("name") must be qualified with the tournament table
+    assert await Tournament.filter(events__name=F("name")) == [tournament]
+    assert await Tournament.annotate(
+        matching=Count("events__event_id", _filter=Q(events__name=F("name")))
+    ).order_by("id").values_list("matching", flat=True) == [1, 0]
+
+
+@pytest.mark.asyncio
 async def test_filter_not_with_or(db):
     await Tournament.create(name="0")
     await Tournament.create(name="1")
