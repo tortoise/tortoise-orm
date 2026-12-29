@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import operator
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from copy import copy
 from typing import TYPE_CHECKING, Any, cast
 
@@ -10,6 +10,7 @@ from pypika_tortoise import Table
 from pypika_tortoise.terms import (
     Criterion,
     JSONAttributeCriterion,
+    Node,
     Term,
 )
 
@@ -208,6 +209,15 @@ def _or(left: Criterion, right: Criterion) -> Criterion:
     if left and not right:
         return left
     return left | right
+
+
+def contains_aggregate(term: Term) -> bool:
+    """
+    Whether any part of the term is an aggregate. ``term.is_aggregate`` is false when a term
+    combines aggregates with plain columns, such as a CASE.
+    """
+    nodes: Iterator[Node] = term.nodes_()
+    return any(node.is_aggregate for node in nodes)
 
 
 class QueryModifier:

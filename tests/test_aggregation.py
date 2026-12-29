@@ -468,3 +468,18 @@ def test_decimal_aggregate_of_timedelta_field(value, expected):
     aggregate = Sum("timedelta")
     aggregate.field_object = TimeDeltaFields._meta.fields_map["timedelta"]
     assert aggregate.to_python_value(value) == expected
+
+
+@pytest.mark.asyncio
+async def test_aggregate_filter_without_join_on_update(db):
+    await Tournament.create(name="a")
+    qs = Tournament.annotate(c=Count("id")).filter(c=5)
+    await qs.update(name="z")
+    assert await Tournament.all().values_list("name", flat=True) == ["a"]
+
+
+@pytest.mark.asyncio
+async def test_aggregate_filter_without_join_on_delete(db):
+    await Tournament.create(name="a")
+    await Tournament.annotate(c=Count("id")).filter(c=5).delete()
+    assert await Tournament.all().values_list("name", flat=True) == ["a"]
