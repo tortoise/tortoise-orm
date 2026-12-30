@@ -121,6 +121,18 @@ Configure multiple connections for different databases:
     primary_conn = Tortoise.get_connection("default")
     secondary_conn = Tortoise.get_connection("secondary")
 
+Each app registration has a ``default_connection``, and the models loaded through
+that app use it. To place different models in different databases, use separate
+app registrations or model modules as shown above; do not expect one app's model
+registration to target several connections at once.
+
+If you need independently managed database configurations instead of several
+aliases in one initialization, create a separate ``TortoiseContext``
+for each configuration. Each context owns its connection handler and app registry,
+and closing the context closes its connections. This is useful when different parts
+of an application initialize their own database resources rather than sharing the
+global ``Tortoise`` setup.
+
 Please refer to :ref:`this example<example_two_databases>` for a detailed demonstration.
 
 Closing Connections
