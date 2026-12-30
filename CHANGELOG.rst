@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``add()``, ``remove()`` and ``clear()`` of a many-to-many relation now use the router's ``db_for_write`` connection, like other writes. They used to change the default connection of the related model.
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
