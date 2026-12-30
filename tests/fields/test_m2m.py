@@ -1,7 +1,7 @@
 import pytest
 
 from tests import testmodels
-from tortoise.exceptions import OperationalError
+from tortoise.exceptions import ConfigurationError, FieldError, OperationalError
 from tortoise.fields import ManyToManyField
 
 
@@ -127,6 +127,74 @@ async def test__add_uninstantiated(db):
     two = await testmodels.M2MTwo.create(name="Two")
     with pytest.raises(OperationalError, match=r"You should first call .save\(\) on <M2MOne>"):
         await two.one.add(one)
+
+
+@pytest.mark.asyncio
+async def test__add__through_defaults(db):
+    """Test setting the other fields of the through model."""
+    club = await testmodels.Club.create(name="Chess")
+    anna, ben, cara = [
+        await testmodels.ClubMember.create(name=name) for name in ("Anna", "Ben", "Cara")
+    ]
+    await club.members.add(
+        anna,
+        ben,
+        through_defaults={"role": "player", "settings": {"news": True}, "invited_by": cara},
+    )
+
+    assert set(await club.members) == {anna, ben}
+    memberships = await testmodels.ClubMembership.all()
+    assert {membership.member_id for membership in memberships} == {anna.pk, ben.pk}
+    for membership in memberships:
+        assert membership.club_id == club.pk
+        assert membership.role == "player"
+        assert membership.settings == {"news": True}
+        assert membership.invited_by_id == cara.pk
+        assert membership.joined_at is not None
+
+
+@pytest.mark.asyncio
+async def test__add__through_defaults__reverse(db):
+    """Test through_defaults on the reverse side of the relation."""
+    club = await testmodels.Club.create(name="Chess")
+    anna = await testmodels.ClubMember.create(name="Anna")
+    await anna.clubs.add(club, through_defaults={"role": "coach"})
+
+    membership = await testmodels.ClubMembership.get(club=club, member=anna)
+    assert membership.role == "coach"
+
+
+@pytest.mark.asyncio
+async def test__add__through_defaults__existing(db):
+    """Test that relations that already exist are not changed."""
+    club = await testmodels.Club.create(name="Chess")
+    anna = await testmodels.ClubMember.create(name="Anna")
+    ben = await testmodels.ClubMember.create(name="Ben")
+    await club.members.add(anna, through_defaults={"role": "coach"})
+    await club.members.add(anna, ben, ben, through_defaults={"role": "player"})
+
+    roles = await testmodels.ClubMembership.all().values_list("member__name", "role")
+    assert sorted(roles) == [("Anna", "coach"), ("Ben", "player")]
+
+
+@pytest.mark.parametrize("key", ["unknown", "club", "club_id", "member", "member_id", "clubs"])
+@pytest.mark.asyncio
+async def test__add__through_defaults__invalid_key(db, key):
+    """Test that unknown fields and the keys of the relation are rejected."""
+    club = await testmodels.Club.create(name="Chess")
+    anna = await testmodels.ClubMember.create(name="Anna")
+    with pytest.raises(FieldError, match=f"Invalid through_defaults for .*: {key}$"):
+        await club.members.add(anna, through_defaults={"role": "player", key: 1})
+    assert await club.members == []
+
+
+@pytest.mark.asyncio
+async def test__add__through_defaults__no_model(db):
+    """Test that through_defaults needs a model for the through table."""
+    one = await testmodels.M2MOne.create(name="One")
+    two = await testmodels.M2MTwo.create(name="Two")
+    with pytest.raises(ConfigurationError, match="through_defaults needs a model"):
+        await one.two.add(two, through_defaults={"role": "player"})
 
 
 @pytest.mark.asyncio
