@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- SQLite migrations no longer fail when a semicolon is inside a string, a comment or a trigger, for example in a field ``description`` or in ``RunSQL``.
+- ``__search`` now raises ``NotImplementedError`` on databases without full text search support, like SQLite. The filter used to be dropped, so ``filter(...).delete()`` removed every row. (#2549)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
@@ -24,6 +24,7 @@ Fixed
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
+- SQLite migrations no longer fail when a semicolon is inside a string, a comment or a trigger, for example in a field ``description`` or in ``RunSQL``.
 - ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
 - ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
 - ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
