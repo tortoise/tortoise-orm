@@ -35,6 +35,7 @@ from tortoise.migrations.operations import (
     RemoveConstraint,
     RemoveField,
     RenameModel,
+    RunSQL,
 )
 from tortoise.migrations.schema_generator.state import State, StateApps
 
@@ -624,6 +625,40 @@ async def test_sqlite_null_to_required_fills_in_default(db_isolated, field_class
         "SELECT value, typeof(value) AS type FROM test_order ORDER BY id"
     )
     assert old_row == new_row
+
+
+@pytest.mark.asyncio
+async def test_sqlite_semicolon_inside_statement(db_isolated):
+    """A semicolon in a description, a string or a trigger does not split the statement."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Only the SQLite schema editor splits the SQL into statements")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps(default_connections={"models": "models"}))
+
+    create_op = CreateModel(
+        name="Order",
+        fields=[
+            ("id", IntField(primary_key=True)),
+            ("status", CharField(max_length=20, db_index=True, description="new; paid or sent")),
+        ],
+        options={"table": "test_order", "table_description": "Orders; one row each"},
+    )
+    await create_op.run("models", state, dry_run=False, state_editor=editor)
+    run_sql_op = RunSQL(
+        """
+        CREATE TRIGGER mark_new AFTER INSERT ON test_order BEGIN
+            UPDATE test_order SET status = 'new; ' || status WHERE id = NEW.id;
+        END;
+        -- the first order; it has no customer
+        INSERT INTO test_order (status) VALUES ('it''s paid; sent');
+        INSERT INTO test_order (status) VALUES ('sent')
+        """
+    )
+    await run_sql_op.run("models", state, dry_run=False, state_editor=editor)
+
+    rows = await conn.execute_query_dict("SELECT status FROM test_order ORDER BY id")
+    assert [row["status"] for row in rows] == ["new; it's paid; sent", "new; sent"]
 
 
 # ---------------------------------------------------------------------------
