@@ -9,7 +9,7 @@ from tortoise.contrib import test
 from tortoise.contrib.test.condition import In, NotEQ
 from tortoise.exceptions import FieldError
 from tortoise.expressions import Case, Function, Q, When
-from tortoise.functions import Length, Trim
+from tortoise.functions import Length, Trim, Upper
 
 
 @pytest.mark.asyncio
@@ -312,3 +312,45 @@ async def test_order_by_annotation_not_in_values_list(db):
         .values_list("name")
     )
     assert tournaments == [("1",), ("2",), ("3",)]
+
+
+@pytest.mark.asyncio
+async def test_values_alias_does_not_change_queryset(db):
+    await Tournament.create(name="abc")
+
+    queryset = Tournament.annotate(upper=Upper("name"))
+    assert await queryset.values(name="upper") == [{"name": "ABC"}]
+    assert await queryset.values("name") == [{"name": "abc"}]
+
+
+@pytest.mark.asyncio
+async def test_values_list_does_not_change_queryset(db):
+    await Tournament.create(name="abc")
+
+    queryset = Tournament.annotate(upper=Upper("name"))
+    before = await queryset.values_list()
+    assert await queryset.values_list("upper") == [("ABC",)]
+    assert await queryset.values_list() == before
+
+
+@pytest.mark.asyncio
+async def test_values_annotation_with_field_name_as_alias(db):
+    await Tournament.create(name="abc")
+
+    queryset = Tournament.annotate(upper=Upper("name"))
+    expected = [{"name": "ABC", "original": "abc"}]
+    assert await queryset.values(original="name", name="upper") == expected
+    assert await queryset.values(name="upper", original="name") == expected
+
+
+@pytest.mark.asyncio
+async def test_values_field_with_annotation_name_as_alias(db):
+    await Tournament.create(name="b", desc="x")
+    await Tournament.create(name="a", desc="y")
+
+    queryset = Tournament.annotate(upper=Upper("name")).order_by("upper")
+    assert await queryset.values(upper="desc") == [{"upper": "y"}, {"upper": "x"}]
+    assert await queryset.values(name="upper", upper="name") == [
+        {"name": "A", "upper": "a"},
+        {"name": "B", "upper": "b"},
+    ]
