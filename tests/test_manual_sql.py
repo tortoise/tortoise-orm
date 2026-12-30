@@ -14,6 +14,16 @@ async def test_simple_insert(db_truncate):
 
 
 @pytest.mark.asyncio
+async def test_insert_row_count(db_truncate):
+    """Test that raw INSERT statements return the number of inserted rows."""
+    conn = connections.get("models")
+    count, rows = await conn.execute_query("INSERT INTO author (name) VALUES ('Foo')")
+    assert (count, len(rows)) == (1, 0)
+    count, rows = await conn.execute_query("INSERT INTO author (name) VALUES ('Bar'), ('Baz')")
+    assert (count, len(rows)) == (2, 0)
+
+
+@pytest.mark.asyncio
 async def test_in_transaction(db_truncate):
     """Test INSERT inside transaction context manager."""
     async with in_transaction() as conn:
