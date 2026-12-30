@@ -30,6 +30,7 @@ from tortoise.expressions import (
     ResolveContext,
     ResolveResult,
     Value,
+    bind_subquery,
 )
 from tortoise.fields.base import DatabaseDefault
 from tortoise.fields.relational import (
@@ -304,17 +305,16 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 else:
                     # The annotation is not in SELECT, resolve it
                     annotation = annotations[field_name]
+                    context = ResolveContext(
+                        model=self.model,
+                        table=table,
+                        annotations=annotations,
+                        custom_filters={},
+                    )
                     if isinstance(annotation, Term):
-                        term = annotation
+                        term = bind_subquery(annotation, context)
                     else:
-                        term = annotation.resolve(
-                            ResolveContext(
-                                model=self.model,
-                                table=table,
-                                annotations=annotations,
-                                custom_filters={},
-                            )
-                        ).term
+                        term = annotation.resolve(context).term
                 self.query = self.query.orderby(term, order=ordering[1])
             else:
                 field_object = model._meta.fields_map.get(field_name)
@@ -336,19 +336,18 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         if not self._annotations:
             return False
 
+        context = ResolveContext(
+            model=self.model,
+            table=self.model._meta.basetable,
+            annotations=self._annotations,
+            custom_filters=self._custom_filters,
+        )
         annotation_info: dict[str, ResolveResult] = {}
         for key, annotation in self._annotations.items():
             if isinstance(annotation, Term):
-                annotation_info[key] = ResolveResult(term=annotation)
+                annotation_info[key] = ResolveResult(term=bind_subquery(annotation, context))
             else:
-                annotation_info[key] = annotation.resolve(
-                    ResolveContext(
-                        model=self.model,
-                        table=self.model._meta.basetable,
-                        annotations=self._annotations,
-                        custom_filters=self._custom_filters,
-                    )
-                )
+                annotation_info[key] = annotation.resolve(context)
 
         for key, info in annotation_info.items():
             for join in info.joins:

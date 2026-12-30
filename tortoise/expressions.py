@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import operator
+from contextvars import ContextVar
+from copy import copy
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from enum import Enum
@@ -10,6 +12,7 @@ from pypika_tortoise import Case as PypikaCase
 from pypika_tortoise import Field as PypikaField
 from pypika_tortoise import SqlContext, Table
 from pypika_tortoise.functions import AggregateFunction, DistinctOptionFunction
+from pypika_tortoise.queries import QueryBuilder
 from pypika_tortoise.terms import ArithmeticExpression, Criterion, Term, ValueWrapper
 from pypika_tortoise.terms import Function as PypikaFunction
 from pypika_tortoise.utils import format_alias_sql
@@ -151,7 +154,7 @@ class F(Expression):
             # reference to another annotation, e.g. M.annotate(f1=...).annotate(f2=F("f1")).values('field')
             annotation = resolve_context.annotations[self.name]
             if isinstance(annotation, Term):
-                term = annotation
+                term = bind_subquery(annotation, resolve_context)
             else:
                 term = annotation.resolve(resolve_context).term
         else:
@@ -220,20 +223,122 @@ class F(Expression):
         return self._combine(other, Connector.pow, True)
 
 
+class _QueryScope:
+    """
+    The query that surrounds a subquery.
+
+    ``table`` changes when the query itself is a subquery that needs an alias, so it has to be read
+    when the SQL is generated.
+    """
+
+    __slots__ = ("depth", "has_outer_refs", "model", "outer", "table")
+
+    def __init__(self, model: type[Model], table: Table, outer: _QueryScope | None = None) -> None:
+        self.model = model
+        self.table = table
+        self.outer = outer
+        self.depth: int = outer.depth + 1 if outer else 0
+        self.has_outer_refs = False
+
+
+# The subquery that is being built
+_current_scope: ContextVar[_QueryScope | None] = ContextVar("current_scope", default=None)
+
+
+class _OuterField(PypikaField):
+    """A column of the query that surrounds a subquery."""
+
+    def __init__(self, name: str, scope: _QueryScope) -> None:
+        super().__init__(name)
+        self.scope = scope
+
+    def get_sql(self, ctx: SqlContext) -> str:
+        return self.scope.table[self.name].get_sql(ctx.copy(with_namespace=True))
+
+
+class OuterRef(F):
+    """
+    Reference to a field of the query that surrounds a :class:`Subquery`. It can be used in the
+    queryset of the subquery wherever ``F()`` can be used.
+
+    :param name: The name of a field of the outer model. Related fields and annotations are not
+        supported.
+    """
+
+    def resolve(self, resolve_context: ResolveContext) -> ResolveResult:
+        scope = _current_scope.get()
+        if scope is None or scope.outer is None:
+            raise FieldError(f'OuterRef("{self.name}") can only be used in a Subquery')
+        meta = scope.outer.model._meta
+        name = meta.pk_attr if self.name == "pk" else self.name
+        if name not in meta.fields_db_projection:
+            raise FieldError(
+                f"There is no non-virtual field {name} on Model {scope.outer.model.__name__}"
+            )
+        scope.has_outer_refs = True
+        output_field = meta.fields_map[name]
+        term: Term = _OuterField(meta.fields_db_projection[name], scope.outer)
+        if func := output_field.get_for_dialect(meta.db.capabilities.dialect, "function_cast"):
+            term = func(output_field, term)
+        return ResolveResult(term=term, output_field=output_field)
+
+
 class Subquery(Term):
+    """
+    Use the result of a query as a value in another query.
+
+    :param query: A queryset that selects one column with ``values()`` or ``values_list()``. It can
+        refer to fields of the outer query with :class:`OuterRef`.
+    """
+
     def __init__(self, query: AwaitableQuery) -> None:
         super().__init__()
         self.query = query
+        self._outer_scope: _QueryScope | None = None
+
+    def _bind(self, resolve_context: ResolveContext) -> Subquery:
+        """Return a copy that knows the outer query, which ``resolve_context`` belongs to."""
+        if self._outer_scope is not None:
+            return self
+        bound = copy(self)
+        bound._outer_scope = _current_scope.get() or _QueryScope(
+            resolve_context.model, resolve_context.table
+        )
+        return bound
+
+    def _build_query(self) -> QueryBuilder:
+        self.query._choose_db_if_not_chosen()
+        model = self.query.model
+        scope = _QueryScope(model, model._meta.basetable, self._outer_scope)
+        token = _current_scope.set(scope)
+        try:
+            self.query._make_query()
+        finally:
+            _current_scope.reset(token)
+        query = self.query.query
+        if scope.outer is not None and scope.has_outer_refs:
+            if not isinstance(query, QueryBuilder):
+                raise FieldError("OuterRef can not be used in a union")
+            # A table of the same name would hide the one of the outer query
+            outer_table = scope.outer.model._meta.basetable
+            tables = (*query._from, *(join.item for join in query._joins))
+            if any(outer_table == table for table in tables):
+                alias = outer_table.as_(f"_subquery{scope.depth}")
+                query = query.replace_table(outer_table, alias)
+                if scope.table == outer_table:
+                    scope.table = alias
+        return query
 
     def get_sql(self, ctx: SqlContext) -> str:
-        self.query._choose_db_if_not_chosen()
-        self.query._make_query()
-        return self.query.query.get_sql(ctx)
+        return self._build_query().get_sql(ctx.copy(subquery=True))
 
     def as_(self, alias: str) -> Selectable:  # type: ignore[override]
-        self.query._choose_db_if_not_chosen()
-        self.query._make_query()
-        return self.query.query.as_(alias)
+        return self._build_query().as_(alias)
+
+
+def bind_subquery(term: Any, resolve_context: ResolveContext) -> Any:
+    """Tell a :class:`Subquery` which query it is a part of. Other values are returned unchanged."""
+    return term._bind(resolve_context) if isinstance(term, Subquery) else term
 
 
 class RawSQL(Term):
@@ -358,7 +463,7 @@ class Q:
         having_info = resolve_context.custom_filters[key]
         annotation = resolve_context.annotations[having_info["field"]]
         if isinstance(annotation, Term):
-            annotation_info = ResolveResult(term=annotation)
+            annotation_info = ResolveResult(term=bind_subquery(annotation, resolve_context))
         else:
             annotation_info = annotation.resolve(resolve_context)
 
@@ -489,7 +594,7 @@ class Q:
         if isinstance(filter_value, Expression):
             filter_value = filter_value.resolve(resolve_context).term
 
-        return filter_key, filter_value
+        return filter_key, bind_subquery(filter_value, resolve_context)
 
     def _resolve_kwargs(self, resolve_context: ResolveContext) -> QueryModifier:
         modifier = QueryModifier()
@@ -584,7 +689,7 @@ class Function(Expression):
         if isinstance(value, Expression):
             return value.resolve(resolve_context)
         if isinstance(value, Term):
-            return ResolveResult(term=value)
+            return ResolveResult(term=bind_subquery(value, resolve_context))
         if isinstance(value, str) and treat_str_as_field:
             return self._resolve_nested_field(resolve_context, value)
         return ResolveResult(term=value)
@@ -741,7 +846,7 @@ class When(Expression):
                 joins = list(dict.fromkeys(joins + then_joins))
             then = resolve_result.term
         else:
-            then = cast(Term, Term.wrap_constant(self.then))
+            then = cast(Term, Term.wrap_constant(bind_subquery(self.then, resolve_context)))
 
         return ResolveResult(term=_WhenThen(modifier.where_criterion, then), joins=joins)
 
@@ -778,6 +883,6 @@ class Case(Expression):
             joins += default_result.joins
             case = case.else_(default_result.term)
         else:
-            case = case.else_(Term.wrap_constant(self.default))
+            case = case.else_(Term.wrap_constant(bind_subquery(self.default, resolve_context)))
 
         return ResolveResult(term=case, joins=list(dict.fromkeys(joins)))

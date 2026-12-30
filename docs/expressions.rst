@@ -109,6 +109,23 @@ Subquery expressions can be utilized in both ``filter()`` and ``annotate()`` ope
     await Tournament.annotate(ids=Subquery(Tournament.all().limit(1).values("id"))).values("ids", "id")
     await Tournament.filter(pk=Subquery(Tournament.filter(pk=t1.pk).values("id"))).first()
 
+``OuterRef`` refers to a field of the outer query, so the subquery is evaluated for each of its rows. This
+gets the name of the latest event of every tournament, and all events that have the highest ``rating`` in
+their tournament:
+
+.. code-block:: python3
+
+    from tortoise.expressions import OuterRef, Subquery
+    from tortoise.functions import Max
+
+    latest = Event.filter(tournament_id=OuterRef("id")).order_by("-modified").limit(1)
+    await Tournament.annotate(latest_event=Subquery(latest.values("name")))
+
+    best = Event.filter(tournament_id=OuterRef("tournament_id")).annotate(best=Max("rating"))
+    await Event.filter(rating=Subquery(best.values("best")))
+
+``OuterRef`` accepts the fields of the outer model, but not annotations or fields of related models.
+
 RawSQL
 ======
 
