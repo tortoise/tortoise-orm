@@ -360,6 +360,53 @@ async def test_remove_field(db_isolated):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_article', dialect)}")
 
 
+@pytest.mark.asyncio
+async def test_historical_models_write_their_own_columns(db_isolated):
+    """Models of one table from different migration states don't share cached SQL."""
+    conn = db_isolated.db()
+    dialect = conn.capabilities.dialect
+    editor = _get_schema_editor(conn)
+
+    create_op = CreateModel(
+        name="Person",
+        fields=[
+            ("id", IntField(primary_key=True)),
+            ("name", CharField(max_length=100)),
+        ],
+        options={"table": "test_person"},
+    )
+    state = State(
+        models={},
+        apps=StateApps({"models": "models"}, connections=db_isolated.connections),
+    )
+
+    try:
+        await create_op.run("models", state, dry_run=False, state_editor=editor)
+        old_model = state.apps.get_model("models.Person")
+        old = await old_model.create(name="old")
+        await old.save(update_fields=["name"])
+
+        add_op = AddField(
+            model_name="Person", name="email", field=CharField(max_length=100, null=True)
+        )
+        await add_op.run("models", state, dry_run=False, state_editor=editor)
+        new_model = state.apps.get_model("models.Person")
+        await new_model.create(name="created", email="created@example.com")
+        await new_model.bulk_create([new_model(name="bulk", email="bulk@example.com")])
+        new = await new_model.get(name="old")
+        new.email = "old@example.com"
+        await new.save()
+
+        assert await new_model.all().order_by("id").values_list("name", "email") == [
+            ("old", "old@example.com"),
+            ("created", "created@example.com"),
+            ("bulk", "bulk@example.com"),
+        ]
+    finally:
+        with contextlib.suppress(Exception):
+            await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_person', dialect)}")
+
+
 @pytest.mark.filterwarnings("ignore:Unknown table:Warning:aiomysql\\.cursors")
 @pytest.mark.asyncio
 async def test_rename_model(db_isolated):

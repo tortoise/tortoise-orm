@@ -6,6 +6,7 @@ import decimal
 from collections.abc import Callable, Iterable, Sequence
 from copy import copy
 from typing import TYPE_CHECKING, Any, cast
+from weakref import WeakKeyDictionary
 
 from pypika_tortoise.queries import QueryBuilder, Table
 from pypika_tortoise.terms import Parameter
@@ -27,10 +28,15 @@ if TYPE_CHECKING:  # pragma: nocoverage
     from tortoise.query_utils import Prefetch
     from tortoise.queryset import QuerySet
 
-EXECUTOR_CACHE: dict[
-    tuple[str, str | None, str],
-    tuple[list, str, list, str, str, dict[str, str]],
-] = {}
+# The cached SQL depends on the fields of the model, and several models can use one table,
+# like the historical models in migrations. Weak keys let those be garbage collected.
+EXECUTOR_CACHE: WeakKeyDictionary[
+    type[Model],
+    dict[
+        tuple[type[BaseExecutor], str, str | None, str],
+        tuple[list, str, list, str, str, dict[str, str]],
+    ],
+] = WeakKeyDictionary()
 
 CHUNK_SIZE = 2000
 
@@ -61,8 +67,14 @@ class BaseExecutor:
         # EXECUTOR_CACHE), as different queries can truncate distinct aliases
         # into the same hash/counter keys.
         self.related_alias_map = related_alias_map
-        key = (self.db.connection_name, self.model._meta.schema, self.model._meta.db_table)
-        if key not in EXECUTOR_CACHE:
+        cache = EXECUTOR_CACHE.setdefault(self.model, {})
+        key = (
+            type(self),
+            self.db.connection_name,
+            self.model._meta.schema,
+            self.model._meta.db_table,
+        )
+        if key not in cache:
             self.regular_columns, columns = self._prepare_insert_columns()
             self.insert_query = str(self._prepare_insert_statement(columns))
             self.regular_columns_all = self.regular_columns
@@ -76,13 +88,14 @@ class BaseExecutor:
                 )
 
             table = self.model._meta.basetable
-            basequery = cast(QueryBuilder, self.model._meta.basequery)
             self.delete_query = str(
-                basequery.where(table[self.model._meta.db_pk_column] == self.parameter(0)).delete()
+                self.db.query_class.from_(table)
+                .where(table[self.model._meta.db_pk_column] == self.parameter(0))
+                .delete()
             )
             self.update_cache: dict[str, str] = {}
 
-            EXECUTOR_CACHE[key] = (
+            cache[key] = (
                 self.regular_columns,
                 self.insert_query,
                 self.regular_columns_all,
@@ -99,7 +112,7 @@ class BaseExecutor:
                 self.insert_query_all,
                 self.delete_query,
                 self.update_cache,
-            ) = EXECUTOR_CACHE[key]
+            ) = cache[key]
 
     async def execute_explain(
         self, sql: str, output_fmt: str | None = None, **options: bool
