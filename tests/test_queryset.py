@@ -11,6 +11,7 @@ from tests.testmodels import (
     MinRelation,
     Node,
     Reporter,
+    SourceFields,
     Team,
     Tournament,
     Tree,
@@ -1234,6 +1235,24 @@ async def test_union_order_by(db, orderings, expected_instances):
     assert result == expected
 
 
+@pytest.mark.parametrize(
+    "ordering,expected",
+    [("chars", ["A", "B"]), ("-chars", ["B", "A"]), ("some_chars_table", ["A", "B"])],
+)
+@pytest.mark.asyncio
+async def test_union_order_by_source_field(db, ordering, expected):
+    await SourceFields.create(chars="B")
+    await SourceFields.create(chars="A")
+    left = SourceFields.filter(chars="B")
+    right = SourceFields.filter(chars="A")
+
+    rows = await left.union(right).order_by(ordering)
+    assert [row.chars for row in rows] == expected
+
+    rows = await left.only("chars").union(right.only("chars"), all=True).order_by(ordering)
+    assert [row.chars for row in rows] == expected
+
+
 @pytest.mark.asyncio
 async def test_union_order_by_multiple_fields(db):
     t1 = await Tournament.create(name="C")
@@ -1377,6 +1396,10 @@ async def test_union_order_by_field_not_in_select_raises(db):
     qs = qs1.union(qs2)
     with pytest.raises(ParamsError, match="Order by field must be in the select list"):
         await qs.order_by("desc")
+
+    partial = SourceFields.all().only("eyedee")
+    with pytest.raises(ParamsError, match="Order by field must be in the select list"):
+        await partial.union(partial).order_by("chars")
 
 
 @pytest.mark.asyncio
