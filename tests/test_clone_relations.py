@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
 from tests.testmodels import Address, Event, Team, Tournament
@@ -57,6 +59,14 @@ async def test_clone_has_its_own_reverse_foreign_key(db):
 async def test_clone_has_its_own_reverse_one_to_one(db):
     tournament = await Tournament.create(name="Cup")
     event = await Event.create(name="Final", tournament=tournament)
+    if TYPE_CHECKING:
+        from tortoise import fields
+
+        class EventWithAddress(Event):
+            address: fields.BackwardOneToOneRelation["Address"]
+
+        event = cast(EventWithAddress, event)
+
     await Address.create(city="Kochi", street="MG Road", event=event)
     await event.fetch_related("address")
 

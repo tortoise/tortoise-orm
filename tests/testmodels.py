@@ -126,8 +126,6 @@ class Event(Model):
     token = fields.TextField(default=generate_token)
     alias = fields.IntField(null=True)
 
-    address: fields.BackwardOneToOneRelation["Address"]
-
     class Meta:
         ordering = ["name"]
 
