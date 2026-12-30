@@ -238,7 +238,7 @@ New Patterns
     from tortoise import Tortoise
     from tortoise.connection import get_connections
 
-    async def run(coro):
+    async def run_and_close_connections(coro):
         try:
             return await coro
         finally:
@@ -251,8 +251,8 @@ New Patterns
 
     # Re-enter context for subsequent runs
     with ctx:
-        asyncio.run(run(Tortoise.generate_schemas()))
-        asyncio.run(run(User.create(name="test")))
+        asyncio.run(run_and_close_connections(Tortoise.generate_schemas()))
+        asyncio.run(run_and_close_connections(User.create(name="test")))
 
 **Option 3: Explicit Context Manager**
 
@@ -262,7 +262,7 @@ New Patterns
     from tortoise.connection import get_connections
     from tortoise.context import TortoiseContext
 
-    async def run(coro):
+    async def run_and_close_connections(coro):
         try:
             return await coro
         finally:
@@ -272,8 +272,8 @@ New Patterns
     # Use a database file: a ":memory:" database is lost when its connection closes
     with TortoiseContext() as ctx:
         asyncio.run(ctx.init(db_url="sqlite://db.sqlite3", modules={"models": ["__main__"]}))
-        asyncio.run(run(ctx.generate_schemas()))
-        asyncio.run(run(User.create(name="test")))
+        asyncio.run(run_and_close_connections(ctx.generate_schemas()))
+        asyncio.run(run_and_close_connections(User.create(name="test")))
 
 Using ``TortoiseContext`` Directly
 ==================================
