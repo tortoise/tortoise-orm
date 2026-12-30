@@ -1336,11 +1336,8 @@ class Model(metaclass=ModelMeta):
             raise
 
     @classmethod
-    def _db_queryset(
-        cls, using_db: BaseDBAsyncClient | None = None, for_write: bool = False
-    ) -> QuerySet[Self]:
-        db = using_db or cls._choose_db(for_write)
-        return cls._meta.manager.get_queryset().using_db(db)
+    def _db_queryset(cls, using_db: BaseDBAsyncClient | None = None) -> QuerySet[Self]:
+        return cls._meta.manager.get_queryset().using_db(using_db)
 
     @classmethod
     def select_for_update(
@@ -1357,9 +1354,7 @@ class Model(metaclass=ModelMeta):
         Returns a queryset that will lock rows until the end of the transaction,
         generating a SELECT ... FOR UPDATE SQL statement on supported databases.
         """
-        return cls._db_queryset(using_db, for_write=True).select_for_update(
-            nowait, skip_locked, of, no_key=no_key
-        )
+        return cls._db_queryset(using_db).select_for_update(nowait, skip_locked, of, no_key=no_key)
 
     @classmethod
     async def update_or_create(
@@ -1456,7 +1451,7 @@ class Model(metaclass=ModelMeta):
         :param batch_size: How many objects are created in a single query
         :param using_db: Specific DB connection to use instead of default bound
         """
-        return cls._db_queryset(using_db, for_write=True).bulk_update(objects, fields, batch_size)
+        return cls._db_queryset(using_db).bulk_update(objects, fields, batch_size)
 
     @classmethod
     async def in_bulk(
@@ -1522,7 +1517,7 @@ class Model(metaclass=ModelMeta):
         :raises OperationalError: If a ``db_default`` field has mixed usage across
             instances (some provide a value, others rely on the database default).
         """
-        return cls._db_queryset(using_db, for_write=True).bulk_create(
+        return cls._db_queryset(using_db).bulk_create(
             objects, batch_size, ignore_conflicts, update_fields, on_conflict
         )
 

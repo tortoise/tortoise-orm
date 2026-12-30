@@ -226,12 +226,12 @@ class Subquery(Term):
         self.query = query
 
     def get_sql(self, ctx: SqlContext) -> str:
-        self.query._choose_db_if_not_chosen()
+        self.query._set_current_db()
         self.query._make_query()
         return self.query.query.get_sql(ctx)
 
     def as_(self, alias: str) -> Selectable:  # type: ignore[override]
-        self.query._choose_db_if_not_chosen()
+        self.query._set_current_db()
         self.query._make_query()
         return self.query.query.as_(alias)
 

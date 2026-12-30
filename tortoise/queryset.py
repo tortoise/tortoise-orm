@@ -120,7 +120,10 @@ class QuerySetSingle(Protocol[T_co]):
 
 
 class _ChooseDBMixin(Generic[MODEL]):
+    # Set by using_db()
     _db: BaseDBAsyncClient | None
+    # Chosen again on every run, the query may be inside a transaction next time
+    _current_db: BaseDBAsyncClient
     model: type[MODEL]
 
     def _choose_db(self, for_write: bool = False) -> BaseDBAsyncClient:
@@ -134,15 +137,15 @@ class _ChooseDBMixin(Generic[MODEL]):
         db = router.db_for_write(self.model) if for_write else router.db_for_read(self.model)
         return db or self.model._meta.db
 
-    def _choose_db_if_not_chosen(self, for_write: bool = False) -> None:
-        if self._db is None:
-            self._db = self._choose_db(for_write)
+    def _set_current_db(self, for_write: bool = False) -> None:
+        self._current_db = self._choose_db(for_write)
 
 
 class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
     __slots__ = (
         "_annotations",
         "_capabilities",
+        "_current_db",
         "_custom_filters",
         "_db",
         "_joined_tables",
@@ -365,7 +368,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         :param params_inline: Whether to inline the parameters
         """
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
 
         self._make_query()
         if params_inline:
@@ -1198,11 +1201,11 @@ class QuerySet(AwaitableQuery[MODEL]):
 
         :raises UnSupportedError: If the database does not support the requested format or options.
         """
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
-        return await self._db.executor_class(model=self.model, db=self._db).execute_explain(
-            self.query.get_sql(), output_fmt, **options
-        )
+        return await self._current_db.executor_class(
+            model=self.model, db=self._current_db
+        ).execute_explain(self.query.get_sql(), output_fmt, **options)
 
     def using_db(self, _db: BaseDBAsyncClient | None) -> QuerySet[MODEL]:
         """
@@ -1405,8 +1408,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             self.query = self.query.use_index(*self._use_indexes)
 
     def __await__(self) -> Generator[Any, None, list[MODEL]]:
-        if self._db is None:
-            self._db = self._choose_db(self._select_for_update)  # type: ignore[unreachable]
+        self._set_current_db(self._select_for_update)
         self._make_query()
         return self._execute().__await__()
 
@@ -1415,9 +1417,9 @@ class QuerySet(AwaitableQuery[MODEL]):
             yield val
 
     async def _execute(self) -> list[MODEL]:
-        instance_list = await self._db.executor_class(
+        instance_list = await self._current_db.executor_class(
             model=self.model,
-            db=self._db,
+            db=self._current_db,
             prefetch_map=self._prefetch_map,
             prefetch_queries=self._prefetch_queries,
             select_related_idx=self._select_related_idx,  # type: ignore
@@ -1477,7 +1479,7 @@ class UpdateQuery(AwaitableQuery):
             self.resolve_ordering(self.model, table, self._orderings, self._annotations)
 
         self.resolve_filters()
-        update_query = self._db.query_class.update(table)
+        update_query = self._choose_db(True).query_class.update(table)
         if self.query._joins:
             self.query = update_query.where(self._pk_in_subquery(table))
         else:
@@ -1523,12 +1525,12 @@ class UpdateQuery(AwaitableQuery):
             self.query = self.query.set(db_field, value)
 
     def __await__(self) -> Generator[Any, None, int]:
-        self._choose_db_if_not_chosen(True)
+        self._set_current_db(True)
         self._make_query()
         return self._execute().__await__()
 
     async def _execute(self) -> int:
-        return (await self._db.execute_query(*self.query.get_parameterized_sql()))[0]
+        return (await self._current_db.execute_query(*self.query.get_parameterized_sql()))[0]
 
 
 class DeleteQuery(AwaitableQuery):
@@ -1577,12 +1579,12 @@ class DeleteQuery(AwaitableQuery):
         self.query._delete_from = True
 
     def __await__(self) -> Generator[Any, None, int]:
-        self._choose_db_if_not_chosen(True)
+        self._set_current_db(True)
         self._make_query()
         return self._execute().__await__()
 
     async def _execute(self) -> int:
-        return (await self._db.execute_query(*self.query.get_parameterized_sql()))[0]
+        return (await self._current_db.execute_query(*self.query.get_parameterized_sql()))[0]
 
 
 class ExistsQuery(AwaitableQuery):
@@ -1634,14 +1636,14 @@ class ExistsQuery(AwaitableQuery):
             self.query = self.query.use_index(*self._use_indexes)
 
     def __await__(self) -> Generator[Any, None, bool]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
         return self._execute().__await__()
 
     async def _execute(self) -> bool:
         if self._limit == 0:
             return False
-        result, _ = await self._db.execute_query(*self.query.get_parameterized_sql())
+        result, _ = await self._current_db.execute_query(*self.query.get_parameterized_sql())
         return bool(result)
 
 
@@ -1683,7 +1685,8 @@ class ContainsQuery(ExistsQuery):
         self._apply_index_hints()
         alias = "_t"
         self.query = (
-            self._db.query_class.from_(self.query.as_(alias))
+            self._choose_db()
+            .query_class.from_(self.query.as_(alias))
             .select(ValueWrapper(1, allow_parametrize=False))
             .where(Table(alias)[pk_column].eq(pk_value))
         )
@@ -1750,12 +1753,12 @@ class CountQuery(AwaitableQuery):
             self.query = self.query.use_index(*self._use_indexes)
 
     def __await__(self) -> Generator[Any, None, int]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
         return self._execute().__await__()
 
     async def _execute(self) -> int:
-        _, result = await self._db.execute_query(*self.query.get_parameterized_sql())
+        _, result = await self._current_db.execute_query(*self.query.get_parameterized_sql())
         if not result:
             return 0
         # COUNT(*) ignores LIMIT/OFFSET, so the offset is applied here. Clamp at
@@ -2004,7 +2007,7 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
     def __await__(self: ValuesListQuery[Literal[True], bool]) -> Generator[Any, None, Any]: ...
 
     def __await__(self) -> Generator[Any, None, list[Any] | tuple[Any, ...]]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
         return self._execute().__await__()  # pylint: disable=E1101
 
@@ -2013,7 +2016,7 @@ class ValuesListQuery(FieldSelectQuery, Generic[SINGLE, FLAT]):
             yield val
 
     async def _execute(self) -> list[Any] | tuple:
-        _, result = await self._db.execute_query(*self.query.get_parameterized_sql())
+        _, result = await self._current_db.execute_query(*self.query.get_parameterized_sql())
         columns = [
             (key, self.resolve_to_python_value(self.model, name))
             for key, name in self.fields.items()
@@ -2134,7 +2137,7 @@ class ValuesQuery(FieldSelectQuery, Generic[SINGLE]):
     def __await__(
         self,
     ) -> Generator[Any, None, list[dict[str, Any]] | dict[str, Any]]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
         return self._execute().__await__()  # pylint: disable=E1101
 
@@ -2143,7 +2146,7 @@ class ValuesQuery(FieldSelectQuery, Generic[SINGLE]):
             yield val
 
     async def _execute(self) -> list[dict] | dict:
-        result = await self._db.execute_query_dict(*self.query.get_parameterized_sql())
+        result = await self._current_db.execute_query_dict(*self.query.get_parameterized_sql())
         columns = [
             val
             for val in [
@@ -2178,14 +2181,14 @@ class RawSQLQuery(AwaitableQuery):
         self._db = db
 
     async def _execute(self) -> Any:
-        instance_list = await self._db.executor_class(
+        instance_list = await self._current_db.executor_class(
             model=self.model,
-            db=self._db,
-        ).execute_select(RawSQL(self._sql).get_sql(self._db.query_class.SQL_CONTEXT), [])
+            db=self._current_db,
+        ).execute_select(RawSQL(self._sql).get_sql(self._current_db.query_class.SQL_CONTEXT), [])
         return instance_list
 
     def __await__(self) -> Generator[Any, None, list[MODEL]]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         return self._execute().__await__()
 
 
@@ -2230,6 +2233,7 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         model_pk_field = self.model._meta.fields_map[pk_attr]
         source_pk_attr = model_pk_field.source_field or pk_attr
         pk = Field(source_pk_attr)
+        dialect = self._choose_db(True).schema_generator.DIALECT
         for objects_item in chunk(self._objects, self._batch_size):
             query = copy(self.query)
             pk_list = [model_pk_field.to_db_value(obj.pk, None) for obj in objects_item]
@@ -2243,11 +2247,9 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
                         (
                             Cast(
                                 self.query._wrapper_cls(field_value),
-                                field_obj.get_for_dialect(
-                                    self._db.schema_generator.DIALECT, "SQL_TYPE"
-                                ),
+                                field_obj.get_for_dialect(dialect, "SQL_TYPE"),
                             )
-                            if self._db.schema_generator.DIALECT == "postgres"
+                            if dialect == "postgres"
                             else self.query._wrapper_cls(field_value)
                         ),
                     )
@@ -2259,18 +2261,19 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         return [query.get_parameterized_sql() for query in self._queries]
 
     async def _execute_many(self, queries_with_params: list[tuple[str, list[Any]]]) -> int:
+        db = self._current_db
         count = 0
         for sql, values in queries_with_params:
-            count += (await self._db.execute_query(sql, values))[0]
+            count += (await db.execute_query(sql, values))[0]
         return count
 
     def __await__(self) -> Generator[Any, Any, int]:
-        self._choose_db_if_not_chosen(True)
+        self._set_current_db(True)
         queries = self._make_queries()
         return self._execute_many(queries).__await__()
 
     def sql(self, params_inline: bool = False) -> str:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         queries = self._make_queries(params_inline=params_inline)
         return ";".join(sql for sql, _ in queries)
 
@@ -2343,7 +2346,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
     def _build_default_values_sql(self) -> str:
         """Build INSERT SQL for when all columns are omitted."""
         table = self.model._meta.basetable
-        return str(self._db.query_class.into(table).default_values())
+        return str(self._current_db.query_class.into(table).default_values())
 
     def _filter_columns(self, omit_fields: set[str], include_generated: bool = False) -> list[str]:
         """Prepare INSERT columns, filtering out omitted db_default fields."""
@@ -2419,6 +2422,7 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
         effective_columns: list[str],
         effective_columns_all: list[str],
     ) -> None:
+        db = self._current_db
         fields_map = self.model._meta.fields_map
         for instance_chunk in chunk(self._objects, self._batch_size):
             values_lists_all = []
@@ -2451,18 +2455,18 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
                     else:
                         count_default += 1
             if values_lists_all:
-                await self._db.execute_many(insert_sql_all, values_lists_all)
+                await db.execute_many(insert_sql_all, values_lists_all)
             if values_lists:
-                await self._db.execute_many(insert_sql, values_lists)
+                await db.execute_many(insert_sql, values_lists)
             # When all columns are omitted, execute DEFAULT VALUES individually
             for _ in range(count_default_all):
-                await self._db.execute_insert(insert_sql_all, [])
+                await db.execute_insert(insert_sql_all, [])
             for _ in range(count_default):
-                await self._db.execute_insert(insert_sql, [])
+                await db.execute_insert(insert_sql, [])
 
     def __await__(self) -> Generator[Any, None, None]:
-        self._choose_db_if_not_chosen(True)
-        self._executor = self._db.executor_class(model=self.model, db=self._db)
+        self._set_current_db(True)
+        self._executor = self._current_db.executor_class(model=self.model, db=self._current_db)
         self._objects = list(self._objects)  # materialize for multi-pass
 
         omit_fields = self._analyze_db_default_fields(self._executor.regular_columns)
@@ -2477,8 +2481,8 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
         ).__await__()
 
     def sql(self, params_inline: bool = False) -> str:
-        self._choose_db_if_not_chosen()
-        self._executor = self._db.executor_class(model=self.model, db=self._db)
+        self._set_current_db()
+        self._executor = self._current_db.executor_class(model=self.model, db=self._current_db)
         self._objects = list(self._objects)
 
         omit_fields = self._analyze_db_default_fields(self._executor.regular_columns)
@@ -2513,12 +2517,12 @@ class UnionCountQuery(AwaitableQuery):
         )
 
     def __await__(self) -> Generator[Any, None, int]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
         return self._execute().__await__()
 
     async def _execute(self) -> int:
-        _, result = await self._db.execute_query(self.query.get_sql())
+        _, result = await self._current_db.execute_query(self.query.get_sql())
         if not result:
             return 0
         return next(iter(dict(result[0]).values()))
@@ -2527,6 +2531,7 @@ class UnionCountQuery(AwaitableQuery):
 class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
     __slots__ = (
         "_all",
+        "_current_db",
         "_db",
         "_limit",
         "_models",
@@ -2613,7 +2618,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             self._union_query = self._union_query.offset(self._offset)
 
     def __await__(self) -> Generator[Any, None, Sequence[MODEL]]:
-        self._choose_db_if_not_chosen()
+        self._set_current_db()
         self._make_query()
         return self._execute().__await__()
 
@@ -2626,9 +2631,9 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             return []
 
         sql = self._union_query.get_sql(self._qs[0].query.QUERY_CLS.SQL_CONTEXT)
-        instance_list = await self._db.executor_class(  # type: ignore[union-attr]
+        instance_list = await self._current_db.executor_class(
             model=self.model,
-            db=self._db,  # type: ignore[arg-type]
+            db=self._current_db,
         ).execute_union(sql, self.TORTOISE_APP_FIELD, self.TORTOISE_MODEL_FIELD, self._models)
         return instance_list
 
@@ -2713,7 +2718,6 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         """
         Return count of objects in union query.
         """
-        self._choose_db_if_not_chosen()
         union_query_clone = self._clone()
 
         return UnionCountQuery(
