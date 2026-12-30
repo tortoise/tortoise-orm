@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- ``add()``, ``remove()`` and ``clear()`` of a many-to-many relation now use the router's ``db_for_write`` connection, like other writes. They used to change the default connection of the related model.
+- ``__search`` now raises ``NotImplementedError`` on databases without full text search support, like SQLite. The filter used to be dropped, so ``filter(...).delete()`` removed every row. (#2549)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
@@ -48,6 +48,7 @@ Fixed
 - ``JSONContains`` for MySQL now takes ``target``, ``candidate`` and an optional ``path``, like ``JSON_CONTAINS()``. (#2478)
 - ``JSONField`` ``contained_by`` filter on MySQL no longer matches rows that only share some items with the value, or every row for an empty list, and now accepts objects. (#2474)
 - Fixed cross-app dependency handling in ``MigrationGraph.leaf_nodes()``/``root_nodes()`` causing ``app.__latest__``/``app.__first__`` migrations to no-op. (#2307)
+- ``add()``, ``remove()`` and ``clear()`` of a many-to-many relation now use the router's ``db_for_write`` connection, like other writes. They used to change the default connection of the related model.
 
 1.2.0
 -----
