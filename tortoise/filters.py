@@ -18,9 +18,9 @@ if TYPE_CHECKING:  # pragma: nocoverage
     import sys
 
     if sys.version_info >= (3, 11):
-        from typing import NotRequired
+        from typing import Never, NotRequired
     else:
-        from typing_extensions import NotRequired
+        from typing_extensions import Never, NotRequired
 
     from pypika_tortoise.terms import Criterion, Term
 
@@ -172,25 +172,25 @@ def contains(field: Term, value: str) -> Criterion:
     return _like(field, f"%{escape_like(value)}%")
 
 
+def _filter_not_implemented(name: str) -> Never:
+    raise NotImplementedError(
+        f"The {name} filter operator is not supported by your database backend"
+    )
+
+
 def search(field: Term, value: str) -> Any:
     # Will be overridden in each executor
-    raise NotImplementedError(
-        "The search filter operator is not supported by your database backend"
-    )
+    _filter_not_implemented("search")
 
 
 def posix_regex(field: Term, value: str) -> Criterion:
     # Will be overridden in each executor
-    raise NotImplementedError(
-        "The posix_regex filter operator is not supported by your database backend"
-    )
+    _filter_not_implemented("posix_regex")
 
 
 def insensitive_posix_regex(field: Term, value: str) -> Criterion:
     # Will be overridden in each executor
-    raise NotImplementedError(
-        "The insensitive_posix_regex filter operator is not supported by your database backend"
-    )
+    _filter_not_implemented("insensitive_posix_regex")
 
 
 def starts_with(field: Term, value: str) -> Criterion:
@@ -253,32 +253,36 @@ def extract_microsecond_equal(field: Term, value: int) -> Criterion:
     return Extract(DatePart.microsecond, field).eq(value)
 
 
-def json_contains(field: Term, value: str) -> Criterion:
+def _not_implemented() -> Never:
     raise NotImplementedError("must be overridden in each executor")
+
+
+def json_contains(field: Term, value: str) -> Criterion:
+    _not_implemented()
 
 
 def json_contained_by(field: Term, value: str) -> Criterion:
-    raise NotImplementedError("must be overridden in each executor")
+    _not_implemented()
 
 
 def json_filter(field: Term, value: dict) -> Criterion:
-    raise NotImplementedError("must be overridden in each xecutor")
+    _not_implemented()
 
 
 def array_contains(field: Term, value: Any | Sequence[Any]) -> Criterion:
-    raise NotImplementedError("must be overridden in each executor")
+    _not_implemented()
 
 
 def array_contained_by(field: Term, value: Any | Sequence[Any]) -> Criterion:
-    raise NotImplementedError("must be overridden in each executor")
+    _not_implemented()
 
 
 def array_overlap(field: Term, value: Any | Sequence[Any]) -> Criterion:
-    raise NotImplementedError("must be overridden in each executor")
+    _not_implemented()
 
 
 def array_length(field: Term, value: int) -> Criterion:
-    raise NotImplementedError("must be overridden in each executor")
+    _not_implemented()
 
 
 ##############################################################################
