@@ -93,7 +93,7 @@ contrib = [
     # FastAPI support
     "fastapi >=0.115.0",
     "asgi_lifespan",
-    "httpx",
+    "httpx2",
     # Aiohttp support
     "aiohttp",
     # BlackSheep support
@@ -229,7 +229,7 @@ exclude_also = [
 [tool.ruff]
 line-length = 100
 exclude = ["docs/type_globals.py"]
-include = ["tortoise", "tests", "examples", "conftest.py"]
+include = ["tortoise/**/*.py", "tests/**/*.py", "examples/**/*.py", "conftest.py"]
 [tool.ruff.lint]
 ignore = [
     "BLE001", # https://docs.astral.sh/ruff/rules/blind-except/
