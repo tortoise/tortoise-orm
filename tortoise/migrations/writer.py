@@ -103,19 +103,27 @@ class ImportManager:
 
 
 def _resolve_import(value: Any) -> tuple[str, str, bool]:
-    module_name = value.__module__
-    module = importlib.import_module(module_name)
-    for name, obj in module.__dict__.items():
-        if obj is value:
+    owner = getattr(value, "__self__", None)
+    if isinstance(owner, type):
+        # A method bound to a class, such as datetime.now. Methods of built-in classes
+        # have no __module__, and __qualname__ names the class that defines the method
+        # rather than the one it was taken from, so both come from the class.
+        qualname = owner.__qualname__
+        if "<locals>" not in qualname:
+            module_name = owner.__module__
+            return module_name, f"{module_name}.{qualname}.{value.__name__}", True
+    else:
+        module_name = value.__module__
+        module = importlib.import_module(module_name)
+        for name, obj in module.__dict__.items():
+            if obj is value:
+                return module_name, name, False
+        qualname = getattr(value, "__qualname__", "")
+        if qualname and "." in qualname:
+            if "<locals>" not in qualname:
+                return module_name, f"{module_name}.{qualname}", True
+        elif name := getattr(value, "__name__", ""):
             return module_name, name, False
-    qualname = getattr(value, "__qualname__", None)
-    if qualname and "." in qualname:
-        if "<locals>" in qualname:
-            raise ValueError(f"Cannot resolve import for {value!r}")
-        return module_name, f"{module_name}.{qualname}", True
-    name = getattr(value, "__name__", None)
-    if name:
-        return module_name, name, False
     raise ValueError(f"Cannot resolve import for {value!r}")
 
 
