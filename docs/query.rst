@@ -283,7 +283,7 @@ The following lookup types are available:
 - ``endswith`` - if field ends with value
 - ``iendswith`` - case insensitive ``endswith``
 - ``iexact`` - case insensitive equals
-- ``search`` - full text search
+- ``search`` - full text search (PostgreSQL and MySQL only)
 
 For PostgreSQL, ``__search`` uses ``plainto_tsquery`` by default. Text and char fields are
 wrapped in ``to_tsvector``, while ``TSVectorField`` values are queried directly.
