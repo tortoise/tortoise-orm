@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, overload
 
 from pypika_tortoise.queries import Table
 
-from tortoise.exceptions import ConfigurationError, NoValuesFetched, OperationalError
+from tortoise.exceptions import (
+    ConfigurationError,
+    FieldError,
+    NoValuesFetched,
+    OperationalError,
+)
 from tortoise.fields.base import CASCADE, SET_NULL, Field, OnDelete
 
 if TYPE_CHECKING:  # pragma: nocoverage
@@ -182,13 +187,26 @@ class ManyToManyRelation(ReverseRelation[MODEL]):
         self.field = m2m_field
         self.instance = instance
 
-    async def add(self, *instances: MODEL, using_db: BaseDBAsyncClient | None = None) -> None:
+    async def add(
+        self,
+        *instances: MODEL,
+        using_db: BaseDBAsyncClient | None = None,
+        through_defaults: dict[str, Any] | None = None,
+    ) -> None:
         """
         Adds one or more of ``instances`` to the relation.
 
         If it is already added, it will be silently ignored.
 
+        :param using_db: Specific DB connection to use instead of default bound.
+        :param through_defaults: Values for the other fields of the model of the ``through``
+            table. They are used for every relation that is created by this call. Relations that
+            already exist are not changed.
         :raises OperationalError: If Object to add is not saved.
+        :raises ConfigurationError: If ``through_defaults`` is given, but the ``through`` table
+            has no model.
+        :raises FieldError: If ``through_defaults`` has a key that is not a field of the model of
+            the ``through`` table, or is one of the two keys of the relation.
         """
         if not instances:
             return
@@ -221,11 +239,62 @@ class ManyToManyRelation(ReverseRelation[MODEL]):
             for r in already_existing_relations_raw
         }
 
-        if pks_f_to_insert := set(pks_f) - already_existing_forward_pks:
+        pks_f_to_insert = set(pks_f) - already_existing_forward_pks
+        if pks_f_to_insert and through_defaults:
+            pks = {
+                instance.pk
+                for instance, pk_f in zip(instances, pks_f, strict=True)
+                if pk_f in pks_f_to_insert
+            }
+            await self._create_through_objects(pks, through_defaults, db)
+        elif pks_f_to_insert:
             query = db.query_class.into(through_table).columns(forward_field, backward_field)
             for pk_f in pks_f_to_insert:
                 query = query.insert(pk_f, pk_b)
             await db.execute_query(*query.get_parameterized_sql())
+
+    def _get_through_model(self) -> type[Model]:
+        from tortoise import Tortoise
+
+        if Tortoise.apps is not None:
+            for model in Tortoise.apps.get_models_iterable():
+                if (
+                    model._meta.db_table == self.field.through
+                    and model._meta.schema == self.field.through_schema
+                ):
+                    return model
+        raise ConfigurationError(
+            f'through_defaults needs a model for the through table "{self.field.through}"'
+        )
+
+    async def _create_through_objects(
+        self, related_pks: set[Any], through_defaults: dict[str, Any], db: BaseDBAsyncClient
+    ) -> None:
+        through_model = self._get_through_model()
+        meta = through_model._meta
+        backward_name = meta.fields_db_projection_reverse[self.field.backward_key]
+        forward_name = meta.fields_db_projection_reverse[self.field.forward_key]
+
+        allowed = {*meta.fields_db_projection, *meta.fk_fields, *meta.o2o_fields}
+        for name in (backward_name, forward_name):
+            allowed.discard(name)
+            if relation := meta.fields_map[name].reference:
+                allowed.discard(relation.model_field_name)
+        if invalid := through_defaults.keys() - allowed:
+            raise FieldError(
+                f"Invalid through_defaults for model {through_model.__name__}:"
+                f" {', '.join(sorted(invalid))}"
+            )
+
+        await through_model.bulk_create(
+            [
+                through_model(
+                    **through_defaults, **{backward_name: self.instance.pk, forward_name: pk}
+                )
+                for pk in related_pks
+            ],
+            using_db=db,
+        )
 
     async def clear(self, using_db: BaseDBAsyncClient | None = None) -> None:
         """

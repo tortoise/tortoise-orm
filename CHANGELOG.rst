@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- Add ``through_defaults`` to ``ManyToManyRelation.add()``, to set the other fields of a custom ``through`` model. (#692)
+
 Fixed
 ^^^^^
 - Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)

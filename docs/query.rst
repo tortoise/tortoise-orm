@@ -251,6 +251,33 @@ You can use them like this:
 
     await event.participants.add(participant_1, participant_2)
 
+If the ``through`` table has a model with more fields, set them with ``through_defaults``:
+
+.. code-block:: python3
+
+    class Membership(Model):
+        id = fields.IntField(primary_key=True)
+        person = fields.ForeignKeyField("models.Person", related_name="memberships")
+        club = fields.ForeignKeyField("models.Club", related_name="memberships")
+        role = fields.CharField(max_length=20)
+
+        class Meta:
+            table = "membership"
+
+    class Club(Model):
+        id = fields.IntField(primary_key=True)
+        members = fields.ManyToManyField(
+            "models.Person",
+            related_name="clubs",
+            through="membership",
+            forward_key="person_id",
+            backward_key="club_id",
+        )
+
+    await club.members.add(person_1, person_2, through_defaults={"role": "player"})
+
+The values are used for every relation that the call creates. Relations that already exist are not changed.
+
 
 .. _filtering-queries:
 

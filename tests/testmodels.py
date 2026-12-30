@@ -1239,3 +1239,39 @@ class Drink(Model):
     toppings = fields.ManyToManyField(
         Flavor, related_name="topping_drinks", through="drink_topping"
     )
+
+
+class ClubMember(Model):
+    id = fields.UUIDField(primary_key=True)
+    name = fields.CharField(max_length=50)
+
+
+class Club(Model):
+    id = fields.IntField(primary_key=True)
+    name = fields.CharField(max_length=50)
+    members = fields.ManyToManyField(
+        ClubMember,
+        related_name="clubs",
+        through="club_membership",
+        forward_key="member_id",
+        backward_key="club_id",
+    )
+
+
+class ClubMembership(Model):
+    id = fields.IntField(primary_key=True)
+    club: fields.ForeignKeyRelation[Club] = fields.ForeignKeyField(
+        "models.Club", related_name="memberships"
+    )
+    member: fields.ForeignKeyRelation[ClubMember] = fields.ForeignKeyField(
+        "models.ClubMember", related_name="memberships"
+    )
+    invited_by: fields.ForeignKeyNullableRelation[ClubMember] = fields.ForeignKeyField(
+        "models.ClubMember", related_name="invitations", null=True, on_delete=fields.SET_NULL
+    )
+    role = fields.CharField(max_length=20, source_field="member_role")
+    settings: dict = fields.JSONField(default=dict)  # type: ignore
+    joined_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "club_membership"
