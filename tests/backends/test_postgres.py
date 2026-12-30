@@ -14,7 +14,7 @@ from tests.testmodels import Tournament
 from tortoise import Tortoise, connections
 from tortoise.backends.base.config_generator import generate_config
 from tortoise.contrib.test import requireCapability
-from tortoise.exceptions import OperationalError, UnSupportedError
+from tortoise.exceptions import OperationalError, TransactionManagementError, UnSupportedError
 
 
 def _get_db_config():
@@ -147,6 +147,40 @@ async def test_application_name(db_isolated):
     finally:
         if Tortoise._inited:
             await Tortoise._drop_databases()
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT 1 +",  # 42601 syntax_error
+        "SELECT no_such_function()",  # 42883 undefined_function
+        "SELECT 1/0",  # 22012 division_by_zero
+        "SELECT 'abc'::int",  # 22P02 invalid_text_representation
+    ],
+)
+async def test_sql_error_raises_operational_error(db_simple, query):
+    """asyncpg and psycopg both translate syntax (42xxx) and data (22xxx) errors."""
+    with pytest.raises(OperationalError):
+        await connections.get("models").execute_query(query)
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_nul_byte_raises_operational_error(db_simple):
+    """The server rejects the value for asyncpg, psycopg rejects it before sending the query."""
+    with pytest.raises(OperationalError):
+        await Tournament.create(name="a\x00b")
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_transaction_state_error_raises_transaction_management_error(db_simple):
+    """asyncpg and psycopg both translate invalid transaction state (25xxx) errors."""
+    with pytest.raises(TransactionManagementError):
+        # LOCK TABLE outside a transaction block: 25P01 no_active_sql_transaction
+        await connections.get("models").execute_script('LOCK TABLE "tournament"')
 
 
 def _get_query_plan(result: list):
