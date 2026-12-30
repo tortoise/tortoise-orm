@@ -399,6 +399,18 @@ Sometimes it is required to fetch only certain related records. You can achieve 
         Prefetch('events', queryset=Event.filter(name='First'))
     ).first()
 
+A ``limit()``, ``offset()`` or slice of the queryset applies to the related records of each object.
+This fetches the two latest events of every tournament:
+
+.. code-block:: python3
+
+    tournaments = await Tournament.all().prefetch_related(
+        Prefetch('events', queryset=Event.all().order_by('-modified').limit(2))
+    )
+
+Prefetching for several objects this way uses a window function, which SQLite supports since 3.25,
+MySQL since 8.0 and MariaDB since 10.2.
+
 You can view full example here:  :ref:`example_prefetching`
 
 .. autoclass:: tortoise.query_utils.Prefetch
