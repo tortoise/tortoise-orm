@@ -279,7 +279,7 @@ The ``Meta`` class
         :annotation: = None
 
         Specify ``ordering`` to set up default ordering for given model.
-        It should be iterable of strings formatted in same way as ``.order_by(...)`` receives.
+        It should be iterable of values in the same format as ``.order_by(...)`` receives.
         If query is built with ``GROUP_BY`` clause using ``.annotate(...)`` default ordering is not applied.
 
         .. code-block:: python3

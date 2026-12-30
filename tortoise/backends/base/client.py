@@ -88,6 +88,8 @@ class Capabilities:
     :param can_rollback_ddl: Whether the database supports transactional DDL.
         Used to determine if migrations can be run atomically.
     :param support_returning: Indicates that this DB supports INSERT ... RETURNING.
+    :param support_nulls_ordering: Indicates that this DB supports NULLS FIRST and NULLS LAST in
+        ORDER BY. If it doesn't, it has to sort NULL before all other values.
     """
 
     def __init__(
@@ -110,6 +112,7 @@ class Capabilities:
         support_json_attributes: bool = False,
         can_rollback_ddl: bool = False,
         support_returning: bool = False,
+        support_nulls_ordering: bool = True,
     ) -> None:
         super().__setattr__("_mutable", True)
 
@@ -126,6 +129,7 @@ class Capabilities:
         self.support_json_attributes = support_json_attributes
         self.can_rollback_ddl = can_rollback_ddl
         self.support_returning = support_returning
+        self.support_nulls_ordering = support_nulls_ordering
         super().__setattr__("_mutable", False)
 
     def __setattr__(self, attr: str, value: Any) -> None:

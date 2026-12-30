@@ -56,6 +56,7 @@ Added
 - Add ``RunSQL`` serialization support to ``MigrationWriter``, preserving parameterized SQL, reverse statements and atomic settings.
 - Support forward relation ``in`` and ``not_in`` filters with model instances. (#2323)
 - SQLite now persists ``TimeField`` values as ISO-8601 times. (#2297)
+- ``order_by()`` accepts ``F("field").asc()`` and ``F("field").desc()`` with ``nulls_first=True`` or ``nulls_last=True`` to choose where NULL values go, on all databases. (#788)
 - Accept libpq style multi-host PostgreSQL URLs such as ``postgres://user:pass@host1:5432,host2:5433/db`` for ``asyncpg`` and ``psycopg``; ``asyncpg`` used to fail resolving ``host1,host2`` as one name, and ``psycopg`` now also reads ``target_session_attrs``. (#2387)
 - Typed ``**kwargs`` on field constructors via PEP 692 (``Unpack[TypedDict]``), so IDEs and type checkers can autocomplete and validate common field arguments (This only affects type-hint checking results without affecting runtime behavior). (#2256)
 

@@ -18,6 +18,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
         from typing_extensions import Unpack
 
     from tortoise.backends.base.client import BaseDBAsyncClient
+    from tortoise.expressions import OrderBy
     from tortoise.fields.base import ManyToManyFieldKwargs, RelationalFieldKwargs
     from tortoise.models import Model
     from tortoise.queryset import Q, QuerySet
@@ -109,7 +110,7 @@ class ReverseRelation(Generic[MODEL]):
         """
         return self._query
 
-    def order_by(self, *orderings: str) -> QuerySet[MODEL]:
+    def order_by(self, *orderings: str | OrderBy) -> QuerySet[MODEL]:
         """
         Returns a QuerySet related elements in order.
         """

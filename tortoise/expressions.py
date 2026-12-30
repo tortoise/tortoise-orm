@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pypika_tortoise import Case as PypikaCase
 from pypika_tortoise import Field as PypikaField
-from pypika_tortoise import SqlContext, Table
+from pypika_tortoise import Order, SqlContext, Table
 from pypika_tortoise.functions import AggregateFunction, DistinctOptionFunction
 from pypika_tortoise.terms import ArithmeticExpression, Criterion, Term, ValueWrapper
 from pypika_tortoise.terms import Function as PypikaFunction
 from pypika_tortoise.utils import format_alias_sql
 
-from tortoise.exceptions import FieldError, OperationalError
+from tortoise.exceptions import FieldError, OperationalError, ParamsError
 from tortoise.fields.base import Field
 from tortoise.fields.data import JSONField, TimeDeltaField
 from tortoise.fields.relational import RelationalField
@@ -105,6 +105,43 @@ class CombinedExpression(Expression):
         )
 
 
+@dataclass(frozen=True)
+class NullsOrder:
+    """
+    A sort direction that also says where NULL values go.
+
+    :param direction: The direction for all other values.
+    :param nulls_first: Whether NULL values come first or last.
+    """
+
+    direction: Order
+    nulls_first: bool
+
+    @property
+    def value(self) -> str:
+        return f"{self.direction.value} NULLS {'FIRST' if self.nulls_first else 'LAST'}"
+
+
+@dataclass(frozen=True)
+class OrderBy:
+    """
+    An ordering for ``order_by()``, created with ``F("field").asc()`` or ``F("field").desc()``.
+
+    :param field_name: Name of the field, related field or annotation to order by.
+    :param order: The sort direction.
+    """
+
+    field_name: str
+    order: Order | NullsOrder
+
+
+def reverse_order(order: Order | NullsOrder) -> Order | NullsOrder:
+    """Return the opposite of a sort direction, which also moves NULL values to the other end."""
+    if isinstance(order, NullsOrder):
+        return NullsOrder(cast(Order, reverse_order(order.direction)), not order.nulls_first)
+    return Order.desc if order == Order.asc else Order.asc
+
+
 class F(Expression):
     """
     F() can be used to reference a model field, field of a related model, annotation or
@@ -171,6 +208,33 @@ class F(Expression):
                     f"There is no non-virtual field {self.name} on Model {resolve_context.model.__name__}"
                 ) from None
         return ResolveResult(term=term, output_field=output_field, joins=joins)
+
+    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderBy:
+        """
+        Order by this field ascending, for use in ``order_by()``.
+
+        :param nulls_first: Put NULL values first.
+        :param nulls_last: Put NULL values last.
+        :raises ParamsError: If both parameters are set.
+        """
+        return self._order_by(Order.asc, nulls_first, nulls_last)
+
+    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderBy:
+        """
+        Order by this field descending, for use in ``order_by()``.
+
+        :param nulls_first: Put NULL values first.
+        :param nulls_last: Put NULL values last.
+        :raises ParamsError: If both parameters are set.
+        """
+        return self._order_by(Order.desc, nulls_first, nulls_last)
+
+    def _order_by(self, direction: Order, nulls_first: bool, nulls_last: bool) -> OrderBy:
+        if nulls_first and nulls_last:
+            raise ParamsError("nulls_first and nulls_last can't be used together")
+        if nulls_first or nulls_last:
+            return OrderBy(self.name, NullsOrder(direction, nulls_first))
+        return OrderBy(self.name, direction)
 
     def _combine(self, other: Any, connector: Connector, right_hand: bool) -> CombinedExpression:
         if not isinstance(other, Expression):
