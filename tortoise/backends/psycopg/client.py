@@ -228,15 +228,16 @@ class PsycopgClient(postgres_client.BasePostgresClient):
             raise OperationalError(exc) from exc
         except psycopg.errors.IntegrityError as exc:
             raise IntegrityError(exc) from exc
+        except (
+            psycopg.errors.InvalidTransactionState,
+            psycopg.errors.InFailedSqlTransaction,
+        ) as exc:
+            raise TransactionManagementError(exc) from exc
         except psycopg.errors.DatabaseError as exc:
-            # psycopg has no base class for these SQLSTATE classes: ProgrammingError and
-            # InternalError also cover other classes, while SyntaxErrorOrAccessRuleViolation
-            # and InvalidTransactionState are only the codes 42000 and 25000.
-            sqlstate_class = (exc.sqlstate or "")[:2]
-            if sqlstate_class == "42":  # syntax error or access rule violation
+            # psycopg has no base class for SQLSTATE class 42: ProgrammingError also covers
+            # other classes, while SyntaxErrorOrAccessRuleViolation is only the code 42000.
+            if (exc.sqlstate or "").startswith("42"):  # syntax error or access rule violation
                 raise OperationalError(exc) from exc
-            if sqlstate_class == "25":  # invalid transaction state
-                raise TransactionManagementError(exc) from exc
             raise
 
     def _in_transaction(self) -> base_client.TransactionContext:

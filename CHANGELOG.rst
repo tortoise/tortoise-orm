@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- psycopg: SQL errors now raise the same exceptions as with ``asyncpg``. Syntax and data errors (SQLSTATE classes ``42`` and ``22``), such as a syntax error, an unknown function, a division by zero or a value out of range, raise ``OperationalError``, and invalid transaction state errors (class ``25``) raise ``TransactionManagementError``. Most of them used to escape as raw ``psycopg`` exceptions. (#2558)
+- psycopg: SQL errors now raise the same exceptions as with ``asyncpg``. Syntax and data errors (SQLSTATE classes ``42`` and ``22``), such as a syntax error, an unknown function, a division by zero or a value out of range, raise ``OperationalError``. Most of them used to escape as raw ``psycopg`` exceptions. (#2558)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)

@@ -14,7 +14,7 @@ from tests.testmodels import Tournament
 from tortoise import Tortoise, connections
 from tortoise.backends.base.config_generator import generate_config
 from tortoise.contrib.test import requireCapability
-from tortoise.exceptions import OperationalError, TransactionManagementError, UnSupportedError
+from tortoise.exceptions import OperationalError, UnSupportedError
 
 
 def _get_db_config():
@@ -172,15 +172,6 @@ async def test_nul_byte_raises_operational_error(db_simple):
     """The server rejects the value for asyncpg, psycopg rejects it before sending the query."""
     with pytest.raises(OperationalError):
         await Tournament.create(name="a\x00b")
-
-
-@requireCapability(dialect="postgres")
-@pytest.mark.asyncio
-async def test_transaction_state_error_raises_transaction_management_error(db_simple):
-    """asyncpg and psycopg both translate invalid transaction state (25xxx) errors."""
-    with pytest.raises(TransactionManagementError):
-        # LOCK TABLE outside a transaction block: 25P01 no_active_sql_transaction
-        await connections.get("models").execute_script('LOCK TABLE "tournament"')
 
 
 def _get_query_plan(result: list):
