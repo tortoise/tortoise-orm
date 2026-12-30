@@ -989,6 +989,17 @@ async def test_postgres_search(db):
     assert ret.name == name
 
 
+@requireCapability(dialect="sqlite")
+@pytest.mark.asyncio
+async def test_search_unsupported_raises(db):
+    await Tournament.create(name="hello world")
+    with pytest.raises(NotImplementedError, match="search filter operator is not supported"):
+        await Tournament.filter(name__search="other")
+    with pytest.raises(NotImplementedError, match="search filter operator is not supported"):
+        await Tournament.filter(name__search="other").delete()
+    assert await Tournament.all().count() == 1
+
+
 @pytest.mark.asyncio
 async def test_subquery_select(db):
     t1 = await Tournament.create(name="1")
