@@ -71,7 +71,7 @@ Autodetect model changes and create new migration files.
 
     tortoise makemigrations
     tortoise makemigrations --name add_posts_table
-    tortoise makemigrations --empty
+    tortoise makemigrations --empty models
 
 migrate / upgrade
 -----------------

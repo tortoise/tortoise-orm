@@ -55,9 +55,11 @@ Extending index is simply, you just need to inherit the `tortoise.indexes.Index`
             if parser_name:
                 self.extra = f" WITH PARSER {parser_name}"
 
-Differently for `Postgres`, you should inherit `tortoise.contrib.postgres.indexes.PostgresIndex`:
+Differently for `Postgres`, you should inherit `tortoise.contrib.postgres.indexes.PostgreSQLIndex`:
 
 .. code-block:: python3
+
+    from tortoise.contrib.postgres.indexes import PostgreSQLIndex
 
     class BloomIndex(PostgreSQLIndex):
         INDEX_TYPE = "BLOOM"
