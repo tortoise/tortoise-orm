@@ -147,7 +147,9 @@ def _quote_url_userinfo(db_url: str) -> str:
     scheme = db_url[: scheme_end + 3]
     rest = db_url[scheme_end + 3 :]
 
-    at_pos = rest.find("@")
+    # An @ in the path, query or fragment does not introduce userinfo.
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    at_pos = authority.find("@")
     if at_pos == -1:
         return db_url
 
