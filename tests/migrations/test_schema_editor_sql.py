@@ -175,6 +175,47 @@ async def test_add_field_generates_generated_column_sql() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "editor_class, dialect, columns",
+    [
+        (BasePostgresSchemaEditor, "postgres", '("author_id", "kind_col")'),
+        (MySQLSchemaEditor, "mysql", "(`author_id`, `kind_col`)"),
+    ],
+)
+async def test_index_on_fields_uses_column_names(editor_class, dialect, columns) -> None:
+    """Indexes name model fields, which differ from the columns for foreign keys."""
+
+    class Author(Model):
+        id = fields.IntField(primary_key=True)
+
+        class Meta:
+            app = "models"
+
+    class Book(Model):
+        id = fields.IntField(primary_key=True)
+        author: fields.ForeignKeyRelation[Author] = fields.ForeignKeyField("models.Author")
+        kind = fields.IntField(source_field="kind_col")
+
+        class Meta:
+            app = "models"
+            indexes = [Index(fields=("author", "kind"))]
+
+    init_apps(Author, Book)
+    client = FakeClient(dialect, inline_comment=dialect == "mysql")
+    editor = editor_class(client)
+    index = cast(Index, Book._meta.indexes[0])
+
+    await editor.create_model(Book)
+    await editor.add_index(Book, index)
+
+    index_name = editor._index_name_for_model(Book, index)
+    assert len(client.executed) == 2
+    for sql in client.executed:
+        assert columns in sql
+        assert index_name in sql
+
+
+@pytest.mark.asyncio
 async def test_add_index_generates_gin_tsvector_sql() -> None:
     class SearchDocument(Model):
         id = fields.IntField(pk=True)
