@@ -252,3 +252,30 @@ async def test_int_enum_manual_primary_key(db):
             await testmodels.EnumManualPk.create()
     obj = await testmodels.EnumManualPk.create(id=testmodels.Service.database_design)
     assert (await testmodels.EnumManualPk.get(pk=obj.pk)).pk is testmodels.Service.database_design
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "lookup",
+    ["contains", "startswith", "endswith", "iexact", "icontains", "istartswith", "iendswith"],
+)
+async def test_char_enum_member_in_text_lookup(db, lookup):
+    eur = await testmodels.EnumFields.create(
+        service=testmodels.Service.python_programming, currency=testmodels.Currency.EUR
+    )
+    huf = await testmodels.EnumFields.create(
+        service=testmodels.Service.python_programming, currency=testmodels.Currency.HUF
+    )
+    condition = {f"currency__{lookup}": testmodels.Currency.EUR}
+
+    assert await testmodels.EnumFields.filter(**condition).values_list("id", flat=True) == [eur.id]
+    assert await testmodels.EnumFields.exclude(**condition).values_list("id", flat=True) == [huf.id]
+
+
+@pytest.mark.asyncio
+async def test_int_enum_member_in_text_lookup(db):
+    obj = await testmodels.EnumFields.create(service=testmodels.Service.database_design)
+
+    found = await testmodels.EnumFields.filter(service__contains=testmodels.Service.database_design)
+
+    assert [item.id for item in found] == [obj.id]
