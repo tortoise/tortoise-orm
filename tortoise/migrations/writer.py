@@ -4,6 +4,7 @@ import datetime as dt
 import functools
 import importlib
 import inspect
+import math
 import re
 import uuid
 from collections.abc import Iterable
@@ -137,6 +138,8 @@ def render_value(value: Any, imports: ImportManager) -> str:
             return f"{name}.{value.name}"
         imports.add_from(module_name, name)
         return f"{name}.{value.name}"
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"float({str(value)!r})"
     if value is None or isinstance(value, (bool, int, float, str)):
         return repr(value)
     if isinstance(value, bytes):
