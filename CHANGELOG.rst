@@ -12,6 +12,8 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``Case``/``When`` now applies conditions on an aggregate annotation, such as ``When(event_count__gte=2, then="many")``. They were dropped, which gave wrong values, or raised ``NotImplementedError``. A ``Case`` that mixes aggregates and plain fields can now be filtered on and is grouped per object like other aggregates. (#2552)
+- ``update()`` and ``delete()`` now respect filters on an aggregate annotation that needs no join, such as ``Count("id")``. ``update()`` used to change every row and ``delete()`` raised a syntax error. (#2552)
 - ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
 - Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)
 - ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.

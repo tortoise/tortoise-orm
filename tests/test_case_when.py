@@ -329,3 +329,94 @@ async def test_case_when_m2m_and_multi_hop_joins(db):
     assert await Event.annotate(c=case).values_list("c", flat=True) == ["y"]
     case = Case(When(events__participants__name="t", then="y"), default="n")
     assert await Tournament.annotate(c=case).values_list("c", flat=True) == ["y"]
+
+
+@pytest_asyncio.fixture
+async def tournament_events(db):
+    """Tournaments "a", "b" and "c" with 2, 1 and 0 events."""
+    a, b, c = [await Tournament.create(name=name) for name in "abc"]
+    for tournament in (a, a, b):
+        await Event.create(name="e", tournament=tournament)
+    return a, b, c
+
+
+@pytest.mark.asyncio
+async def test_case_when_aggregate_condition(tournament_events):
+    size = Case(When(c__gte=2, then="many"), default="few")
+    qs = Tournament.annotate(c=Count("events")).annotate(size=size).order_by("name")
+    assert await qs.values_list("size", flat=True) == ["many", "few", "few"]
+
+
+@pytest.mark.asyncio
+async def test_case_when_aggregate_and_plain_condition(tournament_events):
+    # "b" meets only the plain condition, "a" meets both.
+    size = Case(When(c__gte=2, name__in=["a", "b"], then="many"), default="few")
+    qs = Tournament.annotate(c=Count("events")).annotate(size=size).order_by("name")
+    assert await qs.values_list("size", flat=True) == ["many", "few", "few"]
+
+
+@pytest.mark.asyncio
+async def test_case_when_aggregate_condition_or_and_negated(tournament_events):
+    qs = Tournament.annotate(c=Count("events")).order_by("name")
+    size = Case(When(Q(c__gte=2) | Q(name="c"), then="y"), default="n")
+    assert await qs.annotate(size=size).values_list("size", flat=True) == ["y", "n", "y"]
+    size = Case(When(~Q(c__gte=2), then="y"), default="n")
+    assert await qs.annotate(size=size).values_list("size", flat=True) == ["n", "y", "y"]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        Q(c__gte=2),
+        Q(c__gte=2, name__in=["a", "b"]),
+        Q(c__gte=2) | Q(name="missing"),
+        ~(Q(c__lt=2) | Q(name="b")),
+    ],
+    ids=["aggregate", "and", "or", "negated"],
+)
+@pytest.mark.asyncio
+async def test_case_when_aggregate_condition_filter(tournament_events, condition):
+    size = Case(When(condition, then="many"), default="few")
+    qs = Tournament.annotate(c=Count("events")).annotate(size=size).order_by("name")
+    assert await qs.filter(size="many").values_list("name", flat=True) == ["a"]
+    assert await qs.exclude(size="many").values_list("name", flat=True) == ["b", "c"]
+    assert await qs.filter(size="many").count() == 1
+
+
+@pytest.mark.asyncio
+async def test_case_when_aggregate_condition_delete(tournament_events):
+    size = Case(When(c__gte=2, name__in=["a", "b"], then="many"), default="few")
+    qs = Tournament.annotate(c=Count("events")).annotate(size=size)
+    await qs.filter(size="many").delete()
+    assert await Tournament.all().order_by("name").values_list("name", flat=True) == ["b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_case_when_aggregate_condition_without_join_on_update_and_delete(tournament_events):
+    size = Case(When(c__gte=1, name="a", then="many"), default="few")
+    qs = Tournament.annotate(c=Count("id")).annotate(size=size).filter(size="many")
+    await qs.update(desc="x")
+    tournaments = Tournament.all().order_by("name")
+    assert await tournaments.values_list("desc", flat=True) == ["x", None, None]
+    await qs.delete()
+    assert await tournaments.values_list("name", flat=True) == ["b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_case_then_aggregate_and_plain_default(tournament_events):
+    _, b, c = tournament_events
+    s = Case(When(name="a", then=Count("events")), default=F("id"))
+    qs = Tournament.annotate(s=s)
+    assert dict(await qs.values_list("name", "s")) == {"a": 2, "b": b.id, "c": c.id}
+    assert await qs.filter(s=c.id).values_list("name", flat=True) == ["c"]
+
+
+@pytest.mark.asyncio
+async def test_case_when_aggregate_condition_group_by(tournament_events):
+    a, b, _ = tournament_events
+    size = Case(When(n__gte=2, then="many"), default="few")
+    qs = Event.annotate(n=Count("event_id"), size=size).group_by("tournament_id")
+    assert await qs.order_by("tournament_id").values("tournament_id", "size") == [
+        {"tournament_id": a.id, "size": "many"},
+        {"tournament_id": b.id, "size": "few"},
+    ]

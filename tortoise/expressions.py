@@ -20,6 +20,7 @@ from tortoise.fields.data import JSONField, TimeDeltaField
 from tortoise.fields.relational import RelationalField
 from tortoise.query_utils import (
     QueryModifier,
+    contains_aggregate,
     get_joins_for_related_field,
     resolve_field_json_path,
     resolve_nested_field,
@@ -370,7 +371,7 @@ class Q:
         )
         if overridden_operator:
             operator = overridden_operator
-        if annotation_info.term.is_aggregate:
+        if contains_aggregate(annotation_info.term):
             modifier = QueryModifier(having_criterion=operator(annotation_info.term, value))
         else:
             modifier = QueryModifier(where_criterion=operator(annotation_info.term, value))
@@ -743,7 +744,8 @@ class When(Expression):
         else:
             then = cast(Term, Term.wrap_constant(self.then))
 
-        return ResolveResult(term=_WhenThen(modifier.where_criterion, then), joins=joins)
+        # Inside CASE there is no WHERE/HAVING split, so aggregate conditions belong here too.
+        return ResolveResult(term=_WhenThen(modifier._and_criterion(), then), joins=joins)
 
 
 class Case(Expression):

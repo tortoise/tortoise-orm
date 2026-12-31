@@ -42,6 +42,7 @@ from tortoise.query_utils import (
     Prefetch,
     QueryModifier,
     TableCriterionTuple,
+    contains_aggregate,
     expand_lookup_expression,
     get_joins_for_related_field,
     truncate_identifier,
@@ -356,7 +357,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             if key in self._annotations and (fields_for_select is None or key in fields_for_select):
                 self.query._select_other(info.term.as_(key))  # type:ignore[arg-type]
 
-        return any(info.term.is_aggregate for info in annotation_info.values())
+        return any(contains_aggregate(info.term) for info in annotation_info.values())
 
     def sql(self, params_inline: bool = False) -> str:
         """
@@ -1469,8 +1470,9 @@ class UpdateQuery(AwaitableQuery):
         self._joined_tables = []
         table = self.model._meta.basetable
         # Resolve filters on a SELECT-shaped query first: filters on related fields add
-        # JOINs, which are not valid in UPDATE statements on most backends, so the target
-        # rows are selected by primary key through a subquery instead (see _pk_in_subquery).
+        # JOINs, which are not valid in UPDATE statements on most backends (HAVING is not
+        # valid there either), so the target rows are selected by primary key through a
+        # subquery instead (see _pk_in_subquery).
         self.query = copy(self.model._meta.basequery)
         if self.capabilities.support_update_limit_order_by and self._limit:
             self.query._limit = self.query._wrapper_cls(self._limit)
@@ -1478,11 +1480,10 @@ class UpdateQuery(AwaitableQuery):
 
         self.resolve_filters()
         update_query = self._db.query_class.update(table)
-        if self.query._joins:
+        if self.query._joins or self.query._havings:
             self.query = update_query.where(self._pk_in_subquery(table))
         else:
             update_query._wheres = self.query._wheres
-            update_query._havings = self.query._havings
             update_query._orderbys = self.query._orderbys
             update_query._limit = self.query._limit
             self.query = update_query
@@ -1570,7 +1571,7 @@ class DeleteQuery(AwaitableQuery):
                 annotations=self._annotations,
             )
         self.resolve_filters()
-        if self.query._joins:
+        if self.query._joins or self.query._havings:
             self.query = self.model._meta.db.query_class.from_(table).where(
                 self._pk_in_subquery(table)
             )
