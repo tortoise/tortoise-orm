@@ -227,7 +227,8 @@ class MySQLSchemaEditor(MySQLQuotingMixin, BaseSchemaEditor):
         index.resolve_expressions(model)
         index_name = self._index_name_for_model(model, index)
         table = self._qualify_table_name(model._meta.db_table, model._meta.schema)
-        fields_sql = ", ".join([self.quote(f) for f in index.field_names])
+        columns = self._resolve_fields_to_columns(model, index.field_names)
+        fields_sql = ", ".join([self.quote(column) for column in columns])
         index_type = f"{index.INDEX_TYPE} " if index.INDEX_TYPE else ""
         await self._run_sql(f"CREATE {index_type}INDEX `{index_name}` ON {table} ({fields_sql});")
 

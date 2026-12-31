@@ -456,8 +456,8 @@ class BaseSchemaEditor(SchemaQuotingMixin):
                 if isinstance(index, Index):
                     index_sql = self._get_index_sql(
                         model,
-                        index.field_names,
-                        index_name=index.name,
+                        self._resolve_fields_to_columns(model, index.field_names),
+                        index_name=self._index_name_for_model(model, index),
                         index_type=index.INDEX_TYPE,
                         extra=index.extra,
                     )
@@ -866,7 +866,7 @@ class BaseSchemaEditor(SchemaQuotingMixin):
         index.resolve_expressions(model)
         index_sql = self._get_index_sql(
             model,
-            list(index.field_names),
+            self._resolve_fields_to_columns(model, index.field_names),
             index_name=self._index_name_for_model(model, index),
             index_type=index.INDEX_TYPE,
             extra=index.extra,
