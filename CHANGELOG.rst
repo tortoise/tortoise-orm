@@ -1,8 +1,6 @@
 .. _changelog:
 
-=========
 Changelog
-=========
 
 1.2
 ===
@@ -12,6 +10,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Escape string items in array literals rendered by ``tortoise.converters.escape_sequence`` (used for list ``db_default`` values), so values containing single quotes, double quotes or backslashes no longer produce invalid SQL.
 - ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
 - Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)
 - ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.
@@ -1863,7 +1862,6 @@ Docs/examples:
 
 
 0.9 & older
-===========
 
 0.9.4
 -----
