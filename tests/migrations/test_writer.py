@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime
 import functools
+import math
 import runpy
 import textwrap
 from decimal import Decimal
@@ -454,6 +455,21 @@ def test_writer_round_trips_class_method_default(tmp_path: Path, field) -> None:
     migration = runpy.run_path(str(path))["Migration"]
     (restored,) = migration.operations
     assert restored.field.default == field.default
+
+
+@pytest.mark.parametrize("default", [math.inf, -math.inf, math.nan])
+def test_writer_round_trips_nonfinite_float_default(tmp_path: Path, default: float) -> None:
+    field = fields.FloatField(default=default)
+    operation = AlterField(model_name="Widget", name="threshold", field=field)
+    writer = MigrationWriter("0001_default", "app", [operation])
+    path = tmp_path / "0001_default.py"
+    path.write_text(writer.as_string(), encoding="utf-8")
+
+    (restored,) = runpy.run_path(str(path))["Migration"].operations
+    if math.isnan(default):
+        assert math.isnan(restored.field.default)
+    else:
+        assert restored.field.default == default
 
 
 def test_writer_rejects_local_function_default(tmp_path: Path, monkeypatch) -> None:
