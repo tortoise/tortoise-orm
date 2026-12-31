@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime
 import functools
 import runpy
 import textwrap
@@ -424,6 +425,35 @@ def test_writer_rejects_partial_lambda(tmp_path: Path, monkeypatch) -> None:
     )
     with pytest.raises(ValueError, match="lambda"):
         writer.as_string()
+
+
+class _LabelBase:
+    @classmethod
+    def label(cls) -> str:
+        return cls.__name__
+
+
+class _Label(_LabelBase):
+    pass
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        pytest.param(fields.DatetimeField(default=datetime.datetime.now), id="datetime-now"),
+        pytest.param(fields.DateField(default=datetime.date.today), id="date-today"),
+        pytest.param(fields.CharField(max_length=20, default=_Label.label), id="inherited"),
+    ],
+)
+def test_writer_round_trips_class_method_default(tmp_path: Path, field) -> None:
+    operation = AlterField(model_name="Widget", name="created", field=field)
+    writer = MigrationWriter("0001_default", "app", [operation])
+    path = tmp_path / "0001_default.py"
+    path.write_text(writer.as_string(), encoding="utf-8")
+
+    migration = runpy.run_path(str(path))["Migration"]
+    (restored,) = migration.operations
+    assert restored.field.default == field.default
 
 
 def test_writer_rejects_local_function_default(tmp_path: Path, monkeypatch) -> None:
