@@ -1056,7 +1056,8 @@ class QuerySet(AwaitableQuery[MODEL]):
 
         :param objects: List of objects to bulk create
         :param fields: The fields to update
-        :param batch_size: How many objects are created in a single query
+        :param batch_size: How many objects are updated in a single query. By default, as many
+            as the parameter limit of the database allows.
 
         :raises ValueError: If objects have no primary key set
         """
@@ -2230,7 +2231,15 @@ class BulkUpdateQuery(UpdateQuery, Generic[MODEL]):
         model_pk_field = self.model._meta.fields_map[pk_attr]
         source_pk_attr = model_pk_field.source_field or pk_attr
         pk = Field(source_pk_attr)
-        for objects_item in chunk(self._objects, self._batch_size):
+        batch_size = self._batch_size
+        # Stay below the number of parameters that one statement can bind.
+        max_params = {"sqlite": 32000, "postgres": 32000, "mssql": 2000}.get(
+            self._db.schema_generator.DIALECT
+        )
+        if batch_size is None and max_params:
+            # Each object binds a pk and a value per field, and a pk in WHERE.
+            batch_size = max(1, max_params // (2 * len(tuple(self.fields)) + 1))
+        for objects_item in chunk(self._objects, batch_size):
             query = copy(self.query)
             pk_list = [model_pk_field.to_db_value(obj.pk, None) for obj in objects_item]
             for field in self.fields:
