@@ -948,21 +948,32 @@ class Model(metaclass=ModelMeta):
 
         :param pk: An optionally required value if the model doesn't generate its own primary key.
             Any value you specify here will always be used.
-        :return: A copy of the current object without primary key information.
+        :return: A copy of the current object without primary key information. Fetched backward
+            and many-to-many relations are not copied.
         :raises ParamsError: If pk is required but not provided.
         """
         obj = copy(self)
-        if pk is EMPTY:
-            pk_field: Field = self._meta.pk
-            if pk_field.generated is False and pk_field.default is None:
-                raise ParamsError(
-                    f"{self._meta.full_name} requires explicit primary key. Please use .clone(pk=<value>)"
-                )
-            else:
-                obj.pk = None
-        else:
-            obj.pk = pk
         obj._saved_in_db = False
+        obj._await_when_save = copy(self._await_when_save)
+        # Backward and many-to-many relations are cached on the instance and stay bound to it,
+        # so the clone must not share them with the original.
+        meta = self._meta
+        for name in meta.backward_fk_fields | meta.backward_o2o_fields | meta.m2m_fields:
+            obj.__dict__.pop(f"_{name}", None)
+        if pk is not EMPTY:
+            obj.pk = pk
+        else:
+            obj.pk = None
+            pk_field: Field = self._meta.pk
+            if not pk_field.generated:
+                if (default := pk_field.default) is None:
+                    raise ParamsError(
+                        f"{self._meta.full_name} requires explicit primary key. Please use .clone(pk=<value>)"
+                    )
+                if inspect.iscoroutinefunction(default):
+                    obj._await_when_save[obj._meta.pk_attr] = default
+                else:
+                    obj.pk = default() if callable(default) else deepcopy(default)
         return obj
 
     @classmethod

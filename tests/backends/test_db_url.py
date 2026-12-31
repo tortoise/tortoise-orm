@@ -329,6 +329,28 @@ def test_postgres_params():
         }
 
 
+@pytest.mark.parametrize(
+    "suffix", ["/db@tenant", "/db?application_name=worker@host", "/db#tag@host"]
+)
+def test_ipv6_host_with_at_sign_outside_authority(suffix):
+    credentials = expand_db_url(f"postgres://[::1]:5433{suffix}")["credentials"]
+    assert credentials["host"] == "::1"
+    assert credentials["port"] == 5433
+
+
+def test_multi_host_ipv6_with_at_sign_in_query():
+    credentials = expand_db_url("postgres://[::1],[::2]/db?application_name=worker@host")[
+        "credentials"
+    ]
+    assert credentials["host"] == ["::1", "::2"]
+    assert credentials["application_name"] == "worker@host"
+
+
+def test_sqlite_brackets_before_at_sign_in_path():
+    credentials = expand_db_url("sqlite:///tmp/team[1]@service.db")["credentials"]
+    assert credentials["file_path"] == "/tmp/team[1]@service.db"
+
+
 def test_mysql_special_chars_in_password():
     db_url = "mysql://some_user:ADM[r$VIS]@test-rds.somedata.net:3306/mydb?charset=utf8mb4"
     res = expand_db_url(db_url)
