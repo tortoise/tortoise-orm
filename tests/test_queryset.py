@@ -1428,6 +1428,21 @@ async def test_delete_filter_by_related_field(db):
     assert await Author.all().count() == 2
 
 
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_delete_does_not_count_cascaded_rows(db):
+    """delete() returns the number of rows it matched, without the ones deleted by a cascade."""
+    author = await Author.create(name="Conan Doyle")
+    other_author = await Author.create(name="Ursula Le Guin")
+    await Book.create(name="The Hound", author=author, rating=5)
+    await Book.create(name="The Sign of Four", author=author, rating=4)
+    await Book.create(name="A Wizard of Earthsea", author=other_author, rating=3)
+
+    assert await Author.filter(name="Conan Doyle").delete() == 1
+    assert await Book.all().values_list("name", flat=True) == ["A Wizard of Earthsea"]
+    assert await Author.filter(name="Conan Doyle").delete() == 0
+
+
 @pytest.mark.asyncio
 async def test_update_filter_by_related_field(db):
     """Updating through a filter on a related field must stay valid (#283)."""

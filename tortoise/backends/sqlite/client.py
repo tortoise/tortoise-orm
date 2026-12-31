@@ -156,7 +156,13 @@ class SqliteClient(BaseDBAsyncClient):
             self.log.debug("%s: %s", query, values)
             start = connection.total_changes
             rows = await connection.execute_fetchall(query, values)
-            return (connection.total_changes - start) or len(rows), rows
+            changed = connection.total_changes - start
+            if changed <= 1:
+                return changed or len(rows), rows
+            # total_changes also counts the rows changed by foreign key actions, such as
+            # ON DELETE CASCADE, and by triggers. changes() leaves them out.
+            changes = await connection.execute_fetchall("SELECT changes()")
+            return next(iter(changes))[0], rows
 
     @translate_exceptions
     async def execute_query_dict(self, query: str, values: list | None = None) -> list[dict]:
