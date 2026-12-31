@@ -150,7 +150,10 @@ class PartialIndex(Index):
         self.condition = condition
         if condition:
             cond = " WHERE "
-            items = [f"{k} = {ValueWrapper(v)}" for k, v in condition.items()]
+            items = [
+                f"{k} IS NULL" if v is None else f"{k} = {ValueWrapper(v)}"
+                for k, v in condition.items()
+            ]
             cond += " AND ".join(items)
             self.extra = cond
 
