@@ -12,6 +12,7 @@ from tests.testmodels import (
     Book,
     Dest_null,
     Event,
+    JSONFields,
     O2O_null,
     Reporter,
     Team,
@@ -201,6 +202,18 @@ async def test_construct_callable_default(db):
     assert event.token is not None
     assert isinstance(event.token, str)
     assert len(event.token) > 0
+
+
+@pytest.mark.asyncio
+async def test_construct_copies_mutable_default(db):
+    """Changing a default value on one instance should not affect other instances."""
+    instance = JSONFields.construct()
+    assert instance.data_default == {"a": 1}
+    instance.data_default["b"] = 2
+
+    assert JSONFields.construct().data_default == {"a": 1}
+    created = await JSONFields.create(data=[])
+    assert (await JSONFields.get(pk=created.pk)).data_default == {"a": 1}
 
 
 @pytest.mark.asyncio
