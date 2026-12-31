@@ -543,6 +543,10 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
 
     def _to_python_value(self, value: Any, from_db: bool) -> datetime.datetime | None:
         if value is not None:
+            if isinstance(value, datetime.date) and not isinstance(value, datetime.datetime):
+                # A plain date means midnight of that day; the timezone handling
+                # below then treats it like any other naive datetime.
+                value = datetime.datetime.combine(value, datetime.time.min)
             if not isinstance(value, datetime.datetime):
                 value = (
                     datetime.datetime.fromtimestamp(value, tz=UTC)
@@ -606,6 +610,11 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             self.validate(None)
             return None
 
+        if isinstance(value, datetime.date) and not isinstance(value, datetime.datetime):
+            # A plain date means midnight of that day in the configured timezone, the
+            # same value a model created with it gets. A date carries no timezone to
+            # get wrong, so it doesn't trigger the naive datetime warning.
+            value = self.to_python_value_for_input(value)
         if isinstance(value, datetime.datetime):
             value = self._prepare_datetime(value)  # ty:ignore[invalid-assignment]
         self.validate(value)

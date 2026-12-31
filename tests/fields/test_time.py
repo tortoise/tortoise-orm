@@ -1109,6 +1109,73 @@ def test_date_aware_datetime_uses_configured_timezone(enable_tz):
     assert field.to_db_value(value, testmodels.DateFields) == date(2026, 12, 14)
 
 
+@pytest.mark.asyncio
+async def test_datetime_create_accepts_date(db, enable_tz):
+    """A date passed to a DatetimeField becomes midnight of that day in the configured timezone."""
+    model = testmodels.DatetimeFields
+    midnight = datetime(2026, 12, 13, tzinfo=ZoneInfo(enable_tz("Asia/Tokyo")))
+
+    assert model(datetime=date(2026, 12, 13)).datetime == midnight
+    obj = await model.create(datetime=date(2026, 12, 13))
+    assert type(obj.datetime) is datetime
+    assert obj.datetime == midnight
+    assert (await model.get(id=obj.id)).datetime == midnight
+
+
+@pytest.mark.asyncio
+async def test_datetime_create_accepts_date_with_use_tz_false(db, tz_env):
+    """With use_tz=False a date becomes a naive datetime at midnight of that day."""
+    model = testmodels.DatetimeFields
+    os.environ["USE_TZ"] = "False"
+    timezone._reset_timezone_cache()
+
+    obj = await model.create(datetime=date(2026, 12, 13))
+    assert obj.datetime == datetime(2026, 12, 13)
+    assert timezone.is_naive(obj.datetime)
+    assert (await model.get(id=obj.id)).datetime == datetime(2026, 12, 13)
+
+
+@pytest.mark.asyncio
+async def test_datetime_date_is_written_and_filtered_as_midnight(db, enable_tz):
+    """Saving, updating and filtering with a date all use midnight of that day."""
+    model = testmodels.DatetimeFields
+    tz = ZoneInfo(enable_tz("Asia/Tokyo"))
+    obj = await model.create(datetime=datetime(2026, 12, 13, tzinfo=tz))
+    assert await model.filter(datetime=date(2026, 12, 13)).count() == 1
+    assert await model.filter(datetime__in=[date(2026, 12, 13)]).count() == 1
+    day_range = (date(2026, 12, 13), date(2026, 12, 14))
+    assert await model.filter(datetime__range=day_range).count() == 1
+    assert await model.filter(datetime__lt=date(2026, 12, 13)).count() == 0
+
+    obj.datetime = date(2026, 12, 14)  # ty:ignore[invalid-assignment]
+    await obj.save()
+    assert (await model.get(id=obj.id)).datetime == datetime(2026, 12, 14, tzinfo=tz)
+
+    await model.filter(id=obj.id).update(datetime=date(2026, 12, 15))
+    assert (await model.get(id=obj.id)).datetime == datetime(2026, 12, 15, tzinfo=tz)
+
+
+@pytest.mark.parametrize(
+    ("use_tz", "expected"),
+    [
+        ("True", datetime(2026, 12, 12, 15, tzinfo=dt_timezone.utc)),
+        ("False", datetime(2026, 12, 13, tzinfo=ZoneInfo("Asia/Tokyo"))),
+    ],
+)
+def test_datetime_to_db_value_accepts_date(tz_env, recwarn, use_tz, expected):
+    """A date is written like midnight in the configured timezone, without a naive datetime warning."""
+    os.environ["USE_TZ"] = use_tz
+    os.environ["TIMEZONE"] = "Asia/Tokyo"
+    timezone._reset_timezone_cache()
+    field = fields.DatetimeField()
+
+    value = field.to_db_value(date(2026, 12, 13), testmodels.DatetimeFields)  # ty:ignore[invalid-argument-type]
+    assert type(value) is datetime
+    assert value == expected
+    assert value.utcoffset() == expected.utcoffset()
+    assert not recwarn.list
+
+
 class TestDatetimeFieldValidateAutoValue:
     field_cls: type[fields.DatetimeField | fields.TimeField] = fields.DatetimeField
 
