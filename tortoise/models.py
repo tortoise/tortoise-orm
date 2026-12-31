@@ -1083,7 +1083,7 @@ class Model(metaclass=ModelMeta):
             elif callable(field_default):
                 _setattr(self, key, field_default())
             elif field_default is not None:
-                _setattr(self, key, field_default)
+                _setattr(self, key, deepcopy(field_default))
             elif default_field.has_db_default():
                 _setattr(self, key, default_field.get_db_default_value())
             else:
