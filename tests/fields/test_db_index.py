@@ -8,7 +8,7 @@ from pypika_tortoise.terms import Field
 from tests.testmodels import ModelWithIndexes
 from tortoise import fields
 from tortoise.exceptions import ConfigurationError
-from tortoise.indexes import Index
+from tortoise.indexes import Index, PartialIndex
 
 
 class CustomIndex(Index):
@@ -57,6 +57,11 @@ def test_index_repr():
     assert repr(Index(Field("a"), name="Id")) == f"Index({Field('a')!s}, name='Id')"
     with pytest.raises(ConfigurationError):
         Index(Field("id"), fields=("name",))
+
+
+def test_partial_index_condition_none():
+    index = PartialIndex(fields=("name",), condition={"deleted_at": None, "status": 1})
+    assert index.extra == " WHERE deleted_at IS NULL AND status = 1"
 
 
 # ============================================================================
