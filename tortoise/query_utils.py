@@ -262,7 +262,8 @@ class Prefetch:
     for specialised prefetching.
 
     :param relation: Related field name.
-    :param queryset: Custom QuerySet to use for prefetching.
+    :param queryset: Custom QuerySet to use for prefetching. Its limit and offset apply to the
+        related objects of each instance.
     :param to_attr: Sets the result of the prefetch operation to a custom attribute.
     """
 

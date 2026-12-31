@@ -543,9 +543,19 @@ class BaseExecutor:
         related_queryset.resolve_ordering(
             related_queryset.model, related_queryset.model._meta.basetable, [], {}
         )
-        related_object_list = await related_queryset.filter(
+        related_queryset = related_queryset.filter(
             **{f"{k}__in": v for k, v in related_objects_for_fetch.items()}
         )
+        # A limit or offset applies to the related objects of each instance
+        limit = related_queryset._limit
+        sliced = (
+            related_queryset._is_sliced()
+            and len(set(related_objects_for_fetch[relation_field])) > 1
+        )
+        if sliced:
+            related_object_list = await related_queryset._fetch_sliced_per_group(relation_field)
+        else:
+            related_object_list = await related_queryset
 
         related_object_map: dict[str, list] = {}
         for entry in related_object_list:
@@ -557,7 +567,7 @@ class BaseExecutor:
         for instance in instance_list:
             relation_container = getattr(instance, field)
             relation_container._set_result_for_query(
-                related_object_map.get(getattr(instance, related_field_name), []),
+                related_object_map.get(getattr(instance, related_field_name), [])[:limit],
                 to_attr,
             )
         return instance_list
@@ -634,6 +644,11 @@ class BaseExecutor:
             .select(backward_field, forward_field)
             .where(backward_field.isin(instance_id_set))
         )
+        # A limit or offset applies to the related objects of each instance
+        limit = related_queryset._limit
+        if related_queryset._is_sliced() and len(instance_id_set) > 1:
+            subquery = self._slice_through_rows(related_queryset, field_object, subquery)
+            related_queryset = related_queryset._without_slice()
         _, through_rows = await self.db.execute_query(*subquery.get_parameterized_sql())
         if not through_rows:
             for instance in instance_list:
@@ -653,8 +668,47 @@ class BaseExecutor:
 
         for instance in instance_list:
             relation_container = getattr(instance, field)
-            relation_container._set_result_for_query(relation_map.get(instance.pk, []), to_attr)
+            relation_container._set_result_for_query(
+                relation_map.get(instance.pk, [])[:limit], to_attr
+            )
         return instance_list
+
+    def _slice_through_rows(
+        self,
+        related_queryset: QuerySet,
+        field: ManyToManyFieldInstance,
+        through_query: QueryBuilder,
+    ) -> QueryBuilder:
+        """
+        Restrict the rows of a through table to the ones that are within the limit and offset
+        of ``related_queryset`` for their instance.
+        """
+        related_meta = related_queryset.model._meta
+        through = through_query.as_("_through")
+        backward, forward = through[field.backward_key], through[field.forward_key]
+        keys_query, orders = related_queryset._clone()._make_keys_query()
+        keys = keys_query.where(
+            related_meta.basetable[related_meta.db_pk_column].isin(
+                self.db.query_class.from_(through).select(forward)
+            )
+        ).as_("_keys")
+        numbered = (
+            self.db.query_class.from_(through)
+            .join(keys)
+            .on(forward == keys["_pk"])  # type:ignore[arg-type]
+            .select(
+                backward,
+                forward,
+                related_queryset._number_rows(backward, keys, orders).as_("_row"),
+            )
+            .as_("_numbered")
+        )
+        return (
+            self.db.query_class.from_(numbered)
+            .select(numbered[field.backward_key], numbered[field.forward_key])
+            .distinct()
+            .where(related_queryset._in_slice(numbered["_row"]))
+        )
 
     async def _prefetch_direct_relation(
         self,

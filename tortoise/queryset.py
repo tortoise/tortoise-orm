@@ -7,11 +7,11 @@ from copy import copy
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar, cast, overload
 
 from pypika_tortoise import JoinType, Order, Table
-from pypika_tortoise.analytics import Count
+from pypika_tortoise.analytics import Count, RowNumber
 from pypika_tortoise.functions import Cast
 from pypika_tortoise.functions import Count as DistinctCount
 from pypika_tortoise.queries import QueryBuilder, _SetOperation
-from pypika_tortoise.terms import Case, Field, Function, Star, Term, Tuple, ValueWrapper
+from pypika_tortoise.terms import Case, Criterion, Field, Function, Star, Term, Tuple, ValueWrapper
 
 from tortoise.backends.base.client import BaseDBAsyncClient, Capabilities
 from tortoise.exceptions import (
@@ -1403,6 +1403,95 @@ class QuerySet(AwaitableQuery[MODEL]):
         if self._use_indexes:
             self.query._use_indexes = []
             self.query = self.query.use_index(*self._use_indexes)
+
+    def _make_keys_query(self, group_field: str | None = None) -> tuple[QueryBuilder, list[Order]]:
+        """
+        Build a query for the primary key, the ``group_field`` and the ordering of all rows
+        that match the filters, whatever the limit and offset are.
+
+        :param group_field: Name of a field to select as ``_group``.
+        :return: The query, which selects ``_pk``, ``_group`` and ``_order0``, ``_order1``...,
+            and the direction of each of the ``_order`` columns.
+        """
+        meta = self.model._meta
+        table = meta.basetable
+        pk = table[meta.db_pk_column]
+        self._joined_tables = []
+        self.query = copy(meta.basequery)  # type:ignore[assignment]
+        # Annotations are not selected, so the ordering has to hold their expressions
+        fields_for_select = (meta.pk_attr,)
+        self.resolve_ordering(
+            self.model, table, self._orderings, self._annotations, fields_for_select
+        )
+        self.resolve_filters(fields_for_select)
+        query = self.query
+        orderings = query._orderbys or [(pk, Order.asc)]
+        query._orderbys = []
+        query._distinct = self._distinct
+        query._selects = [pk.as_("_pk")]
+        if group_field is not None:
+            query._selects.append(table[meta.fields_db_projection[group_field]].as_("_group"))
+        query._selects.extend(
+            term.as_(f"_order{number}") for number, (term, _) in enumerate(orderings)
+        )
+        return query, [order or Order.asc for _, order in orderings]
+
+    @staticmethod
+    def _number_rows(group: Term, keys: QueryBuilder, orders: list[Order]) -> RowNumber:
+        """
+        Number the rows of each group, starting at 1, in the order of a keys query.
+
+        :param group: The rows with the same value of this term form a group.
+        :param keys: The query from ``_make_keys_query()``.
+        :param orders: The directions that ``_make_keys_query()`` returned.
+        """
+        row_number = RowNumber().over(group)
+        for number, order in enumerate(orders):
+            row_number = row_number.orderby(keys[f"_order{number}"], order=order)
+        return row_number
+
+    def _is_sliced(self) -> bool:
+        return self._limit is not None or bool(self._offset)
+
+    def _in_slice(self, row_number: Term) -> Criterion:
+        """Build the condition that a row, numbered from 1, is within limit and offset."""
+        offset = self._offset or 0
+        criterion = row_number > offset
+        if self._limit is not None and self._limit != NO_LIMIT:
+            criterion &= row_number <= offset + self._limit
+        return criterion
+
+    def _without_slice(self) -> QuerySet[MODEL]:
+        queryset = self._clone()
+        queryset._limit = None
+        queryset._offset = None
+        return queryset
+
+    async def _fetch_sliced_per_group(self, group_field: str) -> list[MODEL]:
+        """
+        Fetch the objects with limit and offset applied to each value of ``group_field``
+        instead of to the whole result.
+        """
+        query_class = self._choose_db().query_class
+        keys_query, orders = self._clone()._make_keys_query(group_field)
+        keys = keys_query.as_("_keys")
+        numbered = (
+            query_class.from_(keys)
+            .select(keys["_pk"], self._number_rows(keys["_group"], keys, orders).as_("_row"))
+            .as_("_numbered")
+        )
+        sliced_query = (
+            query_class.from_(numbered)
+            .select(numbered["_pk"])
+            .where(self._in_slice(numbered["_row"]))
+        )
+
+        queryset = self._without_slice()
+        queryset._choose_db_if_not_chosen(self._select_for_update)
+        queryset._make_query()
+        meta = self.model._meta
+        queryset.query = queryset.query.where(meta.basetable[meta.db_pk_column].isin(sliced_query))
+        return await queryset._execute()
 
     def __await__(self) -> Generator[Any, None, list[MODEL]]:
         if self._db is None:

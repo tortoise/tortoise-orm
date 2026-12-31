@@ -234,3 +234,98 @@ async def test_prefetch_direct_relation_to_attr(db):
         Prefetch("tournament", queryset=Tournament.all(), to_attr="to_attr_tournament")
     )
     assert event.to_attr_tournament.id == tournament.id
+
+
+async def _create_tournaments_with_events():
+    """Create three tournaments with 3, 1 and 0 events."""
+    first = await Tournament.create(name="first")
+    second = await Tournament.create(name="second")
+    await Tournament.create(name="third")
+    for name, tournament in (("a", first), ("b", second), ("c", first), ("d", first)):
+        await Event.create(name=name, tournament=tournament)
+
+
+async def _create_teams_with_events():
+    """Create two teams, of which one is in the events a, b and c and the other in b."""
+    tournament = await Tournament.create(name="tournament")
+    first = await Team.create(name="first")
+    second = await Team.create(name="second")
+    for name, teams in (("a", [first]), ("b", [first, second]), ("c", [first])):
+        event = await Event.create(name=name, tournament=tournament)
+        await event.participants.add(*teams)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "limit,offset,expected",
+    [
+        (1, 0, [["d"], ["b"], []]),
+        (2, 0, [["d", "c"], ["b"], []]),
+        (1, 1, [["c"], [], []]),
+        (None, 1, [["c", "a"], [], []]),
+        (0, 0, [[], [], []]),
+    ],
+)
+async def test_prefetch_limit_applies_to_each_object(db, limit, offset, expected):
+    await _create_tournaments_with_events()
+    events = Event.all().order_by("-name")
+    if limit is not None:
+        events = events.limit(limit)
+    if offset:
+        events = events.offset(offset)
+    tournaments = await Tournament.all().order_by("id").prefetch_related(Prefetch("events", events))
+    assert [[event.name for event in t.events] for t in tournaments] == expected
+
+
+@pytest.mark.asyncio
+async def test_prefetch_limit_with_filter_and_to_attr(db):
+    await _create_tournaments_with_events()
+    events = Event.filter(name__not="d").order_by("-tournament__name", "-name")[:1]
+    tournaments = (
+        await Tournament.all()
+        .order_by("id")
+        .prefetch_related(Prefetch("events", events, to_attr="latest"))
+    )
+    assert [[event.name for event in t.latest] for t in tournaments] == [["c"], ["b"], []]
+
+
+@pytest.mark.asyncio
+async def test_prefetch_limit_with_order_by_annotation(db):
+    await _create_tournaments_with_events()
+    event = await Event.get(name="c")
+    await event.participants.add(await Team.create(name="team"))
+    events = Event.annotate(teams=Count("participants")).order_by("-teams", "name").limit(2)
+    tournaments = await Tournament.all().order_by("id").prefetch_related(Prefetch("events", events))
+    assert [[(event.name, event.teams) for event in t.events] for t in tournaments] == [
+        [("c", 1), ("a", 0)],
+        [("b", 0)],
+        [],
+    ]
+
+
+@pytest.mark.asyncio
+async def test_prefetch_m2m_limit_applies_to_each_object(db):
+    await _create_teams_with_events()
+    events = Event.all().order_by("-name").limit(2)
+    teams = await Team.all().order_by("id").prefetch_related(Prefetch("events", events))
+    assert [[event.name for event in t.events] for t in teams] == [["c", "b"], ["b"]]
+
+    events = Event.all().order_by("-name").limit(1).offset(1)
+    teams = await Team.all().order_by("id").prefetch_related(Prefetch("events", events))
+    assert [[event.name for event in t.events] for t in teams] == [["b"], []]
+
+
+@pytest.mark.asyncio
+async def test_prefetch_limit_with_duplicate_rows(db):
+    await _create_tournaments_with_events()
+    for event in await Event.all():
+        await event.participants.add(await Team.create(name="x"), await Team.create(name="x"))
+    events = Event.filter(participants__name="x").order_by("name")
+    for queryset, expected in (
+        (events.limit(3), [["a", "a", "c"], ["b", "b"], []]),
+        (events.distinct().limit(2), [["a", "c"], ["b"], []]),
+    ):
+        tournaments = (
+            await Tournament.all().order_by("id").prefetch_related(Prefetch("events", queryset))
+        )
+        assert [[event.name for event in t.events] for t in tournaments] == expected
