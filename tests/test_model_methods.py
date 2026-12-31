@@ -626,6 +626,12 @@ async def test_force_update(tournament_model):
 
 
 @pytest.mark.asyncio
+async def test_force_update_unchanged(tournament_model):
+    obj = await Tournament.get(id=tournament_model.id)
+    await obj.save(force_update=True)
+
+
+@pytest.mark.asyncio
 async def test_force_update_raise(tournament_model):
     obj = Tournament(name="Test3", id=tournament_model.id + 100)
     with pytest.raises(IntegrityError):
