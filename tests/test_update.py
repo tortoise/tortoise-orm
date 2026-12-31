@@ -98,6 +98,18 @@ async def test_bulk_update_multiple_fields_batch_size(db):
 
 
 @pytest.mark.asyncio
+async def test_bulk_update_more_parameters_than_one_statement_can_bind(db):
+    # 7000 objects with two fields need 35000 parameters, more than SQLite or PostgreSQL bind.
+    await IntFields.bulk_create([IntFields(id=i, intnum=0) for i in range(1, 7001)])
+    objs = await IntFields.all()
+    for obj in objs:
+        obj.intnum = obj.intnum_null = obj.id
+
+    assert await IntFields.bulk_update(objs, fields=["intnum", "intnum_null"]) == 7000
+    assert await IntFields.filter(intnum=F("id"), intnum_null=F("id")).count() == 7000
+
+
+@pytest.mark.asyncio
 async def test_bulk_update_datetime(db):
     objs = [
         await DatetimeFields.create(datetime=datetime(2021, 1, 1, tzinfo=UTC)),
