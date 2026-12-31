@@ -160,3 +160,15 @@ async def test_create_unique_index(db):
         False,
     )
     assert field.unique is False
+
+
+@pytest.mark.asyncio
+async def test_not_filter_by_instance(db):
+    one = await testmodels.M2MOne.create(name="One")
+    other = await testmodels.M2MOne.create(name="Other")
+    two = await testmodels.M2MTwo.create(name="Two")
+    other_two = await testmodels.M2MTwo.create(name="Other two")
+    await one.two.add(two)
+    await other.two.add(other_two)
+    assert await testmodels.M2MOne.filter(two__not=two) == [other]
+    assert await testmodels.M2MOne.filter(two=two) == [one]
