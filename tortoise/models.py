@@ -948,12 +948,18 @@ class Model(metaclass=ModelMeta):
 
         :param pk: An optionally required value if the model doesn't generate its own primary key.
             Any value you specify here will always be used.
-        :return: A copy of the current object without primary key information.
+        :return: A copy of the current object without primary key information. Fetched backward
+            and many-to-many relations are not copied.
         :raises ParamsError: If pk is required but not provided.
         """
         obj = copy(self)
         obj._saved_in_db = False
         obj._await_when_save = copy(self._await_when_save)
+        # Backward and many-to-many relations are cached on the instance and stay bound to it,
+        # so the clone must not share them with the original.
+        meta = self._meta
+        for name in meta.backward_fk_fields | meta.backward_o2o_fields | meta.m2m_fields:
+            obj.__dict__.pop(f"_{name}", None)
         if pk is not EMPTY:
             obj.pk = pk
         else:
