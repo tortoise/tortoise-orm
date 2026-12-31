@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- ``DatetimeField`` now accepts a ``datetime.date`` and treats it as midnight of that day in the configured timezone. Creating a model with one used to raise ``TypeError``. Saving or filtering with one passed the bare date to the database driver, which decided what it meant: on SQLite ``filter(created_at=date)`` never matched a row stored at midnight, and asyncpg read it as midnight in the timezone of the machine. If you relied on the driver's reading, pass a ``datetime`` instead.
+- ``DatetimeField`` now accepts a ``datetime.date`` and treats it as midnight of that day in the configured timezone. Creating a model with one used to raise ``TypeError``. Saving or filtering with one passed the bare date to the database driver, which decided what it meant: on SQLite ``filter(created_at=date)`` never matched a row stored at midnight, and asyncpg read it as midnight in the timezone of the machine. If you relied on the driver's reading, pass a ``datetime`` instead. (#2578)
 - ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
 - Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)
 - ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.
