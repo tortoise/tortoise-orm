@@ -1,4 +1,6 @@
+from datetime import timedelta
 from decimal import Decimal
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -8,6 +10,7 @@ from tests.testmodels import (
     Event,
     MinRelation,
     Team,
+    TimeDeltaFields,
     Tournament,
     ValidatorModel,
 )
@@ -37,6 +40,12 @@ async def test_aggregation(db):
     tournaments_with_count = (
         await Tournament.all().annotate(events_count=Count("events")).filter(events_count__gte=1)
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            events_count: int
+
+        tournaments_with_count = cast(list[AnnotatedTournament], tournaments_with_count)
     assert len(tournaments_with_count) == 1
     assert tournaments_with_count[0].events_count == 2
 
@@ -45,6 +54,13 @@ async def test_aggregation(db):
         .first()
         .annotate(lowest_team_id=Min("participants__id"))
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedEvent(Event):
+            lowest_team_id: int
+
+        event_with_lowest_team_id = cast(AnnotatedEvent, event_with_lowest_team_id)
+    assert event_with_lowest_team_id is not None
     assert event_with_lowest_team_id.lowest_team_id == participants[0].id
 
     ordered_tournaments = (
@@ -55,6 +71,13 @@ async def test_aggregation(db):
     event_with_annotation = (
         await Event.all().annotate(tournament_test_id=Sum("tournament__id")).first()
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedEvent(Event):
+            tournament_test_id: int
+
+        event_with_annotation = cast(AnnotatedEvent, event_with_annotation)
+    assert event_with_annotation is not None
     assert event_with_annotation.tournament_test_id == event_with_annotation.tournament_id
 
     with pytest.raises(FieldError, match="name__id not resolvable"):
@@ -76,6 +99,12 @@ async def test_nested_aggregation_in_annotation(db):
     tournaments = await Tournament.annotate(
         events_participants_count=Count("events__participants")
     ).filter(id=tournament.id)
+    if TYPE_CHECKING:
+
+        class AnnotatedTournament(Tournament):
+            events_participants_count: int
+
+        tournaments = cast(list[AnnotatedTournament], tournaments)
     assert tournaments[0].events_participants_count == 2
 
 
@@ -101,7 +130,14 @@ async def test_aggregation_with_distinct(db):
         )
         .first()
     )
+    if TYPE_CHECKING:
 
+        class AnnotatedTournament(Tournament):
+            events_count: int
+            minrelations_count: int
+
+        school_with_distinct_count = cast(AnnotatedTournament, school_with_distinct_count)
+    assert school_with_distinct_count is not None
     assert school_with_distinct_count.events_count == 3
     assert school_with_distinct_count.minrelations_count == 2
 
@@ -122,7 +158,17 @@ async def test_aggregation_with_filter(db):
         )
         .first()
     )
+    if TYPE_CHECKING:
+        from typing import Protocol
 
+        class AnnotatedTournament(Protocol):
+            all: int  # This attr conflict with Tournament, so can't inherit from it
+            one: int
+            two: int
+
+        tournament_with_filter = cast(AnnotatedTournament, tournament_with_filter)
+
+    assert tournament_with_filter is not None
     assert tournament_with_filter.all == 3
     assert tournament_with_filter.one == 1
     assert tournament_with_filter.two == 2
@@ -145,7 +191,16 @@ async def test_aggregation_with_filter_on_expression(db):
         )
         .first()
     )
+    if TYPE_CHECKING:
 
+        class AnnotatedAuthor(Author):
+            f_sum: int
+            expr_sum: int
+            f_count: int
+
+        author_with_filter = cast(AnnotatedAuthor, author_with_filter)
+
+    assert author_with_filter is not None
     assert author_with_filter.f_sum == 7
     assert author_with_filter.expr_sum == 14
     assert author_with_filter.f_count == 2
@@ -159,6 +214,12 @@ async def test_group_aggregation(db):
     await Book.create(name="Third!", author=author, rating=3)
 
     authors = await Author.all().annotate(average_rating=Avg("books__rating"))
+    if TYPE_CHECKING:
+
+        class AnnotatedAuthor(Author):
+            average_rating: float
+
+        authors = cast(list[AnnotatedAuthor], authors)
     assert authors[0].average_rating == pytest.approx(3.3333333333, rel=1e-5)
 
     authors = await Author.all().annotate(average_rating=Avg("books__rating")).values()
@@ -172,6 +233,8 @@ async def test_group_aggregation(db):
     assert authors[0]["average_rating"] == pytest.approx(3.3333333333, rel=1e-5)
 
     authors = await Author.all().annotate(average_rating=Avg("books__rating")).values_list()
+    if TYPE_CHECKING:
+        authors = cast(list[list[float]], authors)
     assert authors[0][2] == pytest.approx(3.3333333333, rel=1e-5)
 
     authors = (
@@ -199,11 +262,9 @@ async def test_concat_functions(db):
     await Book.create(name="Physics Book", author=author, rating=4, subject="physics ")
     await Book.create(name="Mathematics Book", author=author, rating=3, subject=" mathematics")
     await Book.create(name="No-subject Book", author=author, rating=3)
-    ret = (
-        await Book.all()
-        .annotate(long_info=Max(Concat("name", "(", Coalesce(Trim("subject"), "others"), ")")))
-        .values("long_info")
-    )
+    concat = Concat("name", "(", Coalesce(Trim("subject"), "others"), ")")
+    f_max_name = Max(concat)  # ty:ignore[invalid-argument-type]  # Max() accepts expressions at runtime
+    ret = await Book.all().annotate(long_info=f_max_name).values("long_info")
     assert ret == [{"long_info": "Physics Book(physics)"}]
 
 
@@ -306,6 +367,8 @@ async def test_count_without_matching(db) -> None:
     query = Tournament.annotate(events_count=Count("events")).filter(events_count__gt=0).count()
     result = await query
     assert result == 0
+    # Rebuilding the count must still join the empty events table.
+    assert await query == 0
 
 
 @pytest.mark.asyncio
@@ -363,3 +426,45 @@ async def test_function_requiring_nested_joins(db):
 
     res = await Tournament.annotate(avg=Avg("events__participants__alias")).values("avg")
     assert res == [{"avg": 6}]
+
+
+@pytest.mark.parametrize(
+    "microseconds,total,average",
+    [
+        ((60_000_000, 120_000_000), 180_000_000, 90_000_000),
+        ((-60_000_000, -120_000_000), -180_000_000, -90_000_000),
+        # The average has a fraction of a microsecond, which is dropped
+        ((3, 4), 7, 3),
+        ((-3, -4), -7, -3),
+    ],
+)
+@pytest.mark.asyncio
+async def test_sum_and_avg_of_timedelta_field(db, microseconds, total, average):
+    for value in microseconds:
+        await TimeDeltaFields.create(timedelta=timedelta(microseconds=value))
+
+    result = (
+        await TimeDeltaFields.all()
+        .annotate(total=Sum("timedelta"), average=Avg("timedelta"))
+        .group_by()
+        .values("total", "average")
+    )
+
+    assert result == [
+        {"total": timedelta(microseconds=total), "average": timedelta(microseconds=average)}
+    ]
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (Decimal("-180000000"), timedelta(minutes=-3)),
+        (Decimal("-3.5000"), timedelta(microseconds=-3)),
+        (None, None),
+    ],
+)
+def test_decimal_aggregate_of_timedelta_field(value, expected):
+    """The databases that return a ``Decimal`` aren't part of the default test run."""
+    aggregate = Sum("timedelta")
+    aggregate.field_object = TimeDeltaFields._meta.fields_map["timedelta"]
+    assert aggregate.to_python_value(value) == expected

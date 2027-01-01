@@ -94,7 +94,7 @@ def _launch_ipython_shell(namespace: dict[str, Any]) -> None:
         from IPython.terminal.embed import InteractiveShellEmbed
 
         model_names = [
-            k for k in namespace.keys() if k not in ("Tortoise", "tortoise", "connections", "apps")
+            k for k in namespace if k not in ("Tortoise", "tortoise", "connections", "apps")
         ]
         models_info = (
             f"Available models: {', '.join(model_names)}" if model_names else "No models loaded"
@@ -126,9 +126,7 @@ async def _launch_ptpython_shell(namespace: dict[str, Any]) -> None:
     if platform.system() == "Windows":
         _patch_loop_factory_for_ptpython()
 
-    model_names = [
-        k for k in namespace.keys() if k not in ("Tortoise", "tortoise", "connections", "apps")
-    ]
+    model_names = [k for k in namespace if k not in ("Tortoise", "tortoise", "connections", "apps")]
 
     # Print banner before launching ptpython
     models_info = (
@@ -137,7 +135,8 @@ async def _launch_ptpython_shell(namespace: dict[str, Any]) -> None:
     print("Tortoise ORM Shell (ptpython)")
     print(models_info)
     print("Use 'await' directly for async operations (e.g., 'await YourModel.all()').\n")
-
+    if ptpython_embed is None:
+        raise RuntimeError("ptpython is required.")
     with contextlib.suppress(EOFError, ValueError):
         await ptpython_embed(
             globals=namespace,
@@ -263,10 +262,8 @@ def _supports_color() -> bool:
     """Check if the terminal supports ANSI colors."""
     if not hasattr(sys.stdout, "isatty") or not sys.stdout.isatty():
         return False
-    if sys.platform == "win32":
-        # Windows 10+ supports ANSI via Virtual Terminal Processing
-        return "WT_SESSION" in os.environ or "ANSICON" in os.environ
-    return True
+    # Windows 10+ supports ANSI via Virtual Terminal Processing
+    return sys.platform != "win32" or "WT_SESSION" in os.environ or "ANSICON" in os.environ
 
 
 _COLOR = _supports_color()
@@ -404,7 +401,7 @@ async def shell(ctx: CLIContext) -> None:
             }
             # Add all models to namespace for easy access
             if tortoise_ctx.apps:
-                for app_name, models_dict in tortoise_ctx.apps.items():
+                for _app_name, models_dict in tortoise_ctx.apps.items():
                     for model_name, model_class in models_dict.items():
                         namespace[model_name] = model_class
 
@@ -421,7 +418,7 @@ async def shell(ctx: CLIContext) -> None:
             }
             # Add all models to namespace for easy access
             if tortoise_ctx.apps:
-                for app_name, models_dict in tortoise_ctx.apps.items():
+                for _app_name, models_dict in tortoise_ctx.apps.items():
                     for model_name, model_class in models_dict.items():
                         namespace[model_name] = model_class
 
@@ -444,10 +441,11 @@ async def makemigrations(
     config_dict = tortoise_config.to_dict()
     config_dict["apps"] = apps_dict
 
-    async with tortoise_cli_context(config_dict) as ctx:
-        if not ctx.apps:
+    async with tortoise_cli_context(config_dict) as tortoise_ctx:
+        apps = tortoise_ctx.apps
+        if not apps:
             raise utils.CLIError("Tortoise apps are not initialized")
-        autodetector = MigrationAutodetector(ctx.apps, apps_dict)
+        autodetector = MigrationAutodetector(apps, apps_dict)
         if empty:
             await autodetector.loader.build_graph()
             old_state = await autodetector._project_state()
@@ -581,10 +579,7 @@ async def downgrade(
         raise utils.CLIUsageError(f"app_label is required. Available app labels: {available}")
     if not migration and "." in app_label:
         app_label, migration = app_label.split(".", 1)
-    if migration:
-        target = f"{app_label}.{migration}"
-    else:
-        target = f"{app_label}.__first__"
+    target = f"{app_label}.{migration or '__first__'}"
     await _run_migrate(
         ctx,
         app_label,

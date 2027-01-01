@@ -585,7 +585,7 @@ Let's add some methods that calculate data, and tell the creators to use them:
 There is much to unpack here.
 
 Firstly, we defined a ``PydanticMeta`` block, and in there is configuration options for the pydantic model creator.
-See :class:`tortoise.contrib.pydantic.creator.PydanticMeta` for the available options.
+See :class:`tortoise.contrib.pydantic.descriptions.PydanticMetaData` for the available options.
 
 Secondly, we excluded ``created_at`` in both models, as we decided it provided no benefit.
 
@@ -705,7 +705,7 @@ Creators
 PydanticMeta
 ============
 
-.. autoclass:: tortoise.contrib.pydantic.creator.PydanticMeta
+.. autoclass:: tortoise.contrib.pydantic.descriptions.PydanticMetaData
     :members:
 
 Model classes
