@@ -10,8 +10,48 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^^^
+- The through table of a many-to-many relation now has an alias in queries. Raw SQL that names the table, such as ``RawSQL('"post_tag"."tag_id"')``, and ``select_for_update(of=("post_tag",))`` now raise ``OperationalError``. In raw SQL, use the alias of the related table instead, such as ``"post__tags"."id"``. (#2484)
+- A query with two paths through the same many-to-many table, such as ``tags`` and ``parent__tags``, now returns one row per combination, as with other joins. ``Count("tags")`` next to ``Count("parent__tags")`` is too high unless it uses ``distinct=True``, and the other way round. ``Sum`` is too high as well, and ``distinct=True`` does not correct it because it skips equal values. (#2484)
+
 Fixed
 ^^^^^
+- Reject out-of-range ports in ``URLValidator``. (#2365)
+- ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
+- ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
+- ``DatetimeField`` filters and updates now read ISO 8601 strings as datetimes, like creating a model does. On SQLite such a filter compared text and could return the wrong rows, and an update stored the string as it was written. (#2583)
+- ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
+- Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)
+- ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.
+- ``__search`` now raises ``NotImplementedError`` on databases without full text search support, like SQLite. The filter used to be dropped, so ``filter(...).delete()`` removed every row. (#2549)
+- Reject a bare string passed to ``Tortoise.init_models()`` or ``Tortoise.init_app()`` before attempting to import individual characters. (#2551)
+- ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
+- ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
+- Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
+- Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
+- Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
+- Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
+- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
+- Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
+- Run configured ``UUIDField`` validators before writing values. (#2408)
+- Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
+- SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
+- ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
+- ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
+- ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
+- ``.offset()`` without ``.limit()`` no longer stops at 1,000,000 rows on SQLite and MySQL. Later rows were silently left out, and ``.count()`` returned at most 1,000,000. (#2516)
+- ``.only()`` with a field of a related model that has a ``source_field`` (e.g. ``.only("fk__chars")``) no longer fails with a missing column. Unknown fields of related models now raise ``FieldError`` before the query runs. (#2505)
+- MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
+- ``prefetch_related()`` now adds its lookups to the ones the queryset already has instead of replacing them, so chained calls no longer drop earlier relations. (#2429)
+- ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)
+- Negative ``timedelta`` values passed to ``tortoise.converters.escape_timedelta`` (e.g. a ``TimeField`` ``db_default`` on MySQL) are now rendered correctly; ``timedelta(minutes=-30)`` used to become ``'-1:30:00'`` instead of ``'-00:30:00'``. (#2472)
+- SQLite schema defaults for datetime/time now match the runtime storage format (space separator, six-digit microseconds), fixing string comparison mismatches. (#2275)
+- Roll back a SQLite transaction when its ``COMMIT`` fails, for example with ``database is locked``. It used to stay open, so later writes on the connection could be lost. (#2496)
+- Fixed ``bulk_update(...).sql(params_inline=True)`` returning placeholders instead of inline values in ``CASE`` expressions and filters. (#2471)
+- Fields no longer modify the list passed as ``validators``. Sharing one list between several ``CharField`` made each of them enforce the smallest ``max_length``. (#2495)
+- ``pydantic_model_creator`` models with a ``CharEnumField`` no longer raise ``TypeError`` on every value when the enum isn't a ``str`` subclass. (#2499)
+- Roll back the explicit transaction in ``execute_many()`` on ``BaseException`` (including ``asyncio.CancelledError``) with ``shield_call()`` across the SQLite, asyncpg, MySQL, and ODBC backends. (#2469)
 - Filters on a related model's field (e.g. ``tournament__desc``) no longer use an annotation of the queryset with the same name (``desc``), which could return, update or delete the wrong rows. (#2486)
 - Join the through table once per relation path, so queries that use the same many-to-many relation more than once (``friends__friends``, ``tags__posts``) no longer match, update or delete the wrong rows. (#2484)
 - Filters and expressions that cross a self-referencing reverse foreign key, such as ``F("team_members__name")`` or ``team_members__team_members``, now read the right rows. ``Count()`` and ``F()`` on a foreign key or one-to-one relation name now read the related row. (#2484)

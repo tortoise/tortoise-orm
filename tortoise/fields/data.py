@@ -462,6 +462,14 @@ DatetimeFieldQueryValueType = TypeVar(
 DateFieldQueryValueType = TypeVar("DateFieldQueryValueType", datetime.date, int, float, str)
 
 
+def _is_number(value: str) -> bool:
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _resolve_backend_sql_type(field: Field) -> tuple[str, bool | None]:
     """Return the SQL type for the bound backend, plus its explicit IS_AWARE override.
 
@@ -606,10 +614,16 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             self.validate(None)
             return None
 
-        if isinstance(value, datetime.datetime):
-            value = self._prepare_datetime(value)  # ty:ignore[invalid-assignment]
-        self.validate(value)
-        return value
+        db_value: Any = value
+        if isinstance(db_value, str) and not _is_number(db_value):
+            # Same value as a model created with this string gets. Numbers are left alone,
+            # because they are the value of lookups like `__year`.
+            with contextlib.suppress(ValueError):
+                db_value = self.to_python_value_for_input(db_value)
+        if isinstance(db_value, datetime.datetime):
+            db_value = self._prepare_datetime(db_value)
+        self.validate(db_value)
+        return db_value  # ty:ignore[invalid-explicit-return]
 
     def _prepare_datetime(self, value: datetime.datetime) -> AwareDateTime | NaiveDateTime:
         if get_use_tz():
@@ -1031,7 +1045,11 @@ class UUIDField(Field[T_UUID], UUID):
         super().__init__(**kwargs)
 
     def to_db_value(self, value: Any, instance: type[Model] | Model) -> str | None:
-        return value and str(value)
+        if value is None:
+            return None
+        value = self.to_python_value(value)
+        self.validate(value)
+        return str(value)
 
     def to_python_value(self, value: Any) -> UUID | None:
         if value is None or isinstance(value, UUID):

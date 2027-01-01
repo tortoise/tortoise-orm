@@ -37,7 +37,7 @@ class Color(str, Enum):
     BLUE = "blue"
 
 
-class InheretedFromIntField(IntField):
+class InheritedFromIntField(IntField):
     pass
 
 
@@ -93,8 +93,8 @@ class TypeTestModel(Model):
     char_enum_field_nullable = CharEnumField(enum_type=Color, max_length=10, null=True)
 
     # inherited fields
-    inhereted_int_field_non_null = InheretedFromIntField(null=False)
-    inhereted_int_field_nullable = InheretedFromIntField(null=True)
+    inherited_int_field_non_null = InheritedFromIntField(null=False)
+    inherited_int_field_nullable = InheritedFromIntField(null=True)
 
 
 def test_char_field_nullability() -> None:
@@ -181,9 +181,9 @@ def test_binary_field_nullability() -> None:
 #     o.char_enum_field_non_null = Color.GREEN
 
 
-def test_inhereted_int_field() -> None:
+def test_inherited_int_field() -> None:
     o = TypeTestModel(
-        char_non_null="test", inhereted_int_field_non_null=42, inhereted_int_field_nullable=42
+        char_non_null="test", inherited_int_field_non_null=42, inherited_int_field_nullable=42
     )
-    o.inhereted_int_field_nullable = None
-    o.inhereted_int_field_non_null = 100
+    o.inherited_int_field_nullable = None
+    o.inherited_int_field_non_null = 100

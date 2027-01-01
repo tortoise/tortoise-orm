@@ -5,6 +5,7 @@ import ipaddress
 import re
 from decimal import Decimal
 from functools import cached_property
+from math import isnan
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -71,6 +72,10 @@ class NumericValidator(Validator):
     def _validate_type(self, value: Any) -> None:
         if not isinstance(value, self.types):
             raise ValidationError("Value must be a numeric value and is required")
+        if (isinstance(value, float) and isnan(value)) or (
+            isinstance(value, Decimal) and value.is_nan()
+        ):
+            raise ValidationError("Value must not be NaN")
 
 
 class MinValueValidator(NumericValidator):
@@ -271,6 +276,12 @@ class URLValidator(Validator):
         if split_url.hostname is None or len(split_url.hostname) > self.MAX_HOSTNAME_LENGTH:
             raise InvalidURL()
 
+        try:
+            # Accessing port validates its numeric range.
+            _ = split_url.port
+        except ValueError as e:
+            raise InvalidURL() from e
+
         if not self._url_regex.search(value):
             raise InvalidURL()
 
@@ -316,10 +327,8 @@ class EmailValidator(Validator):
         r'|^"([\001-\010\013\014\016-\037!#-\[\]-\177]|\\[\001-\011\013\014\016-\177])'
         r'*"\Z)'
     )
-    LITERAL_REGEX = (
-        # literal form, ipv4 or ipv6 address (SMTP 4.1.3)
-        r"\[([A-F0-9:.]+)\]\Z"
-    )
+    # RFC 5321 section 4.1.3; retain support for untagged IPv6 addresses.
+    LITERAL_REGEX = r"\[(IPv6:)?([A-F0-9:.]+)\]\Z"
 
     @cached_property
     def _user_regex(self) -> re.Pattern[str]:
@@ -333,16 +342,20 @@ class EmailValidator(Validator):
 
     @cached_property
     def _literal_regex(self) -> re.Pattern[str]:
-        return re.compile(self.LITERAL_REGEX, re.IGNORECASE)
+        # Without re.ASCII, re.IGNORECASE also matches dotted and dotless I in the IPv6: prefix.
+        return re.compile(self.LITERAL_REGEX, re.IGNORECASE | re.ASCII)
 
     def _validate_domain_part(self, domain_part: str) -> bool:
         if self._domain_regex.match(domain_part):
             return True
 
         if literal_match := self._literal_regex.match(domain_part):
-            ip_address = literal_match[1]
+            ipv6_prefix, ip_address = literal_match.groups()
             try:
-                validate_ipv46_address(ip_address)
+                if ipv6_prefix:
+                    validate_ipv6_address(ip_address)
+                else:
+                    validate_ipv46_address(ip_address)
                 return True
             except ValidationError:
                 pass
