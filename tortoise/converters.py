@@ -83,7 +83,7 @@ def escape_int(value: int, mapping=None) -> str:
 
 
 def escape_float(value: float, mapping=None) -> str:
-    return f"{value:.15g}"
+    return repr(value)
 
 
 def escape_unicode(value: str, mapping=None) -> str:
