@@ -150,7 +150,8 @@ class AsyncpgDBClient(BasePostgresClient):
             if normalized.startswith(("UPDATE", "DELETE", "INSERT")):
                 res = await connection.execute(*params)
                 try:
-                    rows_affected = int(res.split(" ")[1])
+                    # The number of rows comes last, e.g. "UPDATE 2" or "INSERT 0 2"
+                    rows_affected = int(res.split(" ")[-1])
                 except (AttributeError, IndexError, ValueError):  # pragma: nocoverage
                     rows_affected = 0
                 return rows_affected, []
