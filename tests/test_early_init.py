@@ -2,6 +2,7 @@ import pytest
 
 from tortoise import Tortoise, fields
 from tortoise.contrib.pydantic import pydantic_model_creator
+from tortoise.exceptions import ConfigurationError
 from tortoise.models import Model
 
 
@@ -336,3 +337,9 @@ async def test_early_init():
         "backward_o2o_fields": [],
         "m2m_fields": [],
     }
+
+
+@pytest.mark.parametrize("paths", ["tests.test_early_init", ""])
+def test_init_models_rejects_bare_string(paths):
+    with pytest.raises(ConfigurationError, match="iterable of module paths.*single string"):
+        Tortoise.init_models(paths, "models")
