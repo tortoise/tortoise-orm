@@ -1,6 +1,7 @@
-checkfiles = tortoise/ examples/ tests/ conftest.py
+src_dir = tortoise
+package = tortoise-orm
 py_warn = PYTHONDEVMODE=1
-pytest_opts = -n auto --cov=tortoise --cov-append --cov-branch --tb=native -q -m "not benchmark"
+pytest_opts = -n auto --cov=$(src_dir) --cov-append --cov-branch --tb=native -q -m "not benchmark"
 
 TORTOISE_MYSQL_PASS ?= 123456
 TORTOISE_POSTGRES_PASS ?= 123456
@@ -23,23 +24,25 @@ help:
 up:
 	uv lock --upgrade
 
+_deps:
+	uv sync --reinstall-package $(package) --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc $(options)
+
 deps:
-	uv sync --reinstall-package tortoise-orm --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc --extra aiomysql $(options)
+	$(MAKE) _deps options="--extra aiomysql $(options)"
 
 deps_with_asyncmy:
-	uv sync --reinstall-package tortoise-orm --frozen --all-groups --extra asyncpg --extra accel --extra psycopg --extra asyncodbc --extra asyncmy $(options)
+	$(MAKE) _deps options="--extra asyncmy $(options)"
 
 check: build _check
 _check:
-	uv run --frozen ruff format --check $(checkfiles) || (echo "Please run 'make style' to auto-fix style issues" && false)
-	uv run --frozen ruff check $(checkfiles)
-	#pylint -d C,W,R $(checkfiles)
+	uv run --frozen ruff format --check || (echo "Please run 'make style' to auto-fix style issues" && false)
+	uv run --frozen ruff check
 	$(MAKE) _codeqc
 
 style: deps _style
 _style:
-	uv run --frozen ruff format $(checkfiles)
-	uv run --frozen ruff check --fix $(checkfiles)
+	uv run --frozen ruff format
+	uv run --frozen ruff check --fix
 
 lint: build _lint
 _lint:
@@ -48,8 +51,8 @@ _lint:
 
 codeqc: build _codeqc
 _codeqc:
-	uv run --frozen mypy $(checkfiles)
-	uv run --frozen bandit -c pyproject.toml -r $(checkfiles)
+	uv run --frozen mypy
+	uv run --frozen bandit -c pyproject.toml -r $(src_dir)
 	uv run --frozen twine check dist/*
 
 test: deps
@@ -104,8 +107,7 @@ docs:
 	uv run --frozen sphinx-build -M html docs build
 
 build: deps
-	rm -fR dist/
-	uv build
+	uv build --clear
 
 _build:
 	uv build --offline --clear

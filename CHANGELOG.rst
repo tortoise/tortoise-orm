@@ -12,6 +12,29 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
+- ``DatetimeField`` filters and updates now read ISO 8601 strings as datetimes, like creating a model does. On SQLite such a filter compared text and could return the wrong rows, and an update stored the string as it was written. (#2583)
+- ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
+- Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)
+- ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.
+- ``__search`` now raises ``NotImplementedError`` on databases without full text search support, like SQLite. The filter used to be dropped, so ``filter(...).delete()`` removed every row. (#2549)
+- Reject a bare string passed to ``Tortoise.init_models()`` or ``Tortoise.init_app()`` before attempting to import individual characters. (#2551)
+- ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
+- ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
+- Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)
+- Quart: ``register_tortoise`` now enables the global connection fallback. Quart runs ``before_serving`` in a different task than the request handlers, so every query in a handler raised ``RuntimeError: No TortoiseContext is currently active``.
+- Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
+- Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
+- Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
+- Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
+- Run configured ``UUIDField`` validators before writing values. (#2408)
+- Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
+- SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
+- ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
+- ``Sum()`` and ``Avg()`` of a ``TimeDeltaField`` no longer raise ``TypeError`` in ``values()`` and ``values_list()`` on databases that return them as ``Decimal``, like PostgreSQL. Reported in #2513. (#2514)
+- ``EmailValidator`` now accepts IPv6 address literals with the ``IPv6:`` prefix, such as ``user@[IPv6:2001:db8::1]``. (#2520)
+- ``.offset()`` without ``.limit()`` no longer stops at 1,000,000 rows on SQLite and MySQL. Later rows were silently left out, and ``.count()`` returned at most 1,000,000. (#2516)
+- ``.only()`` with a field of a related model that has a ``source_field`` (e.g. ``.only("fk__chars")``) no longer fails with a missing column. Unknown fields of related models now raise ``FieldError`` before the query runs. (#2505)
 - MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
 - ``prefetch_related()`` now adds its lookups to the ones the queryset already has instead of replacing them, so chained calls no longer drop earlier relations. (#2429)
 - ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)

@@ -15,10 +15,13 @@ Each test:
 from __future__ import annotations
 
 import contextlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from enum import Enum
+from uuid import UUID
 
 import pytest
 
+from tortoise import fields
 from tortoise.exceptions import IntegrityError, OperationalError
 from tortoise.fields.data import CharField, DatetimeField, IntField
 from tortoise.fields.db_defaults import Now
@@ -569,6 +572,58 @@ async def test_alter_field_null_change(db_isolated):
     finally:
         with contextlib.suppress(Exception):
             await conn.execute_script(f"DROP TABLE IF EXISTS {q('test_config', dialect)}")
+
+
+class Status(str, Enum):
+    NEW = "new"
+
+
+async def _async_default() -> str:
+    return "from a coroutine"
+
+
+@pytest.mark.parametrize(
+    "field_class, options, default",
+    [
+        (fields.BooleanField, {}, False),
+        (fields.CharField, {"max_length": 20}, "don't know"),
+        (fields.CharField, {"max_length": 20}, _async_default),
+        (fields.CharEnumField, {"enum_type": Status}, Status.NEW),
+        (fields.DateField, {}, date(2024, 1, 31)),
+        (fields.DatetimeField, {}, datetime(2024, 1, 31, tzinfo=timezone.utc)),
+        (fields.JSONField, {}, dict),
+        (fields.UUIDField, {}, UUID(int=1)),
+        (fields.BinaryField, {}, b"\x00\xff"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_sqlite_null_to_required_fills_in_default(db_isolated, field_class, options, default):
+    """Rows without a value get the default, stored the same way as in a new row."""
+    conn = db_isolated.db()
+    if conn.capabilities.dialect != "sqlite":
+        pytest.skip("Only the table rebuild of SQLite fills in the default")
+    editor = _get_schema_editor(conn)
+    state = State(models={}, apps=StateApps(default_connections={"models": "models"}))
+
+    create_op = CreateModel(
+        name="Order",
+        fields=[
+            ("id", IntField(primary_key=True)),
+            ("value", field_class(null=True, **options)),
+        ],
+        options={"table": "test_order"},
+    )
+    await create_op.run("models", state, dry_run=False, state_editor=editor)
+    await conn.execute_script("INSERT INTO test_order (value) VALUES (NULL)")
+
+    alter_op = AlterField("Order", "value", field_class(default=default, **options))
+    await alter_op.run("models", state, dry_run=False, state_editor=editor)
+
+    await state.apps.get_model("models.Order").create()
+    old_row, new_row = await conn.execute_query_dict(
+        "SELECT value, typeof(value) AS type FROM test_order ORDER BY id"
+    )
+    assert old_row == new_row
 
 
 # ---------------------------------------------------------------------------

@@ -91,6 +91,52 @@ async def test_save_non_generated_duplicate_custom_id(db):
 
 
 @pytest.mark.asyncio
+async def test_create_with_pk_raises(db):
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        Tournament(pk=12345, name="Test")
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await Tournament.create(pk=12345, name="Test")
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await RequiredPKModel.create(pk="A", name="name_a")
+    assert await Tournament.all().count() == 0
+    assert await RequiredPKModel.all().count() == 0
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_and_update_or_create_with_pk(db):
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await Tournament.get_or_create(pk=12345, defaults={"name": "Test"})
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await Tournament.update_or_create(pk=12345, defaults={"name": "Test"})
+    assert await Tournament.all().count() == 0
+    # Looking up an existing row by pk still works.
+    tournament = await Tournament.create(name="Test")
+    mdl, created = await Tournament.get_or_create(pk=tournament.pk, defaults={"name": "Other"})
+    assert created is False
+    assert mdl == tournament
+    mdl, created = await Tournament.update_or_create(pk=tournament.pk, defaults={"name": "New"})
+    assert created is False
+    assert await Tournament.all().values_list("id", "name") == [(tournament.pk, "New")]
+
+
+@pytest.mark.asyncio
+async def test_related_create_with_pk_of_other_name(db):
+    tournament = await Tournament.create(name="Test")
+    with pytest.raises(TypeError, match=r"pass event_id=\.\.\. instead"):
+        await tournament.events.create(pk=12345, name="Event")
+    assert await Event.all().count() == 0
+
+
+@pytest.mark.asyncio
+async def test_create_with_pk_none_generates_pk(db):
+    mdl = await Tournament.create(pk=None, name="Test")
+    assert mdl.id is not None
+    mdl2, created = await Tournament.update_or_create(pk=None, defaults={"name": "Test2"})
+    assert created is True
+    assert mdl2.id not in (None, mdl.id)
+
+
+@pytest.mark.asyncio
 async def test_clone_pk_required_error(db):
     mdl = await RequiredPKModel.create(id="A", name="name_a")
     with pytest.raises(ParamsError):
