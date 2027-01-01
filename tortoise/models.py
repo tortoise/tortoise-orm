@@ -970,8 +970,10 @@ class Model(metaclass=ModelMeta):
             obj.__dict__.pop(f"_{name}", None)
         if pk is not EMPTY:
             obj.pk = pk
+            obj._custom_generated_pk = pk is not None and bool(self._meta.pk.generated)
         else:
             obj.pk = None
+            obj._custom_generated_pk = False
             pk_field: Field = self._meta.pk
             if not pk_field.generated:
                 if (default := pk_field.default) is None:

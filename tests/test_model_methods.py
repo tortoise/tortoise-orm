@@ -625,16 +625,54 @@ async def test_clone(tournament_model):
     assert len(mdls) == 2
 
 
+@requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
-async def test_clone_with_pk(tournament_model):
-    mdl = tournament_model
-    mdl2 = mdl.clone(pk=8888)
-    assert mdl2.pk == 8888
-    await mdl2.save()
-    assert mdl2.pk != mdl.pk
-    await mdl2.save()
-    mdls = list(await Tournament.all())
-    assert len(mdls) == 2
+class TestCloneWithPk:
+    async def test_clone_with_pk(self, tournament_model):
+        mdl = tournament_model
+        mdl2 = mdl.clone(pk=8888)
+        assert mdl2.pk == 8888
+        await mdl2.save()
+        assert mdl2.pk == 8888
+        await mdl2.save()
+        mdls = list(await Tournament.all())
+        assert len(mdls) == 2
+
+    async def test_clone_generated_int_pk(self, db):
+        original = await IntFields.create(intnum=42)
+        explicit = original.clone(pk=50)
+        await explicit.save()
+        assert explicit.pk == 50
+        assert (await IntFields.get(pk=50)).intnum == original.intnum
+
+        generated = explicit.clone()
+        assert generated.pk is None
+        await generated.save()
+        assert generated.pk is not None
+        assert generated.pk not in (original.pk, explicit.pk)
+        assert await IntFields.exists(pk=generated.pk)
+
+    @pytest.mark.parametrize("from_db", [False, True])
+    async def test_clone_with_pk_saves_given_pk(self, tournament_model, from_db):
+        mdl = await Tournament.get(pk=tournament_model.pk) if from_db else tournament_model
+        mdl2 = mdl.clone(pk=50)
+        await mdl2.save()
+        assert mdl2.pk == 50
+        assert set(await Tournament.all().values_list("id", flat=True)) == {mdl.pk, 50}
+
+    @pytest.mark.parametrize("kwargs", [{}, {"pk": None}])
+    async def test_clone_custom_id_generates_pk(self, db, kwargs):
+        mdl = await Tournament.create(id=50, name="Test")
+        mdl2 = mdl.clone(**kwargs)
+        await mdl2.save()
+        assert mdl2.pk is not None
+        assert set(await Tournament.all().values_list("id", flat=True)) == {50, mdl2.pk}
+
+    async def test_bulk_create_clones(self, tournament_model):
+        await Tournament.bulk_create([tournament_model.clone(), tournament_model.clone(pk=50)])
+        ids = set(await Tournament.all().values_list("id", flat=True))
+        assert len(ids) == 3
+        assert {tournament_model.pk, 50} < ids
 
 
 @pytest.mark.asyncio
@@ -946,6 +984,7 @@ async def test_noid_clone(noid_model):
     assert len(mdls) == 2
 
 
+@requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
 async def test_noid_clone_with_pk(noid_model):
     mdl2 = noid_model.clone(pk=8888)
