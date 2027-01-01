@@ -155,6 +155,11 @@ class AsyncpgDBClient(BasePostgresClient):
                     rows_affected = 0
                 return rows_affected, []
 
+            if normalized.startswith("WITH"):
+                statement = await connection.prepare(query, name="")
+                rows = await statement.fetch(*(values or ()))
+                return int(statement.get_statusmsg().split()[-1]), rows
+
             rows = await connection.fetch(*params)
             return len(rows), rows
 
