@@ -154,7 +154,6 @@ class F(Expression):
         else:
             # a regular model field, e.g. F("id")
             try:
-                meta = resolve_context.model._meta
                 # qualify with the table, a joined table may have a column with the same name
                 term = resolve_context.table[meta.fields_db_projection[self.name]]
 
