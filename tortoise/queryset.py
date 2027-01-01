@@ -2598,10 +2598,15 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
 
         if self._orderings:
             for field_name, order in self._orderings:
-                if field_name not in self._selects:
+                column = field_name
+                if column not in self._selects:
+                    column = self.model._meta.fields_db_projection.get(field_name, field_name)
+                if column not in self._selects:
                     raise ParamsError("Order by field must be in the select list for union queries")
 
-                self._union_query = self._union_query.orderby(field_name, order=order)
+                if self._qs[0]._fields_for_select:
+                    column = self.model._meta.fields_db_projection_reverse.get(column, column)
+                self._union_query = self._union_query.orderby(column, order=order)
 
         if self._limit is not None:
             self._union_query = self._union_query.limit(self._limit)
