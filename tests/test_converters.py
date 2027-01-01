@@ -1,8 +1,14 @@
+import sys
 from datetime import timedelta
 
 import pytest
 
-from tortoise.converters import escape_timedelta
+from tortoise.converters import escape_float, escape_timedelta
+
+
+@pytest.mark.parametrize("value", [1.0000000000000002, sys.float_info.max])
+def test_escape_float_preserves_precision(value: float) -> None:
+    assert float(escape_float(value)) == value
 
 
 @pytest.mark.parametrize(
