@@ -11,7 +11,6 @@ from pypika_tortoise import Query
 from tortoise.backends.base.executor import BaseExecutor
 from tortoise.backends.base.schema_generator import BaseSchemaGenerator
 from tortoise.connection import get_connections
-from tortoise.exceptions import TransactionManagementError
 from tortoise.log import db_client_logger
 
 T_conn = TypeVar("T_conn")  # Instance of client connection, such as: asyncpg.Connection()
@@ -35,6 +34,24 @@ except ImportError:
         rollback, not for multi-step cleanup that must run atomically.
         """
         await asyncio.shield(func())
+
+
+async def _shield_cleanup(func: Callable[[], Awaitable[Any]]) -> None:
+    """Run cleanup ``func`` to completion even if the current task is cancelled."""
+    coro = func()
+    if not inspect.isawaitable(coro):
+        return
+    task = asyncio.ensure_future(coro)
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError as exc:
+            if cancelled is None:
+                cancelled = exc
+    if cancelled is not None:
+        task.result()
+        raise cancelled
 
 
 #: A callable returning a password, awaited first if it returns an awaitable.
@@ -308,6 +325,11 @@ class TransactionalDBClient(BaseDBAsyncClient, abc.ABC):
 
     _finalized: bool = False
 
+    @property
+    def _has_active_transaction(self) -> bool:
+        """Whether a transaction has been started on this wrapper."""
+        return True
+
     @abc.abstractmethod
     async def begin(self) -> None: ...
 
@@ -395,11 +417,9 @@ class TransactionContextPooled(TransactionContext):
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         try:
-            if not self.client._finalized:
+            if not self.client._finalized and self.client._has_active_transaction:
                 if exc_type:
-                    # Can't rollback a transaction that already failed.
-                    if exc_type is not TransactionManagementError:
-                        await self.client.rollback()
+                    await _shield_cleanup(self.client.rollback)
                 else:
                     await self.client.commit()
         finally:
@@ -422,9 +442,7 @@ class NestedTransactionContext(TransactionContext):
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         if not self.client._finalized:
             if exc_type:
-                # Can't rollback a transaction that already failed.
-                if exc_type is not TransactionManagementError:
-                    await self.client.savepoint_rollback()
+                await _shield_cleanup(self.client.savepoint_rollback)
             else:
                 await self.client.release_savepoint()
 

@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar, cast
 
 import asyncpg
-from asyncpg.transaction import Transaction
+from asyncpg.transaction import Transaction, TransactionState
 
 from tortoise.backends.asyncpg.executor import AsyncpgExecutor
 from tortoise.backends.asyncpg.schema_generator import AsyncpgSchemaGenerator
@@ -184,6 +184,10 @@ class TransactionWrapper(AsyncpgDBClient, TransactionalDBClient):
         self._finalized = False
         self._parent: AsyncpgDBClient = connection
 
+    @property
+    def _has_active_transaction(self) -> bool:
+        return self.transaction is not None
+
     def _in_transaction(self) -> TransactionContext:
         # since we need to store the transaction object for each transaction block,
         # we need to wrap the connection with its own TransactionWrapper
@@ -223,7 +227,16 @@ class TransactionWrapper(AsyncpgDBClient, TransactionalDBClient):
             raise TransactionManagementError("Transaction is in invalid state")
         if self._finalized:
             raise TransactionManagementError("Transaction already finalised")
-        await self.transaction.rollback()
+        if self.transaction._state is TransactionState.FAILED:
+            if self._connection.is_in_transaction():
+                query = (
+                    f"ROLLBACK TO {self.transaction._id};"
+                    if self.transaction._nested
+                    else "ROLLBACK;"
+                )
+                await self._connection.execute(query)
+        else:
+            await self.transaction.rollback()
         self._finalized = True
 
     async def savepoint_rollback(self) -> None:

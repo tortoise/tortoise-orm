@@ -18,6 +18,7 @@ from tortoise.backends.base.client import (
     NestedTransactionContext,
     TransactionalDBClient,
     TransactionContext,
+    _shield_cleanup,
     shield_call,
 )
 from tortoise.backends.sqlite.executor import SqliteExecutor
@@ -209,15 +210,13 @@ class SqliteTransactionContext(TransactionContext):
         try:
             if not self.connection._finalized:
                 if exc_type:
-                    # Can't rollback a transaction that already failed.
-                    if exc_type is not TransactionManagementError:
-                        await shield_call(self.connection.rollback)
+                    await _shield_cleanup(self.connection.rollback)
                 else:
                     try:
                         await self.connection.commit()
                     except BaseException:
                         # SQLite can keep the transaction open when COMMIT fails.
-                        await shield_call(self.connection.rollback)
+                        await _shield_cleanup(self.connection.rollback)
                         raise
         finally:
             get_connections().reset(self.token)
