@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``DatetimeField`` now accepts a ``datetime.date`` and treats it as midnight of that day in the configured timezone. Creating a model with one used to raise ``TypeError``. Saving or filtering with one passed the bare date to the database driver, which decided what it meant: on SQLite ``filter(created_at=date)`` never matched a row stored at midnight, and asyncpg read it as midnight in the timezone of the machine. If you relied on the driver's reading, pass a ``datetime`` instead. (#2578)
 - Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
 - ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
