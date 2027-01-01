@@ -12,7 +12,16 @@ Unreleased
 
 Fixed
 ^^^^^
-- ``F()`` referencing a model field is now qualified with the table of the model, so filters and annotations no longer fail with an ambiguous column error when a joined table has a column with the same name. (#1561)
+- ``F()`` referencing a model field is now qualified with the table of the model, so filters and annotations no longer fail with an ambiguous column error when a joined table has a column with the same name. (#2547)
+- Reject out-of-range ports in ``URLValidator``. (#2365)
+- ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
+- ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
+- ``DatetimeField`` filters and updates now read ISO 8601 strings as datetimes, like creating a model does. On SQLite such a filter compared text and could return the wrong rows, and an update stored the string as it was written. (#2583)
+- ``Model.clone()`` no longer shares cached backward and many-to-many relations with the original, so relation changes on a clone no longer mutate the original's data. Fetch those relations again on the clone. (#2553)
+- Preserve IPv6 hosts and SQLite file paths when a database URL contains ``@`` in its path, query or fragment. (#2562)
+- ``makemigrations`` no longer fails with ``AttributeError`` when a field's ``default`` is a method of a built-in class, such as ``datetime.now`` or ``date.today``. A classmethod taken from a subclass is now written with that subclass instead of the class that defines it.
+- ``__search`` now raises ``NotImplementedError`` on databases without full text search support, like SQLite. The filter used to be dropped, so ``filter(...).delete()`` removed every row. (#2549)
+- Reject a bare string passed to ``Tortoise.init_models()`` or ``Tortoise.init_app()`` before attempting to import individual characters. (#2551)
 - ``QuerySet.contains()`` now respects ``limit()`` and ``offset()``, returning ``False`` for objects outside the selected rows. (#2523)
 - ``.only()`` with fields of a related model no longer returns ``None`` for an existing related object when the selected values are ``False``, ``0`` or ``""``, and no longer raises ``IndexError`` when it also names an annotation. (#2544)
 - Reject NaN values and bounds in ``MinValueValidator`` and ``MaxValueValidator``. (#2367)

@@ -752,6 +752,14 @@ class Model(metaclass=ModelMeta):
         self._custom_generated_pk = False
         self._await_when_save: dict[str, Callable[[], Awaitable[Any]]] = {}
 
+        # pk is a query/instance alias, not a field; silently dropping a real value would
+        # hide a mistake, so reject it. pk=None means "let the database generate one".
+        if kwargs.get("pk") is not None:
+            raise TypeError(
+                f"{type(self).__name__}() got an unexpected keyword argument 'pk': "
+                f"pk is an alias of the primary key in queries, pass {meta.pk_attr}=... instead"
+            )
+
         # Assign defaults for missing fields
         for key in meta.fields.difference(self._set_kwargs(kwargs)):
             field_object = meta.fields_map[key]
@@ -948,16 +956,24 @@ class Model(metaclass=ModelMeta):
 
         :param pk: An optionally required value if the model doesn't generate its own primary key.
             Any value you specify here will always be used.
-        :return: A copy of the current object without primary key information.
+        :return: A copy of the current object without primary key information. Fetched backward
+            and many-to-many relations are not copied.
         :raises ParamsError: If pk is required but not provided.
         """
         obj = copy(self)
         obj._saved_in_db = False
         obj._await_when_save = copy(self._await_when_save)
+        # Backward and many-to-many relations are cached on the instance and stay bound to it,
+        # so the clone must not share them with the original.
+        meta = self._meta
+        for name in meta.backward_fk_fields | meta.backward_o2o_fields | meta.m2m_fields:
+            obj.__dict__.pop(f"_{name}", None)
         if pk is not EMPTY:
             obj.pk = pk
+            obj._custom_generated_pk = pk is not None and bool(self._meta.pk.generated)
         else:
             obj.pk = None
+            obj._custom_generated_pk = False
             pk_field: Field = self._meta.pk
             if not pk_field.generated:
                 if (default := pk_field.default) is None:

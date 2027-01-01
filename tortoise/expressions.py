@@ -129,24 +129,19 @@ class F(Expression):
         output_field = None
 
         main_name_part, __, rest_name_parts = self.name.partition("__")
-        if main_name_part in resolve_context.model._meta.fetch_fields:
+        meta = resolve_context.model._meta
+        if main_name_part in meta.fetch_fields:
             # field in the format of "related_field__field" or "related_field__another_rel_field__field"
             term, joins, output_field = resolve_nested_field(
                 resolve_context.model, resolve_context.table, self.name
             )
-        elif (
-            rest_name_parts
-            and main_name_part in resolve_context.model._meta.fields_map
-            and isinstance(resolve_context.model._meta.fields_map[main_name_part], JSONField)
-        ):
+        elif rest_name_parts and isinstance(meta.fields_map.get(main_name_part), JSONField):
             # Accessing a JSON field, e.g. F("json_field__a__b")
             key_parts = [
                 int(item) if item.isdigit() else str(item) for item in rest_name_parts.split("__")
             ]
             term = resolve_field_json_path(
-                resolve_context.table[
-                    resolve_context.model._meta.fields_db_projection[main_name_part]
-                ],
+                resolve_context.table[meta.fields_db_projection[main_name_part]],
                 key_parts,
             )
         elif self.name in resolve_context.annotations:
