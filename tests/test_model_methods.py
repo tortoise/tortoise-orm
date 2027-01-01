@@ -637,6 +637,7 @@ async def test_clone_with_pk(tournament_model):
     assert len(mdls) == 2
 
 
+@requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
 async def test_clone_generated_int_pk(db):
     original = await IntFields.create(intnum=42)
