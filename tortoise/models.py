@@ -82,7 +82,7 @@ def get_together(meta: Model.Meta, together: str) -> tuple[tuple[str, ...], ...]
         _together = (_together,)
 
     # return without validation, validation will be done further in the code
-    return _together
+    return cast(tuple[tuple[str, ...], ...], _together)
 
 
 def prepare_default_ordering(meta: Model.Meta) -> tuple[tuple[str, Order], ...]:

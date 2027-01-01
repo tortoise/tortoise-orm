@@ -1626,7 +1626,7 @@ class ExistsQuery(AwaitableQuery):
         self.query._limit = self.query._wrapper_cls(1)
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
-        self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
+        self.query._select_other(ValueWrapper(1, allow_parametrize=False))
         self._apply_index_hints()
 
     def _apply_index_hints(self) -> None:
