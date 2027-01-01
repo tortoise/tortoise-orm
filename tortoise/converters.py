@@ -39,7 +39,7 @@ def escape_item(val: Any, mapping=None) -> str:
         # 2. single quotes are doubled for the surrounding SQL string
         #    literal.
         # See https://www.postgresql.org/docs/current/arrays.html#ARRAYS-INPUT
-        escaped = val.replace("\\", "\\\\").replace('"', '\\"').replace("'", "''")
+        escaped = val.translate(str.maketrans({"\\": "\\\\", '"': '\\"', "'": "''"}))
         return f'"{escaped}"'
 
     if mapping is None:
