@@ -311,6 +311,8 @@ The ``Meta`` class
 
         Specify ``manager`` to override the default manager.
         It should be instance of ``tortoise.manager.Manager`` or subclass.
+        Subclasses inherit a copy of an abstract model's custom manager unless
+        they define their own ``Meta.manager``.
 
         .. code-block:: python3
 

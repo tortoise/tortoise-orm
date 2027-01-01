@@ -19,4 +19,7 @@ class Manager:
         return QuerySet(self._model)
 
     def __getattr__(self, item: str) -> Any:
+        # copy() looks for __setstate__ before the manager has a model.
+        if item == "__setstate__":
+            raise AttributeError(item)
         return getattr(self.get_queryset(), item)

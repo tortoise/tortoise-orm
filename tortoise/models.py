@@ -552,6 +552,17 @@ class ModelMeta(type):
                     meta._default_ordering = base_meta._default_ordering
                     break
 
+        # Each inherited manager needs its own binding to the new model.
+        if not hasattr(meta_class, "manager"):
+            for base in bases:
+                base_meta = getattr(base, "_meta", None)
+                if base_meta and base_meta.abstract and type(base_meta.manager) is not Manager:
+                    meta.manager = copy(base_meta.manager)
+                    break
+        elif "manager" not in vars(meta_class):
+            # The model's Meta is itself a subclass, e.g. Meta(Base.Meta).
+            meta.manager = copy(meta.manager)
+
         new_class = super().__new__(cls, name, bases, attrs)
         for field in meta.fields_map.values():
             field.model = new_class  # type: ignore
