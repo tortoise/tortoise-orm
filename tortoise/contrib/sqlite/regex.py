@@ -31,11 +31,13 @@ def insensitive_posix_sqlite_regexp(field: Term, value: str):
 
 async def install_regexp_functions(connection: aiosqlite.Connection):
     def regexp(expr, item):
-        if not expr or not item:
+        if expr is None or item is None:
             return False
         return re.search(expr, item) is not None
 
     def iregexp(expr, item):
+        if expr is None or item is None:
+            return False
         return re.search(expr, item, re.IGNORECASE) is not None
 
     await connection.create_function("regexp", 2, regexp)
