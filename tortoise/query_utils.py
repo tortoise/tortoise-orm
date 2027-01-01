@@ -17,7 +17,6 @@ from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
 from tortoise.fields.relational import (
     BackwardFKRelation,
-    ForeignKeyFieldInstance,
     ManyToManyFieldInstance,
     RelationalField,
 )
@@ -145,12 +144,7 @@ def resolve_nested_field(
         joins.extend(get_joins_for_related_field(table, related_field, iter_field.model_field_name))
 
         model = related_field.related_model
-        related_table: Table = related_field.related_model._meta.basetable
-        if isinstance(related_field, (ForeignKeyFieldInstance, ManyToManyFieldInstance)):
-            related_table = related_table.as_(
-                _make_related_table_alias(table, iter_field.model_field_name)
-            )
-        table = related_table
+        table = joins[-1][0]
 
     last_field = fields[-1]
     if last_field.model_field_name in model._meta.fetch_fields:

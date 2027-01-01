@@ -1,8 +1,16 @@
 import pytest
 
 from tests.testmodels import JSONFields
+from tortoise import fields
+from tortoise.context import tortoise_test_context
 from tortoise.contrib.test import requireCapability
 from tortoise.expressions import Connector, F
+from tortoise.models import Model
+
+
+class Employee(Model):
+    name = fields.CharField(max_length=50)
+    manager = fields.ForeignKeyField("models.Employee", related_name="reports", null=True)
 
 
 def test_arithmetic():
@@ -150,6 +158,22 @@ async def test_filter_with_json_field_attribute_of_attribute(db):
         .first()
     )
     assert res.id == exp.id
+
+
+@pytest.mark.asyncio
+async def test_f_annotation_reads_reverse_self_join():
+    """Test F expression over a reverse relation of a self-referencing model."""
+    async with tortoise_test_context(modules=[__name__]):
+        manager = await Employee.create(name="Manager")
+        await Employee.create(name="Report", manager=manager)
+
+        report_names = await (
+            Employee.filter(pk=manager.pk)
+            .annotate(report_name=F("reports__name"))
+            .values_list("report_name", flat=True)
+        )
+
+    assert report_names == ["Report"]
 
 
 @requireCapability(support_json_attributes=True)

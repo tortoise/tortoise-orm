@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``F()`` over a reverse relation of a self-referencing model now reads the related row's column instead of the outer row's column. Annotations returned the object's own value when a model pointed to itself. (#2588)
 - Resolve bulk create conflict selectors through model source field mappings, with model field names taking precedence over database column names. (#2333)
 - Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
