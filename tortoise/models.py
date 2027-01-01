@@ -752,12 +752,12 @@ class Model(metaclass=ModelMeta):
         self._custom_generated_pk = False
         self._await_when_save: dict[str, Callable[[], Awaitable[Any]]] = {}
 
-        # "pk" is only an alias in queries and on instances, not a field, so it used to be
-        # ignored here. pk=None is still ignored, so a new key is made as before.
+        # pk is a query/instance alias, not a field; silently dropping a real value would
+        # hide a mistake, so reject it. pk=None means "let the database generate one".
         if kwargs.get("pk") is not None:
             raise TypeError(
-                f"{type(self).__name__}() got an unexpected keyword argument 'pk': pk is an"
-                f" alias of the primary key in queries, pass {meta.pk_attr}=... instead"
+                f"{type(self).__name__}() got an unexpected keyword argument 'pk': "
+                f"pk is an alias of the primary key in queries, pass {meta.pk_attr}=... instead"
             )
 
         # Assign defaults for missing fields
