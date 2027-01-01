@@ -65,7 +65,7 @@ async def test_bulk_create_maps_source_fields(db, selectors, mixed_pk):
 @pytest.mark.parametrize("client_type", ["AsyncpgDBClient", "MySQLClient"])
 @pytest.mark.parametrize("selectors", SELECTORS)
 @pytest.mark.parametrize("mixed_pk", [False, True])
-def test_bulk_create_source_fields_sql(db, client_type, selectors, mixed_pk):
+def test_bulk_create_source_fields_sql(client_type, selectors, mixed_pk):
     if client_type == "AsyncpgDBClient":
         pytest.importorskip("asyncpg")
         from tortoise.backends.asyncpg.client import AsyncpgDBClient as client_cls
