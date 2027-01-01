@@ -5,8 +5,6 @@ import pytest_asyncio
 
 from tests.testmodels import SourceFields
 from tortoise import Model, fields
-from tortoise.backends.asyncpg.client import AsyncpgDBClient
-from tortoise.backends.mysql.client import MySQLClient
 from tortoise.context import tortoise_test_context
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import NotEQ
@@ -64,11 +62,20 @@ async def test_bulk_create_maps_source_fields(db, selectors, mixed_pk):
         assert await SourceFields.get(chars="new").values("blip") == {"blip": "inserted"}
 
 
-@pytest.mark.parametrize("client_type", [AsyncpgDBClient, MySQLClient])
+@pytest.mark.parametrize("client_type", ["AsyncpgDBClient", "MySQLClient"])
 @pytest.mark.parametrize("selectors", SELECTORS)
 @pytest.mark.parametrize("mixed_pk", [False, True])
 def test_bulk_create_source_fields_sql(db, client_type, selectors, mixed_pk):
-    client = client_type(
+    if client_type == "AsyncpgDBClient":
+        pytest.importorskip("asyncpg")
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient as client_cls
+    else:
+        try:
+            from tortoise.backends.mysql.client import MySQLClient
+        except ImportError:
+            pytest.skip("Only for MySQL")
+        client_cls = MySQLClient
+    client = client_cls(
         user="test",
         password="test",
         database="test",
