@@ -10,7 +10,7 @@ from pathlib import Path
 import anyio
 import pytest
 from asgi_lifespan import LifespanManager
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 
 from tortoise.contrib.test import truncate_all_models
 from tortoise.fields.data import JSON_LOADS

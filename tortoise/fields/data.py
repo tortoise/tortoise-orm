@@ -462,6 +462,14 @@ DatetimeFieldQueryValueType = TypeVar(
 DateFieldQueryValueType = TypeVar("DateFieldQueryValueType", datetime.date, int, float, str)
 
 
+def _is_number(value: str) -> bool:
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _resolve_backend_sql_type(field: Field) -> tuple[str, bool | None]:
     """Return the SQL type for the bound backend, plus its explicit IS_AWARE override.
 
@@ -606,10 +614,16 @@ class DatetimeField(Field[T_DATETIME], datetime.datetime):
             self.validate(None)
             return None
 
-        if isinstance(value, datetime.datetime):
-            value = self._prepare_datetime(value)  # ty:ignore[invalid-assignment]
-        self.validate(value)
-        return value
+        db_value: Any = value
+        if isinstance(db_value, str) and not _is_number(db_value):
+            # Same value as a model created with this string gets. Numbers are left alone,
+            # because they are the value of lookups like `__year`.
+            with contextlib.suppress(ValueError):
+                db_value = self.to_python_value_for_input(db_value)
+        if isinstance(db_value, datetime.datetime):
+            db_value = self._prepare_datetime(db_value)
+        self.validate(db_value)
+        return db_value  # ty:ignore[invalid-explicit-return]
 
     def _prepare_datetime(self, value: datetime.datetime) -> AwareDateTime | NaiveDateTime:
         if get_use_tz():
@@ -1031,7 +1045,11 @@ class UUIDField(Field[T_UUID], UUID):
         super().__init__(**kwargs)
 
     def to_db_value(self, value: Any, instance: type[Model] | Model) -> str | None:
-        return value and str(value)
+        if value is None:
+            return None
+        value = self.to_python_value(value)
+        self.validate(value)
+        return str(value)
 
     def to_python_value(self, value: Any) -> UUID | None:
         if value is None or isinstance(value, UUID):
@@ -1084,7 +1102,7 @@ class IntEnumFieldInstance(SmallIntField):
         self,
         enum_type: type[IntEnum],
         description: str | None = None,
-        generated: bool = False,
+        generated: bool | None = None,
         **kwargs: Any,
     ) -> None:
         # Validate values
@@ -1092,7 +1110,7 @@ class IntEnumFieldInstance(SmallIntField):
         for item in enum_type:
             try:
                 value = int(item.value)
-            except ValueError as e:
+            except (TypeError, ValueError) as e:
                 raise ConfigurationError("IntEnumField only supports integer enums!") from e
             if not minimum <= value < 32768:
                 raise ConfigurationError(
@@ -1103,12 +1121,13 @@ class IntEnumFieldInstance(SmallIntField):
         if description is None:
             description = "\n".join(f"{e.name}: {int(e.value)}" for e in enum_type)[:2048]
 
+        if generated is not None:
+            kwargs["generated"] = generated
         super().__init__(description=description, **kwargs)
         self.enum_type = enum_type
 
     def to_python_value(self, value: int | None) -> IntEnum | None:
-        value = self.enum_type(value) if value is not None else None
-        return value
+        return self.enum_type(value) if value is not None else None
 
     def to_db_value(self, value: IntEnum | None | int, instance: type[Model] | Model) -> int | None:
         if isinstance(value, IntEnum):

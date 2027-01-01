@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, cast
+
 import pytest
 import pytest_asyncio
 
@@ -26,7 +28,7 @@ from tortoise.exceptions import (
     ParamsError,
 )
 from tortoise.expressions import F, RawSQL, Subquery, Value
-from tortoise.functions import Avg
+from tortoise.functions import Avg, Count
 
 # TODO: Test the many exceptions in QuerySet
 # TODO: .filter(intnum_null=None) does not work as expected
@@ -84,6 +86,48 @@ async def test_contains(db, intfields_data):
     assert await IntFields.filter(intnum__lt=50).contains(obj)
 
     assert not await IntFields.filter(intnum__gt=50).contains(obj)
+
+
+@pytest.mark.asyncio
+async def test_contains_with_limit_and_offset(db, intfields_data):
+    first = await IntFields.get(intnum=10)
+    second = await IntFields.get(intnum=13)
+    last = await IntFields.get(intnum=97)
+
+    qs = IntFields.all().order_by("intnum")
+    assert await qs.limit(1).contains(first)
+    assert await qs.limit(1).contains(second) is False
+    assert await qs.offset(1).contains(first) is False
+    assert await qs.offset(1).contains(second)
+    assert await qs.offset(1).limit(1).contains(second)
+    assert await qs.offset(1).limit(1).contains(last) is False
+    assert await qs.limit(0).contains(first) is False
+    assert await qs.filter(intnum__gt=10).limit(1).contains(second)
+
+    qs = IntFields.all().order_by("-intnum")
+    assert await qs.limit(1).contains(last)
+    assert await qs.limit(1).contains(first) is False
+
+
+@pytest.mark.asyncio
+async def test_contains_with_limit_and_related_ordering(db):
+    alice = await Author.create(name="Alice")
+    bob = await Author.create(name="Bob")
+    by_bob = await Book.create(name="First", author=bob, rating=4)
+    by_alice = await Book.create(name="Second", author=alice, rating=5)
+
+    books = Book.all().order_by("author__name").limit(1)
+    assert await books.contains(by_alice)
+    assert await books.contains(by_bob) is False
+
+    await Book.create(name="Third", author=bob, rating=3)
+    authors = Author.annotate(books_count=Count("books")).order_by("-books_count").limit(1)
+    assert await authors.contains(bob)
+    assert await authors.contains(alice) is False
+
+    authors = Author.filter(books__rating__gt=0).order_by("-name").distinct().limit(2)
+    assert await authors.contains(bob)
+    assert await authors.contains(alice)
 
 
 @pytest.mark.asyncio
@@ -199,6 +243,16 @@ async def test_offset_count_beyond_total(db, intfields_data):
 async def test_offset_negative(db, intfields_data):
     with pytest.raises(ParamsError, match="Offset should be non-negative number"):
         await IntFields.all().offset(-10)
+
+
+@requireCapability(dialect="sqlite")
+@pytest.mark.asyncio
+async def test_offset_without_limit_on_large_table(db):
+    await connections.get("models").execute_query(
+        "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1000002)"
+        " INSERT INTO intfields (intnum) SELECT n FROM seq"
+    )
+    assert await IntFields.all().offset(1).count() == 1_000_001
 
 
 @pytest.mark.asyncio
@@ -497,7 +551,7 @@ async def test_latest(db, intfields_data):
         await IntFields.all().latest()
 
     with pytest.raises(FieldError):
-        await IntFields.all().latest("some_unkown_field")
+        await IntFields.all().latest("some_unknown_field")
 
 
 @pytest.mark.asyncio
@@ -528,7 +582,7 @@ async def test_earliest(db, intfields_data):
         await IntFields.all().earliest()
 
     with pytest.raises(FieldError):
-        await IntFields.all().earliest("some_unkown_field")
+        await IntFields.all().earliest("some_unknown_field")
 
 
 @pytest.mark.asyncio
@@ -935,6 +989,17 @@ async def test_postgres_search(db):
     assert ret.name == name
 
 
+@requireCapability(dialect="sqlite")
+@pytest.mark.asyncio
+async def test_search_unsupported_raises(db):
+    await Tournament.create(name="hello world")
+    with pytest.raises(NotImplementedError, match="search filter operator is not supported"):
+        await Tournament.filter(name__search="other")
+    with pytest.raises(NotImplementedError, match="search filter operator is not supported"):
+        await Tournament.filter(name__search="other").delete()
+    assert await Tournament.all().count() == 1
+
+
 @pytest.mark.asyncio
 async def test_subquery_select(db):
     t1 = await Tournament.create(name="1")
@@ -1011,6 +1076,13 @@ async def test_f_annotation_referenced_in_annotation(db):
         .annotate(intnum_plus_1=F("intnum") + 1)
         .annotate(intnum_plus_2=F("intnum_plus_1") + 1)
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedIntFields(IntFields):
+            intnum_plus_1: int
+            intnum_plus_2: int
+
+        events = cast(list[AnnotatedIntFields], events)
     assert len(events) == 1
     assert events[0].intnum_plus_1 == 2
     assert events[0].intnum_plus_2 == 3
@@ -1019,6 +1091,8 @@ async def test_f_annotation_referenced_in_annotation(db):
     events = await IntFields.filter(id=instance.id).annotate(
         intnum_plus_1=F("intnum") + 1, intnum_plus_2=F("intnum_plus_1") + 1
     )
+    if TYPE_CHECKING:
+        events = cast(list[AnnotatedIntFields], events)
     assert len(events) == 1
     assert events[0].intnum_plus_1 == 2
     assert events[0].intnum_plus_2 == 3
@@ -1033,6 +1107,13 @@ async def test_rawsql_annotation_referenced_in_annotation(db):
         .annotate(ten=RawSQL("20 / 2"))
         .annotate(ten_plus_1=F("ten") + 1)
     )
+    if TYPE_CHECKING:
+
+        class AnnotatedIntFields(IntFields):
+            ten: int
+            ten_plus_1: int
+
+        events = cast(list[AnnotatedIntFields], events)
 
     assert len(events) == 1
     assert events[0].ten == 10
@@ -1046,10 +1127,18 @@ async def test_joins_in_arithmetic_expressions(db):
     await Book.create(name="2", author=author, rating=5)
 
     ret = await Author.annotate(rating=Avg(F("books__rating") + 1))
+    if TYPE_CHECKING:
+
+        class AnnotatedAuthor(Author):
+            rating: float
+
+        ret = cast(list[AnnotatedAuthor], ret)
     assert len(ret) == 1
     assert ret[0].rating == 4.0
 
     ret = await Author.annotate(rating=Avg(F("books__rating") * 2 - F("books__rating")))
+    if TYPE_CHECKING:
+        ret = cast(list[AnnotatedAuthor], ret)
     assert len(ret) == 1
     assert ret[0].rating == 3.0
 
@@ -1179,32 +1268,53 @@ async def test_union_order_by_multiple_fields(db):
 
 @requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
-async def test_union_limit(db):
-    r1 = await Reporter.create(name="B")
-    t1 = await Tournament.create(name="A")
-    await Reporter.create(name="D")
-    await Tournament.create(name="C")
+class TestOffsetLimit:
+    async def test_union_limit(self, db):
+        r1 = await Reporter.create(name="B")
+        t1 = await Tournament.create(name="A")
+        await Reporter.create(name="D")
+        await Tournament.create(name="C")
 
-    qs1 = Tournament.all().only("id", "name")
-    qs2 = Reporter.all().only("id", "name")
+        qs1 = Tournament.all().only("id", "name")
+        qs2 = Reporter.all().only("id", "name")
 
-    result = await qs1.union(qs2).order_by("name").limit(2)
-    assert list(result) == [t1, r1]
+        result = await qs1.union(qs2).order_by("name").limit(2)
+        assert list(result) == [t1, r1]
 
+    async def test_union_offset(self, db):
+        await Tournament.create(name="T1")
+        await Tournament.create(name="T2")
+        t3 = await Tournament.create(name="T3")
+        t4 = await Tournament.create(name="T4")
 
-@requireCapability(dialect=NotEQ("mssql"))
-@pytest.mark.asyncio
-async def test_union_offset(db):
-    await Tournament.create(name="T1")
-    await Tournament.create(name="T2")
-    t3 = await Tournament.create(name="T3")
-    t4 = await Tournament.create(name="T4")
+        qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+        qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
 
-    qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
-    qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+        result = await qs1.union(qs2).order_by("name").limit(4).offset(2)
+        assert list(result) == [t3, t4]
 
-    result = await qs1.union(qs2).order_by("name").limit(4).offset(2)
-    assert list(result) == [t3, t4]
+    async def test_union_offset_without_limit(self, db):
+        await Tournament.create(name="T1")
+        await Tournament.create(name="T2")
+        t3 = await Tournament.create(name="T3")
+        t4 = await Tournament.create(name="T4")
+
+        qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+        qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+
+        result = await qs1.union(qs2).order_by("name").offset(2)
+        assert list(result) == [t3, t4]
+
+    async def test_union_offset_without_limit_count(self, db):
+        await Tournament.create(name="T1")
+        await Tournament.create(name="T2")
+        await Tournament.create(name="T3")
+        await Tournament.create(name="T4")
+
+        qs1 = Tournament.filter(name__in=["T1", "T2"]).only("id", "name")
+        qs2 = Tournament.filter(name__in=["T3", "T4"]).only("id", "name")
+
+        assert await qs1.union(qs2).offset(1).count() == 3
 
 
 @pytest.mark.asyncio
@@ -1333,3 +1443,16 @@ async def test_update_filter_by_related_field(db):
     # negative control: the other author's book keeps its rating
     other = await Book.get(name="A Wizard of Earthsea")
     assert other.rating == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("projection", ["values", "values_list", "flat"])
+async def test_projected_query_honors_zero_limit(db, projection):
+    await Tournament.create(name="example")
+    query = Tournament.all().limit(0)
+    assert await query == []
+    if projection == "values":
+        projected = query.values("id")
+    else:
+        projected = query.values_list("id", flat=projection == "flat")
+    assert await projected == []

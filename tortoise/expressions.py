@@ -16,7 +16,7 @@ from pypika_tortoise.utils import format_alias_sql
 
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
-from tortoise.fields.data import JSONField
+from tortoise.fields.data import JSONField, TimeDeltaField
 from tortoise.fields.relational import RelationalField
 from tortoise.query_utils import (
     QueryModifier,
@@ -129,22 +129,19 @@ class F(Expression):
         output_field = None
 
         main_name_part, __, rest_name_parts = self.name.partition("__")
-        if main_name_part in resolve_context.model._meta.fetch_fields:
+        meta = resolve_context.model._meta
+        if main_name_part in meta.fetch_fields:
             # field in the format of "related_field__field" or "related_field__another_rel_field__field"
             term, joins, output_field = resolve_nested_field(
                 resolve_context.model, resolve_context.table, self.name
             )
-        elif (
-            rest_name_parts
-            and main_name_part in resolve_context.model._meta.fields_map
-            and isinstance(resolve_context.model._meta.fields_map[main_name_part], JSONField)
-        ):
+        elif rest_name_parts and isinstance(meta.fields_map.get(main_name_part), JSONField):
             # Accessing a JSON field, e.g. F("json_field__a__b")
             key_parts = [
                 int(item) if item.isdigit() else str(item) for item in rest_name_parts.split("__")
             ]
             term = resolve_field_json_path(
-                PypikaField(resolve_context.model._meta.fields_db_projection[main_name_part]),
+                PypikaField(meta.fields_db_projection[main_name_part]),
                 key_parts,
             )
         elif self.name in resolve_context.annotations:
@@ -157,7 +154,6 @@ class F(Expression):
         else:
             # a regular model field, e.g. F("id")
             try:
-                meta = resolve_context.model._meta
                 term = PypikaField(meta.fields_db_projection[self.name])
 
                 if (output_field := meta.fields_map.get(self.name, None)) and (
@@ -345,8 +341,9 @@ class Q:
             ResolveContext(
                 model=related_field.related_model,
                 table=required_joins[-1][0],
-                annotations=resolve_context.annotations,
-                custom_filters=resolve_context.custom_filters,
+                # Annotations belong to the queryset's model, not to the related one
+                annotations={},
+                custom_filters={},
             )
         )
         return QueryModifier(joins=required_joins) & modifier
@@ -652,6 +649,19 @@ class Aggregate(Function):
         if self.distinct:
             return function.distinct()
         return function
+
+    def to_python_value(self, value: Any) -> Any:
+        """
+        Convert an aggregate returned by the database, based on the type of the field.
+
+        :param value: Value from the database
+        """
+        field_object = cast("Field", self.field_object)
+        if value is not None and isinstance(field_object, TimeDeltaField):
+            # Depending on the database this is an int, a float or a Decimal, and timedelta()
+            # doesn't accept a Decimal. The column holds whole microseconds, so drop any fraction.
+            value = int(value)
+        return field_object.to_python_value(value)
 
     def _resolve_argument(
         self, resolve_context: ResolveContext, value: Any, *, treat_str_as_field: bool

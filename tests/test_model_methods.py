@@ -93,6 +93,52 @@ async def test_save_non_generated_duplicate_custom_id(db):
 
 
 @pytest.mark.asyncio
+async def test_create_with_pk_raises(db):
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        Tournament(pk=12345, name="Test")
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await Tournament.create(pk=12345, name="Test")
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await RequiredPKModel.create(pk="A", name="name_a")
+    assert await Tournament.all().count() == 0
+    assert await RequiredPKModel.all().count() == 0
+
+
+@pytest.mark.asyncio
+async def test_get_or_create_and_update_or_create_with_pk(db):
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await Tournament.get_or_create(pk=12345, defaults={"name": "Test"})
+    with pytest.raises(TypeError, match=r"pass id=\.\.\. instead"):
+        await Tournament.update_or_create(pk=12345, defaults={"name": "Test"})
+    assert await Tournament.all().count() == 0
+    # Looking up an existing row by pk still works.
+    tournament = await Tournament.create(name="Test")
+    mdl, created = await Tournament.get_or_create(pk=tournament.pk, defaults={"name": "Other"})
+    assert created is False
+    assert mdl == tournament
+    mdl, created = await Tournament.update_or_create(pk=tournament.pk, defaults={"name": "New"})
+    assert created is False
+    assert await Tournament.all().values_list("id", "name") == [(tournament.pk, "New")]
+
+
+@pytest.mark.asyncio
+async def test_related_create_with_pk_of_other_name(db):
+    tournament = await Tournament.create(name="Test")
+    with pytest.raises(TypeError, match=r"pass event_id=\.\.\. instead"):
+        await tournament.events.create(pk=12345, name="Event")
+    assert await Event.all().count() == 0
+
+
+@pytest.mark.asyncio
+async def test_create_with_pk_none_generates_pk(db):
+    mdl = await Tournament.create(pk=None, name="Test")
+    assert mdl.id is not None
+    mdl2, created = await Tournament.update_or_create(pk=None, defaults={"name": "Test2"})
+    assert created is True
+    assert mdl2.id not in (None, mdl.id)
+
+
+@pytest.mark.asyncio
 async def test_clone_pk_required_error(db):
     mdl = await RequiredPKModel.create(id="A", name="name_a")
     with pytest.raises(ParamsError):
@@ -621,16 +667,54 @@ async def test_clone(tournament_model):
     assert len(mdls) == 2
 
 
+@requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
-async def test_clone_with_pk(tournament_model):
-    mdl = tournament_model
-    mdl2 = mdl.clone(pk=8888)
-    assert mdl2.pk == 8888
-    await mdl2.save()
-    assert mdl2.pk != mdl.pk
-    await mdl2.save()
-    mdls = list(await Tournament.all())
-    assert len(mdls) == 2
+class TestCloneWithPk:
+    async def test_clone_with_pk(self, tournament_model):
+        mdl = tournament_model
+        mdl2 = mdl.clone(pk=8888)
+        assert mdl2.pk == 8888
+        await mdl2.save()
+        assert mdl2.pk == 8888
+        await mdl2.save()
+        mdls = list(await Tournament.all())
+        assert len(mdls) == 2
+
+    async def test_clone_generated_int_pk(self, db):
+        original = await IntFields.create(intnum=42)
+        explicit = original.clone(pk=50)
+        await explicit.save()
+        assert explicit.pk == 50
+        assert (await IntFields.get(pk=50)).intnum == original.intnum
+
+        generated = explicit.clone()
+        assert generated.pk is None
+        await generated.save()
+        assert generated.pk is not None
+        assert generated.pk not in (original.pk, explicit.pk)
+        assert await IntFields.exists(pk=generated.pk)
+
+    @pytest.mark.parametrize("from_db", [False, True])
+    async def test_clone_with_pk_saves_given_pk(self, tournament_model, from_db):
+        mdl = await Tournament.get(pk=tournament_model.pk) if from_db else tournament_model
+        mdl2 = mdl.clone(pk=50)
+        await mdl2.save()
+        assert mdl2.pk == 50
+        assert set(await Tournament.all().values_list("id", flat=True)) == {mdl.pk, 50}
+
+    @pytest.mark.parametrize("kwargs", [{}, {"pk": None}])
+    async def test_clone_custom_id_generates_pk(self, db, kwargs):
+        mdl = await Tournament.create(id=50, name="Test")
+        mdl2 = mdl.clone(**kwargs)
+        await mdl2.save()
+        assert mdl2.pk is not None
+        assert set(await Tournament.all().values_list("id", flat=True)) == {50, mdl2.pk}
+
+    async def test_bulk_create_clones(self, tournament_model):
+        await Tournament.bulk_create([tournament_model.clone(), tournament_model.clone(pk=50)])
+        ids = set(await Tournament.all().values_list("id", flat=True))
+        assert len(ids) == 3
+        assert {tournament_model.pk, 50} < ids
 
 
 @pytest.mark.asyncio
@@ -942,6 +1026,7 @@ async def test_noid_clone(noid_model):
     assert len(mdls) == 2
 
 
+@requireCapability(dialect=NotEQ("mssql"))
 @pytest.mark.asyncio
 async def test_noid_clone_with_pk(noid_model):
     mdl2 = noid_model.clone(pk=8888)
