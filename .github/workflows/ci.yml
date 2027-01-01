@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-22.04
     strategy:
       matrix:
-        python-version: ["3.10", "3.14"]
+        python-version: ["3.10", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-22.04
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -91,6 +91,14 @@ jobs:
           TORTOISE_TEST_POETRY_ADD: 1
           PYTHONDEVMODE: 1
           PYTEST_ARGS: "-n auto --cov=tortoise --cov-append --cov-branch --tb=native -q"
+      - name: Test without anyio
+        if: matrix.python-version == '3.15'
+        run: |
+          uv pip uninstall anyio
+          uv run --no-sync pytest $PYTEST_ARGS tests
+        env:
+          PYTHONDEVMODE: 1
+          PYTEST_ARGS: "-n auto --cov=tortoise --cov-append --cov-branch --tb=native -q"
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
@@ -115,7 +123,7 @@ jobs:
       TORTOISE_POSTGRES_PASS: 123456
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -161,7 +169,54 @@ jobs:
       TORTOISE_MYSQL_PASS: 123456
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "latest-known"
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+      - name: Install dependencies
+        run: make deps
+      - name: Test MySQL InnoDB
+        run: make test_mysql
+        env:
+          PYTHONDEVMODE: 1
+      - name: Test MySQL asyncmy
+        if: matrix.python-version == '3.10' || matrix.python-version == '3.15'
+        run: make test_mysql_asyncmy
+        env:
+          PYTHONDEVMODE: 1
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-mysql-${{ matrix.python-version }}
+          path: .coverage
+          if-no-files-found: error
+          include-hidden-files: true
+
+  test-mysql-myisam:
+    runs-on: ubuntu-22.04
+    services:
+      mysql:
+        image: mysql:8
+        ports:
+          - 3306:3306
+        env:
+          MYSQL_ROOT_PASSWORD: 123456
+        options: --health-cmd="mysqladmin ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      TORTOISE_TEST_MODULES: tests.testmodels
+      TORTOISE_MYSQL_PASS: 123456
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -180,18 +235,10 @@ jobs:
         run: make test_mysql_myisam
         env:
           PYTHONDEVMODE: 1
-      - name: Test MySQL InnoDB
-        run: make test_mysql
-        env:
-          PYTHONDEVMODE: 1
-      - name: Test MySQL asyncmy
-        run: make test_mysql_asyncmy
-        env:
-          PYTHONDEVMODE: 1
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: coverage-mysql-${{ matrix.python-version }}
+          name: coverage-mysql-myisam-${{ matrix.python-version }}
           path: .coverage
           if-no-files-found: error
           include-hidden-files: true
@@ -217,7 +264,7 @@ jobs:
       TORTOISE_MSSQL_DRIVER: ODBC Driver 18 for SQL Server
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - name: Install ODBC driver
         run: |
@@ -251,8 +298,11 @@ jobs:
           include-hidden-files: true
 
   coverage:
-    needs: [test-sqlite, test-postgres, test-mysql, test-mssql]
+    needs: [test-sqlite, test-postgres, test-mysql, test-mysql-myisam, test-mssql]
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

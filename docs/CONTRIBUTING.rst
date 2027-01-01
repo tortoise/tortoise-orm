@@ -54,14 +54,29 @@ The code is structured in the following directories:
 ``tortoise/fields/``:
     The Fields are defined here.
 ``tortoise/backends/``:
-    DB Backends, such as ``sqlite``, ``asyncpg``, ``psycopg`` & ``mysql``
-``tortoise/backends/base/``:
-    Common DB Backend code
+    DB Backends, such as ``sqlite``, ``asyncpg``, ``psycopg``, ``mysql``, ``mssql`` & ``oracle``
+
+    ``tortoise/backends/base/``:
+        Common DB Backend code
+    ``tortoise/backends/base_postgres/``:
+        Shared PostgreSQL logic (``asyncpg`` and ``psycopg``)
+    ``tortoise/backends/odbc/``:
+        Shared base for ``mssql`` and ``oracle``
+
+``tortoise/migrations/``:
+    Schema migration framework, autodetector, operations, and backend schema editors (``tortoise/migrations/schema_editor/``)
+``tortoise/cli/``:
+    Command-line interface (``tortoise`` CLI for initializing, generating, and applying migrations)
 ``tortoise/contrib/``:
     Anything that helps people use the project, such as Testing framework and linter plugins
 ``tests/``:
     The Tortoise test code
 
+Architecture overview:
+
+* A DB URL scheme maps to an engine in ``DB_LOOKUP`` (``tortoise/backends/base/config_generator.py``), which expands the URL into a connection config whose ``client_class`` is loaded by ``tortoise/connection.py``.
+* Queries flow from ``QuerySet`` to the client's ``executor_class`` (``tortoise/backends/<db>/executor.py``).
+* Two DDL paths exist: ``Tortoise.generate_schemas()`` uses ``tortoise/backends/<db>/schema_generator.py``, while migrations use ``tortoise/migrations/schema_editor/<db>.py`` (selected in ``_schema_editor()`` inside ``tortoise/migrations/executor.py``). Adding or updating a backend touches both.
 
 Coding Guideline
 ================
@@ -85,7 +100,7 @@ Style
 -----
 
 We try and automate as much as we can, so a simple ``make style`` (or ``uvx prek run --all-files``) will do automated formatting, style checking and linting, but these don't pick up on the non-obvious style preferences.
-Before creating a PR, please run ``make check`` (or ``uvx prek run --all-files --group check``) to ensure code quality.
+Before creating a PR, please run ``make check`` (or ``uvx prek run --all-files --group @ungrouped --group check``) to ensure code quality.
 
 Tortoise ORM follows a the following agreed upon style:
 

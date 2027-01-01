@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import datetime
 import functools
+import runpy
 import textwrap
+from decimal import Decimal
 from enum import Enum, IntEnum
 from pathlib import Path
 
@@ -17,6 +20,7 @@ from tortoise.migrations.operations import (
     CreateModel,
     RenameField,
     RunPython,
+    RunSQL,
 )
 from tortoise.migrations.writer import MigrationWriter
 
@@ -423,6 +427,35 @@ def test_writer_rejects_partial_lambda(tmp_path: Path, monkeypatch) -> None:
         writer.as_string()
 
 
+class _LabelBase:
+    @classmethod
+    def label(cls) -> str:
+        return cls.__name__
+
+
+class _Label(_LabelBase):
+    pass
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        pytest.param(fields.DatetimeField(default=datetime.datetime.now), id="datetime-now"),
+        pytest.param(fields.DateField(default=datetime.date.today), id="date-today"),
+        pytest.param(fields.CharField(max_length=20, default=_Label.label), id="inherited"),
+    ],
+)
+def test_writer_round_trips_class_method_default(tmp_path: Path, field) -> None:
+    operation = AlterField(model_name="Widget", name="created", field=field)
+    writer = MigrationWriter("0001_default", "app", [operation])
+    path = tmp_path / "0001_default.py"
+    path.write_text(writer.as_string(), encoding="utf-8")
+
+    migration = runpy.run_path(str(path))["Migration"]
+    (restored,) = migration.operations
+    assert restored.field.default == field.default
+
+
 def test_writer_rejects_local_function_default(tmp_path: Path, monkeypatch) -> None:
     def _local_default() -> str:
         return "local"
@@ -548,3 +581,64 @@ def test_writer_format_runpython(tmp_path: Path, monkeypatch) -> None:
         """
     )
     _write_migration(tmp_path, monkeypatch, "0008_runpython", operations, expected)
+
+
+def test_writer_format_runsql(tmp_path: Path, monkeypatch) -> None:
+    operations = [
+        RunSQL(
+            sql="CREATE TABLE example (id INTEGER PRIMARY KEY)",
+            reverse_sql="DROP TABLE example",
+            atomic=False,
+        )
+    ]
+    expected = textwrap.dedent(
+        """\
+        from tortoise import migrations
+        from tortoise.migrations import operations as ops
+
+        class Migration(migrations.Migration):
+            operations = [
+                ops.RunSQL(
+                    sql='CREATE TABLE example (id INTEGER PRIMARY KEY)',
+                    reverse_sql='DROP TABLE example',
+                    atomic=False,
+                ),
+            ]
+        """
+    )
+    _write_migration(tmp_path, monkeypatch, "0009_runsql", operations, expected)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        pytest.param(RunSQL("SELECT 1"), id="irreversible"),
+        pytest.param(
+            RunSQL([("SELECT ?", [Decimal("1.25")])], reverse_sql="SELECT 1", atomic=False),
+            id="decimal-import",
+        ),
+        pytest.param(
+            RunSQL(["SELECT 'first'", "SELECT 'second'"], reverse_sql=RunSQL.noop, atomic=True),
+            id="ordered-statements-noop-reverse",
+        ),
+        pytest.param(
+            RunSQL(
+                (("INSERT INTO t (name) VALUES (?)", ("O'Reilly\nBooks",)),),
+                reverse_sql=[("DELETE FROM t WHERE name = ?", ["O'Reilly\nBooks"])],
+            ),
+            id="parameterized",
+        ),
+    ],
+)
+def test_writer_runsql_round_trip(tmp_path: Path, operation: RunSQL) -> None:
+    writer = MigrationWriter("0001_runsql", "app", [operation])
+    path = tmp_path / "0001_runsql.py"
+    path.write_text(writer.as_string(), encoding="utf-8")
+
+    migration = runpy.run_path(str(path))["Migration"]
+    (restored,) = migration.operations
+    assert isinstance(restored, RunSQL)
+    assert restored.sql == operation.sql
+    assert restored.reverse_sql == operation.reverse_sql
+    assert restored.atomic is operation.atomic
+    assert restored.reversible is operation.reversible

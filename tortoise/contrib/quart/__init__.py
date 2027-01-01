@@ -86,7 +86,13 @@ def register_tortoise(
 
     @app.before_serving
     async def init_orm() -> None:  # pylint: disable=W0612
-        await Tortoise.init(config=config, config_file=config_file, db_url=db_url, modules=modules)
+        await Tortoise.init(
+            config=config,
+            config_file=config_file,
+            db_url=db_url,
+            modules=modules,
+            _enable_global_fallback=True,
+        )
         logger.info("Tortoise-ORM started, %s, %s", get_connections()._get_storage(), Tortoise.apps)
         if _generate_schemas:
             logger.info("Tortoise-ORM generating schema")
@@ -97,7 +103,7 @@ def register_tortoise(
         await Tortoise.close_connections()
         logger.info("Tortoise-ORM shutdown")
 
-    @app.cli.command()  # type: ignore
+    @app.cli.command()  # type:ignore[no-redef]
     def generate_schemas() -> None:  # pylint: disable=E0102
         """Populate DB with Tortoise-ORM schemas."""
 

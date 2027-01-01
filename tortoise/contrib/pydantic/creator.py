@@ -35,7 +35,7 @@ if TYPE_CHECKING:  # pragma: nocoverage
     from tortoise.models import Model
 
 # Type alias for a single entry in the recursion stack: (model_class, field_name, max_recursion)
-StackEntry: TypeAlias = tuple["type[Model]", str, int]
+StackEntry: TypeAlias = tuple["type[Model]", str, int | None]
 
 # Type alias for property values stored in _properties.
 # Regular fields are stored as (type, FieldInfo) tuples; computed fields as decorator instances.
@@ -116,10 +116,7 @@ class FieldMap(MutableMapping[str, Field | ComputedFieldDescription]):
     def computed_field_map_update(self, computed: tuple[str, ...], cls: type[Model]) -> None:
         self._field_map.update(
             {
-                k: ComputedFieldDescription(
-                    function=getattr(cls, k),
-                    description=None,
-                )
+                k: ComputedFieldDescription(function=getattr(cls, k), description=None)
                 for k in computed
             }
         )
@@ -217,7 +214,10 @@ class PydanticModelCreator:
             and sort_alphabetically is None
             and allow_cycles is None
             and meta_override is None
+            and model_config is None
+            and not validators
             and not exclude_readonly
+            and module == __name__
         )
         if exclude is None:
             exclude = ()
@@ -234,6 +234,10 @@ class PydanticModelCreator:
             meta_from_class = PydanticMetaData()
         if meta_override:
             meta_from_class = meta_from_class.construct_pydantic_meta(meta_override)
+        self._has_explicit_max_recursion: bool = bool(
+            (meta is not None and hasattr(meta, "max_recursion"))
+            or (meta_override is not None and hasattr(meta_override, "max_recursion"))
+        )
         self.meta = meta_from_class.finalize_meta(
             exclude=exclude,
             include=include,
@@ -267,6 +271,7 @@ class PydanticModelCreator:
 
         self._optional = optional
 
+        self._call_model_config = model_config
         self._validators = validators
         self._module = module
 
@@ -275,12 +280,10 @@ class PydanticModelCreator:
     @property
     def _hash(self) -> str:
         if self.__hash == "":
-            field_info = []
-            for name, prop in self._properties.items():
-                if isinstance(prop, tuple):
-                    field_info.append(f"{name}:{prop[0]}")
-                else:
-                    field_info.append(f"{name}:computed")
+            field_info = [
+                f"{name}:{prop[0]}" if isinstance(prop, tuple) else f"{name}:computed"
+                for name, prop in self._properties.items()
+            ]
             hashval = (
                 f"{self._fqname};"
                 f"{field_info};"
@@ -290,9 +293,11 @@ class PydanticModelCreator:
                 f"{self._exclude_read_only};"
                 f"{self.meta.computed}"
             )
-            self.__hash = (
-                b32encode(sha3_224(hashval.encode("utf-8")).digest()).decode("utf-8").lower()[:6]
-            )
+            if self._call_model_config is not None or self._validators or self._module != __name__:
+                hashval += (
+                    f";{self._call_model_config};{sorted(self._validators or {})};{self._module}"
+                )
+            self.__hash = b32encode(sha3_224(hashval.encode()).digest()).decode().lower()[:6]
         return self.__hash
 
     def get_name(self) -> tuple[str, str]:
@@ -317,11 +322,10 @@ class PydanticModelCreator:
         return pconfig
 
     def _initialize_field_map(self) -> FieldMap:
-        return (
-            FieldMap(self.meta)
-            if self._exclude_read_only
-            else FieldMap(self.meta, pk_field=self._model_description.pk_field)
-        )
+        if self._exclude_read_only:
+            return FieldMap(self.meta)
+        pk_field = self._model_description.pk_field  # ty:ignore[invalid-attribute-access]
+        return FieldMap(self.meta, pk_field=pk_field)
 
     def _construct_field_map(self) -> None:
         self._field_map.field_map_update(fields=self._model_description.data_fields, meta=self.meta)
@@ -359,10 +363,11 @@ class PydanticModelCreator:
 
         self._name, self._title = self.get_name()
 
-        if self._hash in _MODEL_INDEX:
+        # validators are arbitrary objects without a stable identity, so they bypass the cache
+        if not self._validators and self._hash in _MODEL_INDEX:
             hashed_model = _MODEL_INDEX[self._hash]
             if hashed_model.__name__ == self._name:
-                return _MODEL_INDEX[self._hash]
+                return hashed_model
 
         self._pconfig = self._initialize_pconfig()
         computed_fields: dict[str, Any] = {}
@@ -389,7 +394,8 @@ class PydanticModelCreator:
         )
         model.__doc__ = _cleandoc(self._cls)
         model.model_config["orig_model"] = self._cls  # type: ignore
-        _MODEL_INDEX[self._hash] = model
+        if not self._validators:
+            _MODEL_INDEX[self._hash] = model
         return model
 
     def _process_field(
@@ -497,8 +503,13 @@ class PydanticModelCreator:
             del constraints["readOnly"]
         fconfig.update(constraints)
         python_type: type[Enum | IntEnum] | type
-        if isinstance(field, (IntEnumFieldInstance, CharEnumFieldInstance)):
+        if isinstance(field, IntEnumFieldInstance):
             python_type = field.enum_type
+        elif isinstance(field, CharEnumFieldInstance):
+            python_type = field.enum_type
+            if not issubclass(python_type, str):
+                # Pydantic can't take the length of a plain enum member
+                fconfig.pop("max_length", None)
         else:
             python_type = getattr(field, "related_model", field.field_type)
         ptype = python_type
@@ -555,9 +566,14 @@ class PydanticModelCreator:
         if not allow_cycles and model_cls in (c[0] for c in stack[:-1]):
             return None
 
+        # Stack entries are (model_class, field_name, max_recursion), so [0][2]
+        # is the root model's effective max_recursion, including meta_override.
+        if stack and stack[0][2] is not None and len(stack) > stack[0][2]:
+            return None
+
         level = 1
         for _, _, parent_max_recursion in stack[1:]:
-            if level >= parent_max_recursion:
+            if parent_max_recursion is not None and level >= parent_max_recursion:
                 return None
 
             level += 1
@@ -580,7 +596,14 @@ class PydanticModelCreator:
         """Get Pydantic model for the submodel"""
 
         if _model:
-            new_stack = self._stack + ((self._cls, field_name, self.meta.max_recursion),)
+            # Only carry max_recursion for the root model or nested models that
+            # explicitly configure it, so nested defaults don't cap a higher root limit.
+            stack_max_recursion = (
+                self.meta.max_recursion
+                if not self._stack or self._has_explicit_max_recursion
+                else None
+            )
+            new_stack = self._stack + ((self._cls, field_name, stack_max_recursion),)
 
             prefix_len = len(field_name) + 1
 
