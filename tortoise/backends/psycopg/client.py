@@ -260,6 +260,10 @@ class TransactionWrapper(PsycopgClient, base_client.TransactionalDBClient):
         self._finalized = False
         self._parent = connection
 
+    @property
+    def _has_active_transaction(self) -> bool:
+        return self._transaction is not None
+
     def _in_transaction(self) -> base_client.TransactionContext:
         # since we need to store the transaction object for each transaction block,
         # we need to wrap the connection with its own TransactionWrapper

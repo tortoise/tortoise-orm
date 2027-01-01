@@ -1,3 +1,5 @@
+import asyncio
+import os
 from unittest.mock import Mock
 
 import pytest
@@ -434,3 +436,172 @@ async def test_commit_raising_exception(db_isolated):
             tx_conn.commit = Mock(side_effect=ValueError("commit"))
 
     assert connections.get("models") == conn
+
+
+def _install_loop_reset_capture():
+    loop = asyncio.get_running_loop()
+    orig_handler = loop.get_exception_handler()
+    reset_messages: list[str] = []
+
+    def _handler(target_loop, context):
+        msg = str(context.get("message", ""))
+        if "Resetting connection with an active transaction" in msg:
+            reset_messages.append(msg)
+        if orig_handler is not None:
+            orig_handler(target_loop, context)
+        else:
+            target_loop.default_exception_handler(context)
+
+    loop.set_exception_handler(_handler)
+    return loop, orig_handler, reset_messages
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_transaction_management_error_rolls_back_without_reset_warning(db_isolated):
+    """TransactionManagementError inside a transaction must still roll back before release."""
+    loop, orig_handler, reset_messages = _install_loop_reset_capture()
+    try:
+        with pytest.raises(TransactionManagementError):
+            async with in_transaction() as tx_conn:
+                await Tournament.create(name="tme-rollback")
+                if "asyncpg" in type(tx_conn).__module__:
+                    await tx_conn.execute_query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+                else:
+                    raise TransactionManagementError("simulated transaction error")
+
+        assert await Tournament.filter(name="tme-rollback").count() == 0
+        assert reset_messages == []
+
+        async with in_transaction():
+            after = await Tournament.create(name="after-tme")
+        assert await Tournament.filter(name="tme-rollback").count() == 0
+        assert await Tournament.filter(id=after.id).count() == 1
+    finally:
+        loop.set_exception_handler(orig_handler)
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_nested_tme_rolls_back_savepoint_only(db_isolated):
+    """Caught TransactionManagementError in a nested transaction must roll back only the inner savepoint."""
+    async with in_transaction():
+        await Tournament.create(name="outer-keep")
+        with pytest.raises(TransactionManagementError):
+            async with in_transaction() as inner_conn:
+                await Tournament.create(name="inner-rollback")
+                if "asyncpg" in type(inner_conn).__module__:
+                    await inner_conn.execute_query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+                else:
+                    raise TransactionManagementError("simulated nested error")
+
+    assert await Tournament.filter(name="outer-keep").count() == 1
+    assert await Tournament.filter(name="inner-rollback").count() == 0
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_atomic_cancel_during_rollback_no_reset_warning(db_isolated):
+    """Cancelling during rollback() must let rollback finish before releasing the connection."""
+    loop, orig_handler, reset_messages = _install_loop_reset_capture()
+    rollback_entered = asyncio.Event()
+    rollback_finished = False
+
+    async def tx_work():
+        nonlocal rollback_finished
+        async with in_transaction() as tx_conn:
+            await Tournament.create(name="cancel-during-rollback")
+            orig_rollback = tx_conn.rollback
+
+            async def hooked_rollback():
+                nonlocal rollback_finished
+                rollback_entered.set()
+                await asyncio.sleep(0.05)
+                await orig_rollback()
+                rollback_finished = True
+
+            tx_conn.rollback = hooked_rollback
+            raise SomeException("trigger rollback")
+
+    try:
+        task = asyncio.create_task(tx_work())
+        await rollback_entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert rollback_finished is True
+        await asyncio.sleep(0)
+        assert reset_messages == []
+        assert await Tournament.filter(name="cancel-during-rollback").count() == 0
+
+        async with connections.get("models").acquire_connection() as pooled_conn:
+            if hasattr(pooled_conn, "is_in_transaction"):
+                assert not pooled_conn.is_in_transaction()
+            elif hasattr(getattr(pooled_conn, "_conn", None), "in_transaction"):  # SQLite only
+                assert not pooled_conn._conn.in_transaction
+
+        after = await Tournament.create(name="after-rollback-cancel")
+        assert await Tournament.filter(id=after.id).count() == 1
+    finally:
+        loop.set_exception_handler(orig_handler)
+
+
+@pytest.mark.xfail(
+    os.environ.get("TORTOISE_TEST_DB", "").startswith(
+        ("asyncpg://", "postgres://", "postgresql://")
+    ),
+    strict=True,
+    reason="awaiting #1094 decision on commit during cancel",
+)
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_atomic_cancel_during_commit_no_reset_warning(db_isolated):
+    """Cancelling during commit() must not emit active-transaction reset warnings or poison pool."""
+    loop, orig_handler, reset_messages = _install_loop_reset_capture()
+    commit_entered = asyncio.Event()
+
+    async def tx_work():
+        async with in_transaction() as tx_conn:
+            await Tournament.create(name="cancel-during-commit")
+            orig_commit = tx_conn.commit
+
+            async def hooked_commit():
+                commit_entered.set()
+                await asyncio.sleep(0.5)
+                await orig_commit()
+
+            tx_conn.commit = hooked_commit
+
+    try:
+        task = asyncio.create_task(tx_work())
+        await commit_entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        await asyncio.sleep(0)
+        assert reset_messages == []
+
+        after = await Tournament.create(name="after-commit-cancel")
+        assert await Tournament.filter(id=after.id).count() == 1
+    finally:
+        loop.set_exception_handler(orig_handler)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not hasattr(asyncio, "eager_task_factory"), reason="needs Python 3.12+")
+async def test_shield_cleanup_propagates_error_from_eager_task():
+    from tortoise.backends.base.client import _shield_cleanup
+
+    async def failing_cleanup() -> None:
+        raise RuntimeError("cleanup failed")
+
+    loop = asyncio.get_running_loop()
+    orig_factory = loop.get_task_factory()
+    loop.set_task_factory(asyncio.eager_task_factory)
+    try:
+        with pytest.raises(RuntimeError, match="cleanup failed"):
+            await _shield_cleanup(failing_cleanup)
+    finally:
+        loop.set_task_factory(orig_factory)

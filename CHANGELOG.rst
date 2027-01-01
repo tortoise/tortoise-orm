@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- ``@atomic()`` and ``in_transaction()`` now roll back when the block raises ``TransactionManagementError``, and finish the rollback even if the task is cancelled. On SQLite the failed block's writes were committed by the next transaction, and asyncpg logged "Resetting connection with an active transaction". (#2586)
 - Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
 - ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
