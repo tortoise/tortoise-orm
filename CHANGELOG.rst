@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Added
+^^^^^
+- ``bulk_create`` accepts ``return_objects=True`` to return the saved objects with their database-generated values (primary key, ``db_default`` fields) filled in, on databases that support ``INSERT ... RETURNING`` (PostgreSQL and SQLite). (#1614)
+
 Fixed
 ^^^^^
 - Reject out-of-range ports in ``URLValidator``. (#2365)
