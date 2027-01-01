@@ -1212,3 +1212,47 @@ async def test_datetime_auto_rejects_invalid_timestamp(db, field_name):
     validator.assert_called_once()
     assert getattr(obj, field_name) is None
     assert not await testmodels.DatetimeFields.exists()
+
+
+# ============================================================================
+# ISO strings as values of a DatetimeField
+# ============================================================================
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value",
+    ["2026-12-13T10:30:00+00:00", "2026-12-13T10:30:00Z", "2026-12-13 12:30:00+02:00"],
+)
+async def test_datetime_filter_by_string(db, value):
+    model = testmodels.DatetimeFields
+    obj = await model.create(datetime=datetime(2026, 12, 13, 10, 30, tzinfo=UTC))
+
+    for lookup in ("", "__gte", "__lte"):
+        assert await model.filter(**{f"datetime{lookup}": value}).get_or_none() == obj
+    for lookup in ("__gt", "__lt", "__not"):
+        assert await model.filter(**{f"datetime{lookup}": value}).count() == 0
+    assert await model.filter(datetime__in=[value]).count() == 1
+    assert await model.filter(datetime__range=(value, "2026-12-14")).count() == 1
+
+
+@pytest.mark.asyncio
+async def test_datetime_write_string(db):
+    """Strings with an offset are stored like the same datetime, so they still compare correctly."""
+    model = testmodels.DatetimeFields
+    expected = datetime(2026, 12, 13, 10, 30, tzinfo=UTC)
+    obj = await model.create(datetime=datetime(2020, 1, 1, tzinfo=UTC))
+
+    await model.filter(id=obj.id).update(datetime="2026-12-13T12:30:00+02:00")
+    assert await model.filter(datetime=expected).count() == 1
+
+    obj.datetime = "2026-12-13T13:30:00+03:00"  # ty:ignore[invalid-assignment]
+    await obj.save()
+    assert await model.filter(datetime=expected).count() == 1
+
+
+@pytest.mark.parametrize("value", ["2026", "2026.0", "12", "not a datetime"])
+def test_datetime_to_db_value_keeps_other_strings(value):
+    """Lookups like ``__year`` pass their value through the field."""
+    field = testmodels.DatetimeFields._meta.fields_map["datetime"]
+    assert field.to_db_value(value, testmodels.DatetimeFields) == value
