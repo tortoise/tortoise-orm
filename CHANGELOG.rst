@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
 - ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
 - ``DatetimeField`` filters and updates now read ISO 8601 strings as datetimes, like creating a model does. On SQLite such a filter compared text and could return the wrong rows, and an update stored the string as it was written. (#2583)
@@ -80,7 +81,6 @@ Changed
 
 Fixed
 ^^^^^
-- Reject out-of-range ports in ``URLValidator``. (#2364)
 - ``DecimalField`` no longer raises ``decimal.InvalidOperation`` for values with more than 28 significant digits. (#2349)
 - fix(expressions): inline subquery parameters when ``params_inline`` is enabled (#2340)
 - Use database column names in reverse foreign-key and one-to-one filters with renamed columns or one-to-one primary keys. (#2338)
