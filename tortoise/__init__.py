@@ -219,7 +219,7 @@ class Tortoise(metaclass=_TortoiseMeta):
         Initialise the relationships between Models.
         This does not initialise any database connection.
 
-        :param models_paths: Models paths to initialise
+        :param models_paths: Iterable of module paths or modules, e.g. ["app.models"]
         :param app_label: The app label, e.g. 'models'
         :param _init_relations: Whether to init relations or not
 
@@ -238,10 +238,16 @@ class Tortoise(metaclass=_TortoiseMeta):
         Early initialization of Tortoise ORM Models for a single app.
 
         :param label: The app label, e.g. 'models'
-        :param model_paths: Models paths to initialize
+        :param model_paths: Iterable of module paths or modules, e.g. ["app.models"]
         :param _init_relations: Whether to init relations or not
         """
         from tortoise.context import TortoiseContext, get_current_context
+
+        if isinstance(model_paths, str):
+            raise ConfigurationError(
+                "Expected an iterable of module paths or modules, not a single string. "
+                "Wrap the path in a list."
+            )
 
         # Get or create context
         ctx = get_current_context()
@@ -584,7 +590,7 @@ def run_async(coro: Coroutine, *, verbose: bool = False) -> None:
         portal.call(main)
 
 
-__version__ = "1.1.9"
+__version__ = "1.2.0"
 
 __all__ = [
     "BackwardFKRelation",

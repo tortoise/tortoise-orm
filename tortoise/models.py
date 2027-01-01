@@ -597,8 +597,9 @@ class ModelMeta(type):
             cls._search_for_field_attributes(parent, attrs)
         if meta := getattr(base, "_meta", None):
             # For abstract classes
+            # Copy so concrete subclasses do not share (and mutate) the same Field
             for key, value in meta.fields_map.items():
-                attrs[key] = value
+                attrs[key] = copy(value)
             # For abstract classes manager
             for key, value in base.__dict__.items():
                 if isinstance(value, Manager) and key not in attrs:
@@ -607,7 +608,7 @@ class ModelMeta(type):
             # For mixin classes
             for key, value in base.__dict__.items():
                 if isinstance(value, Field) and key not in attrs:
-                    attrs[key] = value
+                    attrs[key] = copy(value)
 
     @staticmethod
     def _parse_custom_pk(attrs: dict, pk_attr: str, name: str, is_abstract) -> tuple[dict, str]:
@@ -751,6 +752,14 @@ class Model(metaclass=ModelMeta):
         self._custom_generated_pk = False
         self._await_when_save: dict[str, Callable[[], Awaitable[Any]]] = {}
 
+        # pk is a query/instance alias, not a field; silently dropping a real value would
+        # hide a mistake, so reject it. pk=None means "let the database generate one".
+        if kwargs.get("pk") is not None:
+            raise TypeError(
+                f"{type(self).__name__}() got an unexpected keyword argument 'pk': "
+                f"pk is an alias of the primary key in queries, pass {meta.pk_attr}=... instead"
+            )
+
         # Assign defaults for missing fields
         for key in meta.fields.difference(self._set_kwargs(kwargs)):
             field_object = meta.fields_map[key]
@@ -799,7 +808,13 @@ class Model(metaclass=ModelMeta):
                     self._custom_generated_pk = True
                 if value is None and not field_object.null:
                     raise ValueError(f"{key} is non nullable field, but null was passed")
-                setattr(self, key, field_object.to_python_value(value))
+                # Constructor values are user input, not values read from the database.
+                # DatetimeField uses this hook to interpret naive inputs in the configured
+                # timezone while keeping database-loaded naive values normalized as UTC.
+                input_converter = getattr(
+                    field_object, "to_python_value_for_input", field_object.to_python_value
+                )
+                setattr(self, key, input_converter(value))
             elif key in meta.backward_fk_fields:
                 raise ConfigurationError(
                     "You can't set backward relations through init, change related model instead"
@@ -876,7 +891,7 @@ class Model(metaclass=ModelMeta):
         return f"<{self.__class__.__name__}>"
 
     def __hash__(self) -> int:
-        if not self.pk:
+        if self.pk is None:
             raise TypeError("Model instances without id are unhashable")
         return hash(self.pk)
 
@@ -885,7 +900,15 @@ class Model(metaclass=ModelMeta):
             yield field, getattr(self, field)
 
     def __eq__(self, other: object) -> bool:
-        return type(other) is type(self) and self.pk == other.pk  # type: ignore[attr-defined]
+        if self is other:
+            return True
+        self_type = type(self)
+        if not isinstance(other, self_type):
+            return NotImplemented  # defer to other.__eq__ (Python's comparison protocol)
+        if type(other) is not self_type:
+            return False
+        pk = self.pk
+        return pk is not None and pk == other.pk
 
     def _get_pk_val(self) -> Any:
         return getattr(self, self._meta.pk_attr, None)
@@ -933,21 +956,34 @@ class Model(metaclass=ModelMeta):
 
         :param pk: An optionally required value if the model doesn't generate its own primary key.
             Any value you specify here will always be used.
-        :return: A copy of the current object without primary key information.
+        :return: A copy of the current object without primary key information. Fetched backward
+            and many-to-many relations are not copied.
         :raises ParamsError: If pk is required but not provided.
         """
         obj = copy(self)
-        if pk is EMPTY:
-            pk_field: Field = self._meta.pk
-            if pk_field.generated is False and pk_field.default is None:
-                raise ParamsError(
-                    f"{self._meta.full_name} requires explicit primary key. Please use .clone(pk=<value>)"
-                )
-            else:
-                obj.pk = None
-        else:
-            obj.pk = pk
         obj._saved_in_db = False
+        obj._await_when_save = copy(self._await_when_save)
+        # Backward and many-to-many relations are cached on the instance and stay bound to it,
+        # so the clone must not share them with the original.
+        meta = self._meta
+        for name in meta.backward_fk_fields | meta.backward_o2o_fields | meta.m2m_fields:
+            obj.__dict__.pop(f"_{name}", None)
+        if pk is not EMPTY:
+            obj.pk = pk
+            obj._custom_generated_pk = pk is not None and bool(self._meta.pk.generated)
+        else:
+            obj.pk = None
+            obj._custom_generated_pk = False
+            pk_field: Field = self._meta.pk
+            if not pk_field.generated:
+                if (default := pk_field.default) is None:
+                    raise ParamsError(
+                        f"{self._meta.full_name} requires explicit primary key. Please use .clone(pk=<value>)"
+                    )
+                if inspect.iscoroutinefunction(default):
+                    obj._await_when_save[obj._meta.pk_attr] = default
+                else:
+                    obj.pk = default() if callable(default) else deepcopy(default)
         return obj
 
     @classmethod
@@ -1446,10 +1482,10 @@ class Model(metaclass=ModelMeta):
         using_db: BaseDBAsyncClient | None = None,
     ) -> dict[PRIMARY_KEY, Self]:
         """
-        Return a dictionary mapping each of the given IDs to the object with
-        that ID. If `id_list` isn't provided, evaluate the entire QuerySet.
+        Return a dictionary mapping matching field values to their objects.
+        Values with no match are omitted. An empty iterable returns an empty dictionary.
 
-        :param id_list: A list of field values
+        :param id_list: An iterable of field values to look up
         :param field_name: Must be a unique field
         :param using_db: Specific DB connection to use instead of default bound
         """

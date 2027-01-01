@@ -21,8 +21,15 @@ def test_version() -> None:
     assert _load_version() == __version__
 
 
+def test_tzdata_required_on_windows() -> None:
+    # zoneinfo has no system time zone database on Windows
+    requirements = importlib_metadata.requires("tortoise-orm") or []
+    assert any(r.startswith("tzdata") and "win32" in r for r in requirements)
+
+
 def _run_shell(cmd: str, **kw) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(shlex.split(cmd), **kw)  # nosec
+    check = kw.pop("check", False)
+    return subprocess.run(shlex.split(cmd), check=check, **kw)  # nosec
 
 
 def _capture_output(cmd: str) -> str:
