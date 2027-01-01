@@ -538,7 +538,7 @@ async def test_atomic_cancel_during_rollback_no_reset_warning(db_isolated):
         async with connections.get("models").acquire_connection() as pooled_conn:
             if hasattr(pooled_conn, "is_in_transaction"):
                 assert not pooled_conn.is_in_transaction()
-            elif hasattr(pooled_conn, "_conn"):
+            elif hasattr(getattr(pooled_conn, "_conn", None), "in_transaction"):  # SQLite only
                 assert not pooled_conn._conn.in_transaction
 
         after = await Tournament.create(name="after-rollback-cancel")
@@ -587,3 +587,21 @@ async def test_atomic_cancel_during_commit_no_reset_warning(db_isolated):
         assert await Tournament.filter(id=after.id).count() == 1
     finally:
         loop.set_exception_handler(orig_handler)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not hasattr(asyncio, "eager_task_factory"), reason="needs Python 3.12+")
+async def test_shield_cleanup_propagates_error_from_eager_task():
+    from tortoise.backends.base.client import _shield_cleanup
+
+    async def failing_cleanup() -> None:
+        raise RuntimeError("cleanup failed")
+
+    loop = asyncio.get_running_loop()
+    orig_factory = loop.get_task_factory()
+    loop.set_task_factory(asyncio.eager_task_factory)
+    try:
+        with pytest.raises(RuntimeError, match="cleanup failed"):
+            await _shield_cleanup(failing_cleanup)
+    finally:
+        loop.set_task_factory(orig_factory)

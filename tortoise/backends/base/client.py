@@ -49,8 +49,10 @@ async def _shield_cleanup(func: Callable[[], Awaitable[Any]]) -> None:
         except asyncio.CancelledError as exc:
             if cancelled is None:
                 cancelled = exc
+    # Always retrieve the result: a task that failed before suspending (e.g. with
+    # an eager task factory) is already done and would otherwise hide the error.
+    task.result()
     if cancelled is not None:
-        task.result()
         raise cancelled
 
 
