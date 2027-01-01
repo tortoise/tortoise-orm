@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import operator
 from collections.abc import Callable, Iterable, Sequence
+from enum import Enum
 from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict
 
@@ -92,6 +93,9 @@ def bool_encoder(value: Any, instance: Model, field: Field) -> bool:
 
 
 def string_encoder(value: Any, instance: Model, field: Field) -> str:
+    # str() of an enum member can return its name ("Currency.EUR"), not the stored value
+    if isinstance(value, Enum):
+        value = value.value
     return str(value)
 
 
