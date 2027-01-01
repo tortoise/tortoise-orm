@@ -240,6 +240,10 @@ Using ``{}`` in the URL creates randomized database names (useful for parallel t
     export TORTOISE_TEST_DB="sqlite:///tmp/test-{}.sqlite"
     export TORTOISE_TEST_DB="postgres://user:pass@localhost:5432/test_{}"
 
+To create and drop the test database on PostgreSQL, Tortoise connects to the ``postgres`` database,
+or to the driver's default database if that is refused. Set the ``PGDATABASE`` environment variable
+to use another one.
+
 Utility Functions
 =================
 
