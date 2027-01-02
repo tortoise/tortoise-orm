@@ -468,11 +468,11 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._select_for_update_skip_locked = self._select_for_update_skip_locked
         queryset._select_for_update_of = self._select_for_update_of
         queryset._select_for_update_no_key = self._select_for_update_no_key
-        queryset._select_related = self._select_related
+        queryset._select_related = copy(self._select_related)
         queryset._select_related_idx = self._select_related_idx
         queryset._related_alias_map = copy(self._related_alias_map)
-        queryset._force_indexes = self._force_indexes
-        queryset._use_indexes = self._use_indexes
+        queryset._force_indexes = copy(self._force_indexes)
+        queryset._use_indexes = copy(self._use_indexes)
         return queryset
 
     def _filter_or_exclude(self, *args: Q, negate: bool, **kwargs: Any) -> QuerySet[MODEL]:
