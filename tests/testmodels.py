@@ -516,6 +516,24 @@ class UUIDFkRelatedNullModel(Model):
     )
 
 
+class UUIDO2oPkModel(Model):
+    name = fields.CharField(max_length=50)
+    model: fields.OneToOneRelation[UUIDPkModel] = fields.OneToOneField(
+        "models.UUIDPkModel", related_name=False, primary_key=True
+    )
+
+
+class TimeDeltaPkModel(Model):
+    id = fields.TimeDeltaField(primary_key=True)
+
+
+class TimeDeltaO2oPkModel(Model):
+    model: fields.OneToOneRelation[TimeDeltaPkModel] = fields.OneToOneField(
+        "models.TimeDeltaPkModel", related_name=False, primary_key=True
+    )
+    nodes: fields.ManyToManyRelation[Node] = fields.ManyToManyField("models.Node")
+
+
 class UUIDM2MRelatedModel(Model):
     id = fields.UUIDField(primary_key=True)
     value = fields.TextField(default="test")
