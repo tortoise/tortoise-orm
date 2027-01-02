@@ -1,3 +1,6 @@
+import logging
+import re
+
 import pytest
 
 from tests.testmodels import Address, Event, Team, Tournament
@@ -234,3 +237,109 @@ async def test_prefetch_direct_relation_to_attr(db):
         Prefetch("tournament", queryset=Tournament.all(), to_attr="to_attr_tournament")
     )
     assert event.to_attr_tournament.id == tournament.id
+
+
+def _count_selects(records: list[logging.LogRecord], table: str) -> int:
+    pattern = re.compile(
+        rf'\bFROM\s+(?:["`\[]?\w+["`\]]?\.)?["`\[]?{re.escape(table)}["`\]]?(?:\s|:|$)',
+        re.IGNORECASE,
+    )
+    return sum(
+        1
+        for rec in records
+        if rec.getMessage().lstrip().upper().startswith("SELECT")
+        and pattern.search(rec.getMessage())
+    )
+
+
+@pytest.mark.asyncio
+async def test_prefetch_forwarded_applies_to_all_entries_for_same_relation(db):
+    tournament = await Tournament.create(name="tournament")
+    first = await Event.create(name="First", tournament=tournament)
+    second = await Event.create(name="Second", tournament=tournament)
+    team_1 = await Team.create(name="1")
+    team_2 = await Team.create(name="2")
+    await first.participants.add(team_1)
+    await second.participants.add(team_2)
+
+    fetched = (
+        await Tournament.all()
+        .prefetch_related(
+            Prefetch("events", queryset=Event.filter(name="First"), to_attr="first_events"),
+            Prefetch("events", queryset=Event.filter(name="Second"), to_attr="second_events"),
+            Prefetch("events__participants", queryset=Team.all(), to_attr="loaded_teams"),
+        )
+        .first()
+    )
+
+    assert list(fetched.first_events[0].loaded_teams) == [team_1]
+    assert list(fetched.second_events[0].loaded_teams) == [team_2]
+
+
+@pytest.mark.asyncio
+async def test_prefetch_nested_does_not_duplicate_queries_across_awaits(db, caplog):
+    tournament = await Tournament.create(name="tournament")
+    first = await Event.create(name="First", tournament=tournament)
+    await Event.create(name="Second", tournament=tournament)
+    team_1 = await Team.create(name="1")
+    team_2 = await Team.create(name="2")
+    await first.participants.add(team_1, team_2)
+
+    qs = Tournament.all().prefetch_related(
+        Prefetch("events", queryset=Event.filter(name="First"), to_attr="first_events"),
+        Prefetch("events__participants", queryset=Team.filter(name="1")),
+    )
+
+    for _ in range(2):
+        caplog.clear()
+        with caplog.at_level(logging.DEBUG, logger="tortoise.db_client"):
+            fetched = await qs
+        assert _count_selects(caplog.records, Event._meta.db_table) == 1
+        assert _count_selects(caplog.records, Team._meta.db_table) == 1
+        assert list(fetched[0].first_events[0].participants) == [team_1]
+
+
+@pytest.mark.asyncio
+async def test_prefetch_object_and_string_does_not_duplicate_query(db, caplog):
+    tournament = await Tournament.create(name="tournament")
+    first = await Event.create(name="First", tournament=tournament)
+    await Event.create(name="Second", tournament=tournament)
+
+    with caplog.at_level(logging.DEBUG, logger="tortoise.db_client"):
+        fetched = (
+            await Tournament.all()
+            .prefetch_related(
+                Prefetch("events", queryset=Event.filter(name="First"), to_attr="first_events"),
+                "events",
+            )
+            .first()
+        )
+
+    assert _count_selects(caplog.records, Event._meta.db_table) == 1
+    assert list(fetched.first_events) == [first]
+
+
+@pytest.mark.asyncio
+async def test_prefetch_forwarded_clones_queryset_with_related_ordering(db):
+    tournament = await Tournament.create(name="tournament")
+    first = await Event.create(name="First", tournament=tournament)
+    second = await Event.create(name="Second", tournament=tournament)
+    team_1 = await Team.create(name="1")
+    team_2 = await Team.create(name="2")
+    await first.participants.add(team_1)
+    await second.participants.add(team_2)
+
+    qs = Tournament.all().prefetch_related(
+        Prefetch("events", queryset=Event.filter(name="First"), to_attr="first_events"),
+        Prefetch("events", queryset=Event.filter(name="Second"), to_attr="second_events"),
+        Prefetch(
+            "events__participants",
+            queryset=Team.all().order_by("events__name"),
+            to_attr="ordered_teams",
+        ),
+    )
+
+    for _ in range(2):
+        fetched = await qs
+        assert list(fetched[0].first_events[0].ordered_teams) == [team_1]
+        assert list(fetched[0].second_events[0].ordered_teams) == [team_2]

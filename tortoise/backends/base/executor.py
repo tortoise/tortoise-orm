@@ -14,6 +14,7 @@ from tortoise.exceptions import OperationalError, UnSupportedError
 from tortoise.expressions import Expression, ResolveContext
 from tortoise.fields.base import DatabaseDefault
 from tortoise.fields.relational import RelationalField
+from tortoise.query_utils import Prefetch
 
 if TYPE_CHECKING:  # pragma: nocoverage
     from tortoise.backends.base.client import BaseDBAsyncClient
@@ -24,7 +25,6 @@ if TYPE_CHECKING:  # pragma: nocoverage
     )
     from tortoise.filters import FilterInfoDict
     from tortoise.models import MODEL, Model
-    from tortoise.query_utils import Prefetch
     from tortoise.queryset import QuerySet
 
 EXECUTOR_CACHE: dict[
@@ -706,18 +706,37 @@ class BaseExecutor:
         return instance_list
 
     def _make_prefetch_queries(self) -> None:
+        prefetch_queries = {
+            field: list(queries) for field, queries in self._prefetch_queries.items()
+        }
         for field_name, forwarded_prefetches in self.prefetch_map.items():
-            to_attr = None
-            if field_name in self._prefetch_queries:
-                to_attr, related_query = self._prefetch_queries[field_name][0]
+            entries: list[tuple[str | None, QuerySet]]
+            if field_name in prefetch_queries:
+                entries = prefetch_queries[field_name]
             else:
                 relation_field = self.model._meta.fields_map[field_name]
                 related_model: type[Model] = relation_field.related_model  # type: ignore
                 related_query = related_model.all().using_db(self.db)
                 related_query.query = copy(related_query.model._meta.basequery)  # type:ignore[assignment]
+                entries = [(None, related_query)]
+
             if forwarded_prefetches:
-                related_query = related_query.prefetch_related(*forwarded_prefetches)
-            self._prefetch_queries.setdefault(field_name, []).append((to_attr, related_query))
+                entries = [
+                    (
+                        to_attr,
+                        related_query.prefetch_related(
+                            *(
+                                Prefetch(p.relation, p.queryset._clone(), to_attr=p.to_attr)
+                                if isinstance(p, Prefetch)
+                                else p
+                                for p in forwarded_prefetches
+                            )
+                        ),
+                    )
+                    for to_attr, related_query in entries
+                ]
+            prefetch_queries[field_name] = entries
+        self._prefetch_queries = prefetch_queries
 
     async def _do_prefetch(
         self,
