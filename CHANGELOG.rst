@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Arithmetic on ``F()``, functions with an expression as an extra argument and ``SearchVector`` no longer fail at random with ``JoinException`` when they use a field more than one relation away, like ``Sum(F("items__quantity") * F("items__product__price"))``. The joins were kept in a set, so their order changed each time Python started. (#2599)
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)

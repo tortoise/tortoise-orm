@@ -100,7 +100,8 @@ class CombinedExpression(Expression):
         operator_func = getattr(operator, self.connector.value)
         return ResolveResult(
             term=operator_func(left.term, right.term),
-            joins=list(set(left.joins + right.joins)),  # dedup joins
+            # dedup joins, but keep their order: a join can depend on the ones before it
+            joins=list(dict.fromkeys(left.joins + right.joins)),
             output_field=right_output_field or left_output_field,
         )
 
@@ -606,7 +607,7 @@ class Function(Expression):
         joins = function_arg.joins
         for value in resolved_defaults:
             if value.joins:
-                joins = list(set(joins + value.joins))
+                joins = list(dict.fromkeys(joins + value.joins))
         res = ResolveResult(
             term=term,
             joins=joins,
