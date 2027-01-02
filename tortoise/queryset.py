@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Callable, Collection, Generator, Iter
 from copy import copy
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar, cast, overload
 
-from pypika_tortoise import JoinType, Order, Table
+from pypika_tortoise import JoinType, Order, SqlContext, Table
 from pypika_tortoise.analytics import Count
 from pypika_tortoise.functions import Cast
 from pypika_tortoise.functions import Count as DistinctCount
@@ -29,6 +29,7 @@ from tortoise.expressions import (
     RawSQL,
     ResolveContext,
     ResolveResult,
+    Subquery,
     Value,
 )
 from tortoise.fields.base import DatabaseDefault
@@ -381,6 +382,23 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         raise NotImplementedError()  # pragma: nocoverage
 
 
+class _SelectedPks(Subquery):
+    """
+    Primary keys of the rows a queryset selects, with its limit and offset applied.
+
+    The queryset is wrapped in a derived table as MySQL doesn't allow LIMIT directly in an
+    IN subquery.
+    """
+
+    def get_sql(self, ctx: SqlContext) -> str:
+        self.query._choose_db_if_not_chosen()
+        self.query._make_query()
+        meta = self.query.model._meta
+        rows = self.query.query.as_("_t")
+        pks = meta.db.query_class.from_(rows).select(Table("_t")[meta.db_pk_column])
+        return pks.get_sql(ctx)
+
+
 class QuerySet(AwaitableQuery[MODEL]):
     __slots__ = (
         "_db",
@@ -544,6 +562,10 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset = self._clone()
         queryset._orderings = self._parse_orderings(orderings)
         return queryset
+
+    def _filter_pks(self, pks: Subquery | list[Any]) -> QuerySet[MODEL]:
+        # Models with a relation as primary key have no ``pk__in`` filter
+        return self.filter(**{f"{self.model._meta.pk_attr}__in": pks})
 
     def _as_single(self) -> QuerySetSingle[MODEL | None]:
         self._single = True
@@ -954,7 +976,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         """
         Limit queryset to one object and return one object instead of list.
         """
-        queryset = self._clone()
+        queryset = self._filter_pks([]) if self._limit == 0 else self._clone()
         return queryset._as_single()
 
     def last(self) -> QuerySetSingle[MODEL | None]:
@@ -973,11 +995,25 @@ class QuerySet(AwaitableQuery[MODEL]):
                 for field, order_type in orderings
             ]
         elif pk := self.model._meta.pk:
+            orderings = [(pk.model_field_name, Order.asc)]
             new_ordering = [(pk.model_field_name, Order.desc)]
         else:
             raise FieldError(
                 f"QuerySet has no ordering and model {self.model.__name__} has no pk defined"
             )
+
+        if self._limit == 0:
+            queryset = self._filter_pks([])
+        elif (self._limit is not None or self._offset) and not self._group_bys:
+            # Reversing the order would apply the limit and offset from the other end, so
+            # select the rows first and take the last one of them.
+            selected = self._clone()
+            selected._orderings = orderings
+            selected._fields_for_select = ()
+            selected._select_related = set()
+            selected._select_for_update = False
+            queryset = self._filter_pks(_SelectedPks(selected))
+            queryset._offset = None
         queryset._orderings = new_ordering
         return queryset._as_single()
 

@@ -43,6 +43,7 @@ Fixed
 - ``.only()`` with a field of a related model that has a ``source_field`` (e.g. ``.only("fk__chars")``) no longer fails with a missing column. Unknown fields of related models now raise ``FieldError`` before the query runs. (#2505)
 - MySQL sessions with ``USE_TZ=True`` now set the correct ``time_zone`` for negative fractional UTC offsets. ``Pacific/Marquesas`` (-09:30) used to be sent as ``-10:30`` because floor division rounded the hours down. (#2517)
 - ``prefetch_related()`` now adds its lookups to the ones the queryset already has instead of replacing them, so chained calls no longer drop earlier relations. (#2429)
+- ``QuerySet.last()`` now respects ``limit()`` and ``offset()``. It used to return the last matching row of the whole table, even when the queryset didn't select it. ``first()`` and ``last()`` now return ``None`` after ``limit(0)``. (#2524)
 - ``JSONField`` ``filter`` on MySQL now accepts keys that are not plain identifiers, such as ``first-name`` or ``first name``, and no longer reads ``a.b`` as a nested path. (#2493)
 - Negative ``timedelta`` values passed to ``tortoise.converters.escape_timedelta`` (e.g. a ``TimeField`` ``db_default`` on MySQL) are now rendered correctly; ``timedelta(minutes=-30)`` used to become ``'-1:30:00'`` instead of ``'-00:30:00'``. (#2472)
 - SQLite schema defaults for datetime/time now match the runtime storage format (space separator, six-digit microseconds), fixing string comparison mismatches. (#2275)

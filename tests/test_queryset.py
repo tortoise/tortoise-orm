@@ -4,6 +4,7 @@ import pytest
 import pytest_asyncio
 
 from tests.testmodels import (
+    Address,
     Author,
     Book,
     Event,
@@ -523,6 +524,72 @@ async def test_last(db, intfields_data):
         is None
     )
     assert (await IntFields.all().filter(intnum__gte=40).last()).intnum == 97
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ordering", ["intnum", "-intnum"])
+async def test_last_with_limit_and_offset(db, intfields_data, ordering):
+    base = IntFields.filter(intnum__gte=40).order_by(ordering)
+    for queryset in (
+        base.limit(3),
+        base.limit(100),
+        base.offset(4),
+        base.offset(100),
+        base.limit(3).offset(4),
+        base.limit(3).offset(100),
+        base.limit(0),
+        base[2:5],
+    ):
+        rows = await queryset
+        expected = rows[-1] if rows else None
+        assert await queryset.last() == expected
+        assert await queryset.last().only("id", "intnum") == expected
+        assert await queryset.last().values_list("intnum", flat=True) == (
+            expected and expected.intnum
+        )
+
+
+@pytest.mark.asyncio
+async def test_last_with_limit_uses_default_ordering(db, intfields_data):
+    first_ids = await IntFields.all().order_by("id").limit(3).values_list("id", flat=True)
+    assert (await IntFields.all().limit(3).last()).id == first_ids[-1]
+
+
+@pytest.mark.asyncio
+async def test_last_with_limit_and_annotation_ordering(db):
+    names = ["Alice", "Bob", "Carol"]
+    for books_count, name in enumerate(names):
+        author = await Author.create(name=name)
+        for number in range(books_count):
+            await Book.create(name=f"{name} {number}", author=author, rating=number)
+
+    authors = Author.annotate(books_count=Count("books")).order_by("books_count")
+    author = await authors.limit(2).last()
+    assert (author.name, author.books_count) == ("Bob", 1)
+
+    books = Book.all().order_by("author__name", "name").select_related("author")
+    book = await books.limit(2).last()
+    assert (book.name, book.author.name) == ("Carol 0", "Carol")
+
+
+@pytest.mark.asyncio
+async def test_last_with_limit_and_relation_as_pk(db):
+    tournament = await Tournament.create(name="Tournament")
+    for city in ("Oslo", "Paris", "Rome"):
+        event = await Event.create(name=city, tournament=tournament)
+        await Address.create(city=city, street="Main", event=event)
+
+    addresses = Address.all().order_by("city")
+    assert (await addresses.limit(2).last()).city == "Paris"
+    assert await addresses.limit(0).last() is None
+    assert await addresses.limit(0).first() is None
+
+
+@pytest.mark.asyncio
+async def test_first_with_zero_limit(db, intfields_data):
+    queryset = IntFields.all().order_by("intnum").limit(0)
+    assert await queryset.first() is None
+    assert await queryset.first().values("intnum") is None
 
 
 @pytest.mark.asyncio
