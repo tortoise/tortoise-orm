@@ -13,6 +13,7 @@ from tortoise.fields.relational import (
     OneToOneFieldInstance,
     RelationalField,
 )
+from tortoise.migrations.constraints import UniqueConstraint
 from tortoise.migrations.exceptions import IncompatibleStateError
 from tortoise.migrations.operations import (
     AddField,
@@ -369,6 +370,24 @@ def test_alter_options_keeps_unmanaged_keys(state_with_model: State):
 
     assert model_state.options["unique_together"] == (("name",),)
     assert model_state.options["table"] == "test_model"
+
+
+def test_alter_options_does_not_add_indexes_and_constraints(state_with_model: State):
+    """makemigrations writes all options, but AddIndex and AddConstraint add these."""
+    model_state = state_with_model.models[("models", "TestModel")]
+
+    AlterModelOptions(
+        name="TestModel",
+        options={
+            "table_description": "A model.",
+            "indexes": (("id",),),
+            "unique_together": (("id",),),
+            "constraints": (UniqueConstraint(fields=("id",), name="uq_id"),),
+        },
+    ).state_forward("models", state_with_model)
+
+    assert model_state.options["table_description"] == "A model."
+    assert not {"indexes", "unique_together", "constraints"} & model_state.options.keys()
 
 
 def test_add_field(state_with_model: State):
