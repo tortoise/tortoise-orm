@@ -11,7 +11,7 @@ from pypika_tortoise.analytics import Count
 from pypika_tortoise.functions import Cast
 from pypika_tortoise.functions import Count as DistinctCount
 from pypika_tortoise.queries import QueryBuilder, _SetOperation
-from pypika_tortoise.terms import Case, Field, Function, Star, Term, Tuple, ValueWrapper
+from pypika_tortoise.terms import Case, Field, Function, Star, Term, Tuple, Values, ValueWrapper
 
 from tortoise.backends.base.client import BaseDBAsyncClient, Capabilities
 from tortoise.exceptions import (
@@ -1020,8 +1020,12 @@ class QuerySet(AwaitableQuery[MODEL]):
         DEFAULT.  Within a single call, each ``db_default`` field must be treated
         consistently: either **all** instances supply a value or **none** do.
 
-        :param on_conflict: On conflict index name
-        :param update_fields: Update fields when conflicts
+        Field names in ``on_conflict`` and ``update_fields`` are translated to database
+        column names using ``source_field``. Model field names take precedence; other
+        names are treated as database column names for compatibility.
+
+        :param on_conflict: Model field names that identify conflicts
+        :param update_fields: Model field names to update on conflict
         :param ignore_conflicts: Ignore conflicts when inserting
         :param objects: List of objects to bulk create
         :param batch_size: How many objects are created in a single query
@@ -1622,7 +1626,7 @@ class ExistsQuery(AwaitableQuery):
         self.query._limit = self.query._wrapper_cls(1)
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
-        self.query._select_other(ValueWrapper(1, allow_parametrize=False))  # type:ignore[arg-type]
+        self.query._select_other(ValueWrapper(1, allow_parametrize=False))
         self._apply_index_hints()
 
     def _apply_index_hints(self) -> None:
@@ -2370,12 +2374,20 @@ class BulkCreateQuery(AwaitableQuery, Generic[MODEL]):
             if omit_fields
             else list(update_fields)
         )
-        alias = f"new_{self.model._meta.db_table}"
-        insert_query = insert_query.as_(alias).on_conflict(*(self._on_conflict or []))
-        insert_query_all = insert_query_all.as_(alias).on_conflict(*(self._on_conflict or []))
+        is_mysql = self._db.capabilities.dialect == "mysql"
+        projection = self.model._meta.fields_db_projection
+        on_conflict = [projection.get(field, field) for field in self._on_conflict or []]
+        if not is_mysql:
+            alias = f"new_{self.model._meta.db_table}"
+            insert_query = insert_query.as_(alias)
+            insert_query_all = insert_query_all.as_(alias)
+        insert_query = insert_query.on_conflict(*on_conflict)
+        insert_query_all = insert_query_all.on_conflict(*on_conflict)
         for update_field in effective_update_fields:
-            insert_query = insert_query.do_update(update_field)
-            insert_query_all = insert_query_all.do_update(update_field)
+            update_field = projection.get(update_field, update_field)
+            value = Values(update_field) if is_mysql else None
+            insert_query = insert_query.do_update(update_field, value)
+            insert_query_all = insert_query_all.do_update(update_field, value)
         return insert_query, insert_query_all
 
     def _make_queries(self, omit_fields: set[str] | None = None) -> tuple[str, str]:

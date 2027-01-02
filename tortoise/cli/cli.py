@@ -135,7 +135,8 @@ async def _launch_ptpython_shell(namespace: dict[str, Any]) -> None:
     print("Tortoise ORM Shell (ptpython)")
     print(models_info)
     print("Use 'await' directly for async operations (e.g., 'await YourModel.all()').\n")
-
+    if ptpython_embed is None:
+        raise RuntimeError("ptpython is required.")
     with contextlib.suppress(EOFError, ValueError):
         await ptpython_embed(
             globals=namespace,
@@ -400,7 +401,7 @@ async def shell(ctx: CLIContext) -> None:
             }
             # Add all models to namespace for easy access
             if tortoise_ctx.apps:
-                for app_name, models_dict in tortoise_ctx.apps.items():
+                for _app_name, models_dict in tortoise_ctx.apps.items():
                     for model_name, model_class in models_dict.items():
                         namespace[model_name] = model_class
 
@@ -417,7 +418,7 @@ async def shell(ctx: CLIContext) -> None:
             }
             # Add all models to namespace for easy access
             if tortoise_ctx.apps:
-                for app_name, models_dict in tortoise_ctx.apps.items():
+                for _app_name, models_dict in tortoise_ctx.apps.items():
                     for model_name, model_class in models_dict.items():
                         namespace[model_name] = model_class
 
