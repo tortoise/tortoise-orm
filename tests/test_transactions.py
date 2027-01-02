@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import Mock
 
 import pytest
@@ -434,3 +435,56 @@ async def test_commit_raising_exception(db_isolated):
             tx_conn.commit = Mock(side_effect=ValueError("commit"))
 
     assert connections.get("models") == conn
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["update", "delete", "sql"])
+async def test_reused_queryset_changes_are_rolled_back(db_isolated, change):
+    """A queryset awaited earlier still takes part in a new transaction."""
+    await Tournament.create(name="Test")
+    queryset = Tournament.all()
+    assert len(await queryset) == 1
+    query = queryset.delete() if change == "delete" else queryset.update(name="Updated")
+    if change == "sql":
+        query.sql()
+
+    with pytest.raises(SomeException):
+        async with in_transaction():
+            assert await asyncio.wait_for(query, 10) == 1
+            raise SomeException("Some error")
+
+    assert await Tournament.all().values_list("name", flat=True) == ["Test"]
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+async def test_reused_queryset_reads_in_current_transaction(db_isolated):
+    """The same queryset works before, inside and after a transaction."""
+    queryset = Tournament.all()
+    assert await queryset == []
+    async with in_transaction() as connection:
+        await Tournament.create(name="Test")
+        assert len(await asyncio.wait_for(queryset, 10)) == 1
+        await connection.rollback()
+    assert await asyncio.wait_for(queryset, 10) == []
+
+
+@requireCapability(supports_transactions=True)
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["bulk_create", "bulk_update"])
+async def test_bulk_query_made_before_transaction_is_rolled_back(db_isolated, method):
+    """A bulk query made before a transaction is rolled back with it."""
+    tournament = await Tournament.create(name="Test")
+    if method == "bulk_create":
+        query = Tournament.bulk_create([Tournament(name="Test 2")])
+    else:
+        tournament.name = "Updated"
+        query = Tournament.bulk_update([tournament], fields=["name"])
+
+    with pytest.raises(SomeException):
+        async with in_transaction():
+            await asyncio.wait_for(query, 10)
+            raise SomeException("Some error")
+
+    assert await Tournament.all().values_list("name", flat=True) == ["Test"]

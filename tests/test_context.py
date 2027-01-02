@@ -671,6 +671,43 @@ class TestTimezoneAndRouters:
             assert ctx.routers == [TestTimezoneAndRouters.TestRouter, ConnectionRouter]
 
     @pytest.mark.asyncio
+    async def test_reused_queryset_writes_to_write_db_of_router(self, tmp_path):
+        """update() goes to the write database even if the queryset was read first."""
+        from tests.testmodels import Tournament
+
+        class Router:
+            def db_for_read(self, model):
+                return "slave"
+
+            def db_for_write(self, model):
+                return "master"
+
+        modules = {"models": ["tests.testmodels"]}
+        urls = {name: f"sqlite://{tmp_path / name}.db" for name in ("master", "slave")}
+        for url in urls.values():
+            async with TortoiseContext() as ctx:
+                await ctx.init(db_url=url, modules=modules)
+                await ctx.generate_schemas()
+                await Tournament.create(name="Test")
+
+        async with TortoiseContext() as ctx:
+            await ctx.init(
+                config={
+                    "connections": urls,
+                    "apps": {"models": {**modules, "default_connection": "master"}},
+                    "routers": [Router],
+                }
+            )
+            queryset = Tournament.all()
+            assert len(await queryset) == 1
+            await queryset.update(name="Updated")
+            names = {
+                name: await Tournament.all(ctx.connections.get(name)).values_list("name", flat=True)
+                for name in urls
+            }
+            assert names == {"master": ["Updated"], "slave": ["Test"]}
+
+    @pytest.mark.asyncio
     async def test_init_routers_invalid_router_type(self):
         """_init_routers raises on invalid router type."""
         async with TortoiseContext() as ctx:
