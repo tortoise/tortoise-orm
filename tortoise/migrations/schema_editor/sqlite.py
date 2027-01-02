@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from tortoise.fields.base import DB_DEFAULT_NOT_SET
+from tortoise.fields.base import DB_DEFAULT_NOT_SET, Field
 from tortoise.fields.relational import (
     BackwardFKRelation,
     BackwardOneToOneRelation,
@@ -215,6 +215,10 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             )
             return
         await self._remake_table(model, delete_field=field)
+
+    async def _rename_column(self, old_model, old_field, new_field) -> Field:
+        # _alter_field() renames the column itself, on its own or while remaking the table.
+        return old_field
 
     async def _alter_field(self, model, old_field, new_field) -> None:
         old_db_field = old_field.source_field or old_field.model_field_name

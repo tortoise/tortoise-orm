@@ -14,6 +14,7 @@ from tortoise.migrations.schema_editor.base import BaseSchemaEditor
 from tortoise.migrations.schema_editor.base_postgres import BasePostgresSchemaEditor
 from tortoise.migrations.schema_editor.mssql import MSSQLSchemaEditor
 from tortoise.migrations.schema_editor.mysql import MySQLSchemaEditor
+from tortoise.migrations.schema_editor.oracle import OracleSchemaEditor
 from tortoise.migrations.schema_generator.state_apps import StateApps
 from tortoise.models import Model
 
@@ -1064,3 +1065,88 @@ async def test_mysql_alter_field_null_change_preserves_description() -> None:
     assert len(modify_stmts) == 1
     assert "COMMENT" in modify_stmts[0]
     assert "keep this" in modify_stmts[0]
+
+
+# ---------------------------------------------------------------------------
+# Column rename together with other changes of the same field
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "editor_class,dialect",
+    [
+        (BasePostgresSchemaEditor, "postgres"),
+        (MySQLSchemaEditor, "mysql"),
+        (MSSQLSchemaEditor, "mssql"),
+        (OracleSchemaEditor, "oracle"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_alter_field_renames_column_before_other_changes(
+    editor_class: type[BaseSchemaEditor], dialect: str
+) -> None:
+    """Statements using the new column name must come after the rename."""
+
+    class OldPerson(Model):
+        id = fields.IntField(pk=True)
+        name = fields.CharField(max_length=50, null=True)
+
+        class Meta:
+            table = "person"
+            app = "models"
+
+    class NewPerson(Model):
+        id = fields.IntField(pk=True)
+        name = fields.CharField(
+            max_length=200, source_field="full_name", db_default="x", db_index=True, unique=True
+        )
+
+        class Meta:
+            table = "person"
+            app = "models"
+
+    client = FakeClient(dialect, inline_comment=dialect == "mysql")
+    await editor_class(client).alter_field(OldPerson, NewPerson, "name")
+
+    rename, *others = client.executed
+    assert "RENAME COLUMN" in rename or "sp_rename" in rename
+    assert "full_name" in rename
+    assert others
+    assert all("full_name" in sql for sql in others)
+    assert not any("RENAME COLUMN" in sql or "sp_rename" in sql for sql in others)
+
+
+@pytest.mark.parametrize(
+    "editor_class,dialect",
+    [(BasePostgresSchemaEditor, "postgres"), (MySQLSchemaEditor, "mysql")],
+)
+@pytest.mark.asyncio
+async def test_alter_field_rename_drops_index_and_unique_by_old_name(
+    editor_class: type[BaseSchemaEditor], dialect: str
+) -> None:
+    """The generated names of an index and unique constraint contain the old column name."""
+
+    class OldPerson(Model):
+        id = fields.IntField(pk=True)
+        name = fields.CharField(max_length=50, db_index=True, unique=True)
+
+        class Meta:
+            table = "person"
+            app = "models"
+
+    class NewPerson(Model):
+        id = fields.IntField(pk=True)
+        name = fields.CharField(max_length=50, source_field="full_name")
+
+        class Meta:
+            table = "person"
+            app = "models"
+
+    client = FakeClient(dialect, inline_comment=dialect == "mysql")
+    editor = editor_class(client)
+    await editor.alter_field(OldPerson, NewPerson, "name")
+
+    drop_index, drop_unique, rename = client.executed
+    assert editor._generate_index_name("idx", OldPerson, ["name"]) in drop_index
+    assert editor._generate_index_name("uid", OldPerson, ["name"]) in drop_unique
+    assert "RENAME COLUMN" in rename
