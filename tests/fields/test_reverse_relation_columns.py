@@ -84,3 +84,14 @@ async def test_empty_reverse_membership(reverse_case: ReverseCase, lookup: str) 
     )
     expected = parents if lookup == "__not_in" else []
     assert {obj.pk for obj in result} == {obj.pk for obj in expected}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lookup", ["", "__not"])
+async def test_reverse_filter_by_instance(reverse_case: ReverseCase, lookup: str) -> None:
+    model, relation, parents, children = reverse_case
+    queryset = model.filter(pk__in=[parent.pk for parent in parents])
+    by_instance = await queryset.filter(**{f"{relation}{lookup}": children[0]})
+    by_pk = await queryset.filter(**{f"{relation}{lookup}": children[0].pk})
+    assert by_instance
+    assert {obj.pk for obj in by_instance} == {obj.pk for obj in by_pk}

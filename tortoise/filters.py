@@ -80,11 +80,13 @@ def list_encoder(values: Iterable[Any], instance: Model, field: Field) -> list:
     return [field.to_db_value(element, instance) for element in values]
 
 
+def related_encoder(value: Any, instance: Model, field: Field) -> Any:
+    """Encodes the primary key of a related model, given as a model instance or as the key."""
+    return field.to_db_value(value.pk if hasattr(value, "pk") else value, instance)
+
+
 def related_list_encoder(values: Iterable[Any], instance: Model, field: Field) -> list:
-    return [
-        field.to_db_value(element.pk if hasattr(element, "pk") else element, instance)
-        for element in values
-    ]
+    return [related_encoder(element, instance, field) for element in values]
 
 
 def bool_encoder(value: Any, instance: Model, field: Field) -> bool:
@@ -301,12 +303,12 @@ def get_m2m_filters(field_name: str, field: ManyToManyFieldInstance) -> dict[str
         field_name: {
             **common_kwargs,
             "operator": operator.eq,
-            "value_encoder": target_table_pk.to_db_value,
+            "value_encoder": partial(related_encoder, field=target_table_pk),
         },
         f"{field_name}__not": {
             **common_kwargs,
             "operator": not_equal,
-            "value_encoder": target_table_pk.to_db_value,
+            "value_encoder": partial(related_encoder, field=target_table_pk),
         },
         f"{field_name}__in": {
             **common_kwargs,
@@ -334,12 +336,12 @@ def get_backward_fk_filters(
         field_name: {
             **common_kwargs,
             "operator": operator.eq,
-            "value_encoder": target_table_pk.to_db_value,
+            "value_encoder": partial(related_encoder, field=target_table_pk),
         },
         f"{field_name}__not": {
             **common_kwargs,
             "operator": not_equal,
-            "value_encoder": target_table_pk.to_db_value,
+            "value_encoder": partial(related_encoder, field=target_table_pk),
         },
         f"{field_name}__in": {
             **common_kwargs,
