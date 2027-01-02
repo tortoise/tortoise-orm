@@ -100,6 +100,25 @@ def test_writer_format_create_model_basic(tmp_path: Path, monkeypatch) -> None:
     _write_migration(tmp_path, monkeypatch, "0001_initial", operations, expected)
 
 
+def test_writer_create_model_keeps_field_whose_source_field_is_its_own_name(
+    tmp_path: Path, monkeypatch
+) -> None:
+    operations = [
+        CreateModel(
+            name="Project",
+            fields=[
+                ("id", fields.BigIntField(primary_key=True, source_field="id")),
+                ("name", fields.CharField(max_length=64)),
+            ],
+        )
+    ]
+    module_path = _prepare_migration_package(tmp_path, "app")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    writer = MigrationWriter("0001_initial", "app", operations, migrations_module=module_path)
+    content = writer.write().read_text(encoding="ascii")
+    assert "('id', fields.BigIntField(" in content
+
+
 def test_writer_format_rename_and_alter(tmp_path: Path, monkeypatch) -> None:
     operations = [
         RenameField(model_name="Widget", old_name="title", new_name="name"),
