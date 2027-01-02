@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from typing import cast
 
 from tortoise.fields.base import DB_DEFAULT_NOT_SET
@@ -43,10 +44,15 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
             await super()._run_sql(sql)
             return
         if self.atomic_migration:
-            for statement in sql.split(";"):
-                statement = statement.strip()
-                if statement:
-                    await self.client.execute_query(statement)
+            statement = ""
+            for part in sql.split(";"):
+                statement += f"{part};"
+                # A ";" in a string, a comment or a trigger body does not end the statement.
+                if sqlite3.complete_statement(statement):
+                    await self.client.execute_query(statement.strip())
+                    statement = ""
+            if statement:
+                await self.client.execute_query(statement)
         else:
             await self.client.execute_script(sql)
 
@@ -405,7 +411,6 @@ class SqliteSchemaEditor(SqliteQuotingMixin, BaseSchemaEditor):
     async def _default_to_sql_literal(model, field) -> str:
         """The default of a field as SQL, in the format in which an insert stores it."""
         import inspect
-        import sqlite3
         from contextlib import closing
 
         default = field.default
