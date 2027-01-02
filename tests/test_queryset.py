@@ -1456,3 +1456,12 @@ async def test_projected_query_honors_zero_limit(db, projection):
     else:
         projected = query.values_list("id", flat=projection == "flat")
     assert await projected == []
+
+
+@pytest.mark.asyncio
+async def test_limit_none_removes_limit(db, intfields_data):
+    qs = IntFields.all().order_by("id")
+    total = await qs.count()
+    assert len(await qs.limit(1).limit(None)) == total
+    assert len(await qs.limit(None)) == total
+    assert len(await qs.offset(1).limit(None)) == total - 1
