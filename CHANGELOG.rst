@@ -11,6 +11,8 @@ Unreleased
 Fixed
 ^^^^^
 - Escape string items in array literals rendered by ``tortoise.converters.escape_sequence`` (used for list ``db_default`` values), so values containing single quotes, double quotes or backslashes no longer produce invalid SQL.
+- ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
+- Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)
 - Resolve bulk create conflict selectors through model source field mappings, with model field names taking precedence over database column names. (#2333)
 - Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
