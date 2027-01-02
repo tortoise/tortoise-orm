@@ -29,6 +29,7 @@ from tortoise.exceptions import (
 )
 from tortoise.expressions import F, RawSQL, Subquery, Value
 from tortoise.functions import Avg, Count
+from tortoise.queryset import QuerySet
 
 # TODO: Test the many exceptions in QuerySet
 # TODO: .filter(intnum_null=None) does not work as expected
@@ -857,6 +858,17 @@ async def test_force_index(db, intfields_data):
 
 @requireCapability(support_index_hint=True)
 @pytest.mark.asyncio
+async def test_force_index_does_not_change_original_queryset(db):
+    original = IntFields.filter(pk=1).only("id")
+    derived = original.force_index("index_name")
+    assert original.sql() == "SELECT `id` `id` FROM `intfields` WHERE `id`=%s"
+    assert derived.sql() == (
+        "SELECT `id` `id` FROM `intfields` FORCE INDEX (`index_name`) WHERE `id`=%s"
+    )
+
+
+@requireCapability(support_index_hint=True)
+@pytest.mark.asyncio
 async def test_force_index_available_in_more_query(db, intfields_data):
     sql_ValuesQuery = IntFields.filter(pk=1).force_index("index_name").values("id").sql()
     assert (
@@ -891,6 +903,17 @@ async def test_use_index(db, intfields_data):
 
     sql_again = IntFields.filter(pk=1).only("id").use_index("index_name").sql()
     assert sql_again == "SELECT `id` `id` FROM `intfields` USE INDEX (`index_name`) WHERE `id`=%s"
+
+
+@requireCapability(support_index_hint=True)
+@pytest.mark.asyncio
+async def test_use_index_does_not_change_original_queryset(db):
+    original = IntFields.filter(pk=1).only("id")
+    derived = original.use_index("index_name")
+    assert original.sql() == "SELECT `id` `id` FROM `intfields` WHERE `id`=%s"
+    assert derived.sql() == (
+        "SELECT `id` `id` FROM `intfields` USE INDEX (`index_name`) WHERE `id`=%s"
+    )
 
 
 @requireCapability(support_index_hint=True)
@@ -965,6 +988,39 @@ async def test_select_related(db):
     assert event.tournament.pk == tournament.pk
     assert event.reporter is not None
     assert event.reporter.pk == reporter.pk
+
+
+@pytest.mark.asyncio
+async def test_select_related_does_not_change_original_queryset(db):
+    tournament = await Tournament.create(name="1")
+    reporter = await Reporter.create(name="Reporter")
+    await Event.create(name="1", tournament=tournament, reporter=reporter)
+    original = Event.filter(name="1")
+    original_sql = original.sql()
+
+    with_tournament = original.select_related("tournament")
+    with_reporter = original.select_related("reporter")
+
+    assert original.sql() == original_sql
+    event = await original.get()
+    assert isinstance(event.tournament, QuerySet)
+    assert isinstance(event.reporter, QuerySet)
+    event = await with_tournament.get()
+    assert event.tournament == tournament
+    assert isinstance(event.reporter, QuerySet)
+    event = await with_reporter.get()
+    assert isinstance(event.tournament, QuerySet)
+    assert event.reporter == reporter
+
+
+@pytest.mark.asyncio
+async def test_select_related_keeps_earlier_fields(db):
+    tournament = await Tournament.create(name="1")
+    reporter = await Reporter.create(name="Reporter")
+    await Event.create(name="1", tournament=tournament, reporter=reporter)
+    event = await Event.all().select_related("tournament").select_related("reporter").get()
+    assert event.tournament == tournament
+    assert event.reporter == reporter
 
 
 @pytest.mark.asyncio
