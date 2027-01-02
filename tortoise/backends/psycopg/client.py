@@ -224,12 +224,7 @@ class PsycopgClient(postgres_client.BasePostgresClient):
     async def _translate_exceptions(self, func, *args, **kwargs) -> Exception:
         try:
             return await func(self, *args, **kwargs)
-        except (
-            psycopg.errors.SyntaxErrorOrAccessRuleViolation,
-            psycopg.errors.DataException,
-            psycopg.errors.UndefinedColumn,
-            psycopg.errors.UndefinedTable,
-        ) as exc:
+        except psycopg.errors.DataError as exc:
             raise OperationalError(exc) from exc
         except psycopg.errors.IntegrityError as exc:
             raise IntegrityError(exc) from exc
@@ -238,6 +233,12 @@ class PsycopgClient(postgres_client.BasePostgresClient):
             psycopg.errors.InFailedSqlTransaction,
         ) as exc:
             raise TransactionManagementError(exc) from exc
+        except psycopg.errors.DatabaseError as exc:
+            # psycopg has no base class for SQLSTATE class 42: ProgrammingError also covers
+            # other classes, while SyntaxErrorOrAccessRuleViolation is only the code 42000.
+            if (exc.sqlstate or "").startswith("42"):  # syntax error or access rule violation
+                raise OperationalError(exc) from exc
+            raise
 
     def _in_transaction(self) -> base_client.TransactionContext:
         return base_client.TransactionContextPooled(TransactionWrapper(self), self._pool_init_lock)
