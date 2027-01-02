@@ -1,6 +1,9 @@
+from unittest.mock import patch
+
 import pytest
 
 from tests.testmodels import Address, Event, Team, Tournament
+from tortoise import connections
 from tortoise.exceptions import FieldError, OperationalError
 from tortoise.functions import Count
 from tortoise.query_utils import Prefetch
@@ -66,11 +69,44 @@ async def test_prefetch_m2m(db):
 async def test_prefetch_o2o(db):
     tournament = await Tournament.create(name="tournament")
     event = await Event.create(name="First", tournament=tournament)
+    await Event.create(name="Second", tournament=tournament)
     await Address.create(city="Santa Monica", street="Ocean", event=event)
 
-    fetched_events = await Event.all().prefetch_related("address").first()
+    connection = connections.get("models")
+    with patch.object(connection, "execute_query", wraps=connection.execute_query) as execute:
+        first, second = await Event.all().order_by("name").prefetch_related("address")
+        assert first.address.city == "Santa Monica"
+        assert first.address.event_id == first.pk
+        assert first.address.event is first
+        assert await first.address.event is first
+        assert second.address is None
+        assert execute.await_count == 2
 
-    assert fetched_events.address.city == "Santa Monica"
+
+@pytest.mark.asyncio
+async def test_prefetch_o2o_preserves_loaded_forward_relation(db):
+    tournament = await Tournament.create(name="tournament")
+    event = await Event.create(name="First", tournament=tournament)
+    await Address.create(city="Santa Monica", street="Ocean", event=event)
+
+    fetched = await Event.get(pk=event.pk).prefetch_related(
+        Prefetch("address", Address.all().select_related("event"))
+    )
+
+    assert fetched.address.event == fetched
+    assert fetched.address.event is not fetched
+    assert fetched.address.event_id == event.pk
+
+
+@pytest.mark.asyncio
+async def test_prefetch_o2o_does_not_cache_partial_parent(db):
+    tournament = await Tournament.create(name="tournament")
+    event = await Event.create(name="First", tournament=tournament)
+    await Address.create(city="Santa Monica", street="Ocean", event=event)
+
+    partial = await Event.get(pk=event.pk).only("event_id").prefetch_related("address")
+
+    assert (await partial.address.event).name == "First"
 
 
 @pytest.mark.asyncio
@@ -224,6 +260,7 @@ async def test_prefetch_o2o_to_attr(db):
         Prefetch("address", to_attr="to_address", queryset=Address.all())
     )
     assert address.pk == event.to_address.pk
+    assert event.to_address.event is event
 
 
 @pytest.mark.asyncio
