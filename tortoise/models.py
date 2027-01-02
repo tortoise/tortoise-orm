@@ -82,7 +82,7 @@ def get_together(meta: Model.Meta, together: str) -> tuple[tuple[str, ...], ...]
         _together = (_together,)
 
     # return without validation, validation will be done further in the code
-    return _together
+    return cast(tuple[tuple[str, ...], ...], _together)
 
 
 def prepare_default_ordering(meta: Model.Meta) -> tuple[tuple[str, Order], ...]:
@@ -752,6 +752,14 @@ class Model(metaclass=ModelMeta):
         self._custom_generated_pk = False
         self._await_when_save: dict[str, Callable[[], Awaitable[Any]]] = {}
 
+        # pk is a query/instance alias, not a field; silently dropping a real value would
+        # hide a mistake, so reject it. pk=None means "let the database generate one".
+        if kwargs.get("pk") is not None:
+            raise TypeError(
+                f"{type(self).__name__}() got an unexpected keyword argument 'pk': "
+                f"pk is an alias of the primary key in queries, pass {meta.pk_attr}=... instead"
+            )
+
         # Assign defaults for missing fields
         for key in meta.fields.difference(self._set_kwargs(kwargs)):
             field_object = meta.fields_map[key]
@@ -962,8 +970,10 @@ class Model(metaclass=ModelMeta):
             obj.__dict__.pop(f"_{name}", None)
         if pk is not EMPTY:
             obj.pk = pk
+            obj._custom_generated_pk = pk is not None and bool(self._meta.pk.generated)
         else:
             obj.pk = None
+            obj._custom_generated_pk = False
             pk_field: Field = self._meta.pk
             if not pk_field.generated:
                 if (default := pk_field.default) is None:
@@ -1518,8 +1528,12 @@ class Model(metaclass=ModelMeta):
         them do.  Mixing explicit values and database defaults for the same field
         raises :exc:`~tortoise.exceptions.OperationalError`.
 
-        :param on_conflict: On conflict index name
-        :param update_fields: Update fields when conflicts
+        Field names in ``on_conflict`` and ``update_fields`` are translated to database
+        column names using ``source_field``. Model field names take precedence; other
+        names are treated as database column names for compatibility.
+
+        :param on_conflict: Model field names that identify conflicts
+        :param update_fields: Model field names to update on conflict
         :param ignore_conflicts: Ignore conflicts when inserting
         :param objects: List of objects to bulk create
         :param batch_size: How many objects are created in a single query

@@ -44,7 +44,7 @@ def escape_item(val: Any, mapping=None) -> str:
         except KeyError as exc:
             raise TypeError("no default type converter defined") from exc
 
-    val = encoder(val, mapping)
+    val = encoder(val, mapping)  # type:ignore[operator]
     # escape_dict is registered for dict, but dict values are serialized by
     # JSONField before reaching SQL literal generation. Preserve the str contract.
     return cast(str, val)
