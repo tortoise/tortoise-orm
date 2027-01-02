@@ -578,17 +578,19 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._orderings = self._parse_orderings(orderings)
         return queryset._as_single()
 
-    def limit(self, limit: int) -> QuerySet[MODEL]:
+    def limit(self, limit: int | None) -> QuerySet[MODEL]:
         """
-        Limits QuerySet to given length.
+        Limits QuerySet to given length. ``None`` removes any existing limit.
 
         :raises ParamsError: Limit should be non-negative number.
         """
-        if limit < 0:
+        if limit is not None and limit < 0:
             raise ParamsError("Limit should be non-negative number")
 
         queryset = self._clone()
         queryset._limit = limit
+        if limit is None and queryset._offset and self.capabilities.requires_limit:
+            queryset._limit = NO_LIMIT
         return queryset
 
     def offset(self, offset: int) -> QuerySet[MODEL]:
