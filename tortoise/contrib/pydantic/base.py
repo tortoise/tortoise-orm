@@ -7,6 +7,9 @@ from typing import TYPE_CHECKING, Any, Union, cast, get_args, get_origin
 import pydantic
 from pydantic import BaseModel, ConfigDict, RootModel
 
+from tortoise.fields.relational import _NoneAwaitable
+from tortoise.queryset import AwaitableQuery
+
 if sys.version_info >= (3, 11):  # pragma: nocoverage
     from typing import Self
 else:
@@ -52,6 +55,25 @@ def _get_fetch_fields(pydantic_class: type[PydanticModel], model_class: type[Mod
     return fetch_fields
 
 
+def _is_relation_fetched(obj: Model, relation_path: str) -> bool:
+    """Return whether a relation path (possibly nested via ``__``) is already fetched on ``obj``."""
+    first_level, _, rest = relation_path.partition("__")
+    attr = getattr(obj, first_level, None)
+    if rest:
+        if attr is None:
+            return True
+        if isinstance(attr, (AwaitableQuery, _NoneAwaitable)):
+            return False
+        if hasattr(attr, "_fetched"):
+            if not attr._fetched:
+                return False
+            return all(_is_relation_fetched(item, rest) for item in attr)
+        return _is_relation_fetched(attr, rest)
+    if attr is not None and hasattr(attr, "_fetched"):
+        return bool(attr._fetched)
+    return not isinstance(attr, (AwaitableQuery, _NoneAwaitable))
+
+
 class PydanticModel(BaseModel):
     """
     Pydantic BaseModel for Tortoise objects.
@@ -93,7 +115,9 @@ class PydanticModel(BaseModel):
         :param obj: The Model instance you want serialized.
         """
         fetch_fields = _get_fetch_fields(cls, cls.model_config["orig_model"])  # type: ignore
-        await obj.fetch_related(*fetch_fields)
+        unfetched_fields = [f for f in fetch_fields if not _is_relation_fetched(obj, f)]
+        if unfetched_fields:
+            await obj.fetch_related(*unfetched_fields)
         return cls.model_validate(obj)
 
     @classmethod
