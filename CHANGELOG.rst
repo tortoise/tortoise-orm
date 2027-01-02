@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Objects whose primary key is a ``OneToOneField`` can now be updated and deleted when the target field converts its values, such as ``UUIDField`` on SQLite. ``save()`` and ``delete()`` used to pass the value unconverted, which raised ``ProgrammingError``, or matched no row without an error for a ``CharEnumField`` whose enum isn't a ``str`` subclass. (#2595)
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)
