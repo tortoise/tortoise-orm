@@ -32,6 +32,7 @@ Fixed
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
+- Ordering by an annotated ``Subquery`` that is not selected no longer fails with a syntax error.
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
 - SQLite migrations making a nullable field required now store ``default`` values as an insert would, instead of writing wrong values or failing on date, enum, UUID, JSON, callable and quoted defaults. (#2503)
 - ``truncate_all_models()`` now empties many-to-many through tables that were previously left with stale rows. (#2532)
@@ -64,6 +65,7 @@ Fixed
 
 Added
 ^^^^^
+- Add ``OuterRef`` to refer to fields of the outer query in a ``Subquery``. (#1000)
 - Add ``RunSQL`` serialization support to ``MigrationWriter``, preserving parameterized SQL, reverse statements and atomic settings.
 - Support forward relation ``in`` and ``not_in`` filters with model instances. (#2323)
 - SQLite now persists ``TimeField`` values as ISO-8601 times. (#2297)
