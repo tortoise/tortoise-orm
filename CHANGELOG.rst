@@ -12,7 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
-- Forward nested ``prefetch_related()`` lookups to every ``Prefetch`` registered for the same relation instead of only the first, clone forwarded ``Prefetch`` querysets per branch, and replace entries without mutating the source queryset's prefetch dict so parent queries are not duplicated.
+- Forward nested ``prefetch_related()`` lookups to every ``Prefetch`` registered for the same relation instead of only the first, clone forwarded ``Prefetch`` querysets per branch, and replace entries without mutating the source queryset's prefetch dict so parent queries are not duplicated. (#2597)
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)
