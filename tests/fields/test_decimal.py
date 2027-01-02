@@ -5,8 +5,8 @@ import pytest
 from tests import testmodels
 from tortoise import fields
 from tortoise.exceptions import ConfigurationError, FieldError, IntegrityError
-from tortoise.expressions import F
-from tortoise.functions import Avg, Max, Sum
+from tortoise.expressions import F, Subquery
+from tortoise.functions import Avg, Coalesce, Max, Sum
 
 
 def test_max_digits_empty():
@@ -73,6 +73,71 @@ async def test_filter(db):
     assert obj in objs
     objs = await testmodels.DecimalFields.filter(decimal_nodec__lt=100).all()
     assert obj in objs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lookup", "expected"),
+    [
+        ("decimal__lt", ["1.3575", "99"]),
+        ("decimal__lte", ["1.3575", "99", "110"]),
+        ("decimal__gt", ["1500"]),
+        ("decimal__gte", ["110", "1500"]),
+        ("decimal", ["110"]),
+        ("decimal__not", ["1.3575", "99", "1500"]),
+    ],
+)
+async def test_filter_by_calculation(db, lookup, expected):
+    # The limits are 1.35751, 1650, 110 and 108.9
+    for value, base in (("1.3575", "1.2341"), ("99", "1500"), ("110", "100"), ("1500", "99")):
+        await testmodels.DecimalFields.create(decimal=value, decimal_null=base, decimal_nodec=1)
+    limit = F("decimal_null") * Decimal("1.1")
+    for expression in (limit, Coalesce(limit, 0)):
+        values = (
+            await testmodels.DecimalFields.filter(**{lookup: expression})
+            .order_by("decimal")
+            .values_list("decimal", flat=True)
+        )
+        assert values == [Decimal(value) for value in expected]
+
+
+@pytest.mark.asyncio
+async def test_filter_by_expression(db):
+    obj0 = await testmodels.DecimalFields.create(decimal=Decimal("99"), decimal_nodec=1500)
+    obj1 = await testmodels.DecimalFields.create(decimal=Decimal("1500"), decimal_nodec=99)
+    subquery = Subquery(testmodels.DecimalFields.filter(id=obj0.id).values("decimal"))
+    assert await testmodels.DecimalFields.filter(decimal__gt=subquery) == [obj1]
+    subquery = Subquery(testmodels.DecimalFields.filter(id=obj1.id).values("decimal_nodec"))
+    assert await testmodels.DecimalFields.filter(decimal__in=subquery) == [obj0]
+    assert await testmodels.DecimalFields.filter(
+        decimal__lt=Coalesce("decimal_null", F("decimal_nodec"))
+    ) == [obj0]
+
+
+@pytest.mark.asyncio
+async def test_filter_by_calculation_used_in_update(db):
+    obj = await testmodels.DecimalFields.create(decimal=1, decimal_null="1000.3", decimal_nodec=1)
+    calculation = F("decimal_null") - 1000
+    await testmodels.DecimalFields.all().update(decimal=calculation)
+    assert await testmodels.DecimalFields.filter(decimal=calculation) == [obj]
+
+
+@pytest.mark.asyncio
+async def test_filter_whole_numbers_by_calculation(db):
+    # The limit is exactly 115, SQLite calculates 114.99999999999999
+    await testmodels.DecimalFields.create(decimal=100, decimal_nodec=115)
+    limit = F("decimal") * Decimal("1.15")
+    assert await testmodels.DecimalFields.filter(decimal_nodec__gt=limit) == []
+
+
+@pytest.mark.asyncio
+async def test_filter_by_calculation_with_four_place_rate(db):
+    # The limit is 1.00020001
+    obj = await testmodels.DecimalFields.create(
+        decimal="1.0002", decimal_null="1.0001", decimal_nodec=1
+    )
+    limit = F("decimal_null") * Decimal("1.0001")
+    assert await testmodels.DecimalFields.filter(decimal__lt=limit) == [obj]
 
 
 @pytest.mark.asyncio
