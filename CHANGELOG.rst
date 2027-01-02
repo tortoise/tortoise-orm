@@ -11,6 +11,7 @@ Unreleased
 Fixed
 ^^^^^
 - Escape string items in array literals rendered by ``tortoise.converters.escape_sequence`` (used for list ``db_default`` values), so values containing single quotes, double quotes or backslashes no longer produce invalid SQL.
+- Resolve bulk create conflict selectors through model source field mappings, with model field names taking precedence over database column names. (#2333)
 - Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
 - ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)
