@@ -89,7 +89,7 @@ New Pattern
 .. code-block:: python
 
     from tortoise import Tortoise
-    # Or: from tortoise.connection import get_connection, get_connections
+    from tortoise.connection import get_connections
 
     # Get a single connection
     conn = Tortoise.get_connection("default")
@@ -236,26 +236,44 @@ New Patterns
 
     import asyncio
     from tortoise import Tortoise
+    from tortoise.connection import get_connections
+
+    async def run_and_close_connections(coro):
+        try:
+            return await coro
+        finally:
+            # Close connections before this event loop ends
+            await get_connections().close_all()
 
     # Tortoise.init() returns the context
-    ctx = asyncio.run(Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["__main__"]}))
+    # Use a database file: a ":memory:" database is lost when its connection closes
+    ctx = asyncio.run(Tortoise.init(db_url="sqlite://db.sqlite3", modules={"models": ["__main__"]}))
 
     # Re-enter context for subsequent runs
     with ctx:
-        asyncio.run(Tortoise.generate_schemas())
-        asyncio.run(User.create(name="test"))
+        asyncio.run(run_and_close_connections(Tortoise.generate_schemas()))
+        asyncio.run(run_and_close_connections(User.create(name="test")))
 
 **Option 3: Explicit Context Manager**
 
 .. code-block:: python
 
     import asyncio
+    from tortoise.connection import get_connections
     from tortoise.context import TortoiseContext
 
+    async def run_and_close_connections(coro):
+        try:
+            return await coro
+        finally:
+            # Close connections before this event loop ends
+            await get_connections().close_all()
+
+    # Use a database file: a ":memory:" database is lost when its connection closes
     with TortoiseContext() as ctx:
-        asyncio.run(ctx.init(db_url="sqlite://:memory:", modules={"models": ["__main__"]}))
-        asyncio.run(ctx.generate_schemas())
-        asyncio.run(User.create(name="test"))
+        asyncio.run(ctx.init(db_url="sqlite://db.sqlite3", modules={"models": ["__main__"]}))
+        asyncio.run(run_and_close_connections(ctx.generate_schemas()))
+        asyncio.run(run_and_close_connections(User.create(name="test")))
 
 Using ``TortoiseContext`` Directly
 ==================================
@@ -312,6 +330,8 @@ If you run **multiple FastAPI apps** in the same process (e.g., in tests), you m
 .. code-block:: python
 
     # main_app.py - Primary app (uses global fallback)
+    from contextlib import asynccontextmanager
+    from fastapi import FastAPI
     from tortoise.contrib.fastapi import RegisterTortoise
 
     @asynccontextmanager
@@ -328,6 +348,8 @@ If you run **multiple FastAPI apps** in the same process (e.g., in tests), you m
 .. code-block:: python
 
     # secondary_app.py - Secondary app (explicit context)
+    from contextlib import asynccontextmanager
+    from fastapi import FastAPI
     from tortoise.contrib.fastapi import RegisterTortoise
 
     @asynccontextmanager
@@ -346,13 +368,19 @@ In tests, access the secondary app's context explicitly via ``app.state``:
 
 .. code-block:: python
 
-    @pytest.fixture
+    import pytest_asyncio
+    from asgi_lifespan import LifespanManager
+    from httpx2 import ASGITransport, AsyncClient
+    from secondary_app import app_secondary
+
+    @pytest_asyncio.fixture
     async def client_secondary():
         async with LifespanManager(app_secondary) as manager:
             # Get context from app.state and enter it
             ctx = app_secondary.state._tortoise_context
             with ctx:  # Make context current via contextvar
-                async with AsyncClient(app=app_secondary) as c:
+                transport = ASGITransport(app=app_secondary)
+                async with AsyncClient(transport=transport, base_url="http://test") as c:
                     yield c
 
 The ``_enable_global_fallback`` parameter:

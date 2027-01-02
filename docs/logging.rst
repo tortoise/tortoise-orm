@@ -11,6 +11,7 @@ If you want control the behavior of tortoise logging, such as print debug sql, y
 .. code-block:: python3
 
     import logging
+    import sys
 
     fmt = logging.Formatter(
         fmt="%(asctime)s - %(name)s:%(lineno)d - %(levelname)s - %(message)s",

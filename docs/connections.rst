@@ -148,6 +148,8 @@ providing isolation between different contexts (useful for testing).
 
 .. code-block:: python
 
+    from tortoise.connection import get_connections
+
     # Connection is created on first access
     conn = Tortoise.get_connection("default")
 
@@ -155,8 +157,9 @@ providing isolation between different contexts (useful for testing).
     conn2 = Tortoise.get_connection("default")
     assert conn is conn2
 
-    # Closing discards the connection
-    await Tortoise.close_connections()
+    # Closing discards the connection but keeps the configuration
+    # (Tortoise.close_connections() also drops the configuration)
+    await get_connections().close_all()
 
     # Next access creates a new connection
     conn3 = Tortoise.get_connection("default")
