@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- docs: ``Q.resolve()`` and ``Function.resolve()`` now document the ``resolve_context`` argument they take, instead of the ``model`` and ``table`` parameters they stopped taking, and ``Function.resolve()`` describes the ``ResolveResult`` it returns instead of a dict.
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)

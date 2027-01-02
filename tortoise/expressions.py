@@ -524,9 +524,10 @@ class Q:
         """
         Resolves the logical Q chain into the parts of a SQL statement.
 
-        :param model: The Model this Q Expression should be resolved on.
-        :param table: ``pypika_tortoise.Table`` to keep track of the virtual SQL table
-            (to allow self referential joins)
+        :param resolve_context: The ``ResolveContext`` this Q expression should be
+            resolved in. It carries the model, the ``pypika_tortoise.Table`` that keeps
+            track of the virtual SQL table (to allow self referential joins), the
+            annotations and the custom filters.
         """
         if self.filters:
             return self._resolve_kwargs(resolve_context)
@@ -590,10 +591,12 @@ class Function(Expression):
         """
         Used to resolve the Function statement for SQL generation.
 
-        :param model: Model the function is applied on to.
-        :param table: ``pypika_tortoise.Table`` to keep track of the virtual SQL table
-            (to allow self referential joins)
-        :return: Dict with keys ``"joins"`` and ``"fields"``
+        :param resolve_context: The ``ResolveContext`` the function is resolved in.
+            It carries the model, the ``pypika_tortoise.Table`` that keeps track of the
+            virtual SQL table (to allow self referential joins), the annotations and the
+            custom filters.
+        :return: A ``ResolveResult`` with the resolved ``term``, the ``joins`` it
+            needs and its ``output_field``.
         """
 
         function_arg = self._resolve_argument(resolve_context, self.field, treat_str_as_field=True)
