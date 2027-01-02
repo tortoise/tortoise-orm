@@ -194,7 +194,7 @@ class ManyToManyRelation(ReverseRelation[MODEL]):
             return
         if not self.instance._saved_in_db:
             raise OperationalError(f"You should first call .save() on {self.instance}")
-        db = using_db or self.remote_model._meta.db
+        db = using_db or self.remote_model._choose_db(True)
         pk_formatting_func = type(self.instance)._meta.pk.to_db_value
         related_pk_formatting_func = type(instances[0])._meta.pk.to_db_value
         pk_b = pk_formatting_func(self.instance.pk, self.instance)
@@ -248,7 +248,7 @@ class ManyToManyRelation(ReverseRelation[MODEL]):
         instances: tuple[MODEL, ...] | None = None,
         using_db: BaseDBAsyncClient | None = None,
     ) -> None:
-        db = using_db or self.remote_model._meta.db
+        db = using_db or self.remote_model._choose_db(True)
         through_table = Table(self.field.through, schema=self.field.through_schema)
         pk_formatting_func = type(self.instance)._meta.pk.to_db_value
 

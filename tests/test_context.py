@@ -697,6 +697,45 @@ class TestTimezoneAndRouters:
             assert "Router must be either str or type" in str(exc_info.value)
 
     @pytest.mark.asyncio
+    async def test_m2m_changes_use_write_db_of_router(self, tmp_path):
+        """add, remove and clear change the database chosen by the router's db_for_write."""
+        from tests.testmodels import M2MOne, M2MTwo
+
+        class Router:
+            def db_for_read(self, model):
+                return "slave"
+
+            def db_for_write(self, model):
+                return "master"
+
+        urls = {name: f"sqlite://{tmp_path / name}.db" for name in ("master", "slave")}
+        modules = {"models": ["tests.testmodels"]}
+        for url in urls.values():
+            async with TortoiseContext() as ctx:
+                await ctx.init(db_url=url, modules=modules)
+                await ctx.generate_schemas()
+
+        async with TortoiseContext() as ctx:
+            await ctx.init(
+                config={
+                    "connections": urls,
+                    "apps": {"models": {**modules, "default_connection": "slave"}},
+                    "routers": [Router],
+                }
+            )
+            master = ctx.connections.get("master")
+            one = await M2MOne.create(name="One")
+            two1 = await M2MTwo.create(name="Two")
+            two2 = await M2MTwo.create(name="Two")
+
+            await one.two.add(two1, two2)
+            assert await one.two.all().using_db(master).order_by("id") == [two1, two2]
+            await one.two.remove(two1)
+            assert await one.two.all().using_db(master) == [two2]
+            await one.two.clear()
+            assert await one.two.all().using_db(master) == []
+
+    @pytest.mark.asyncio
     async def test_init_routers_none_uses_empty_list(self):
         """_init_routers with None uses empty list."""
         async with TortoiseContext() as ctx:
