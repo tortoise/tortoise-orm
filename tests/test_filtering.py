@@ -774,3 +774,35 @@ async def test_annotation_does_not_replace_related_field_in_delete_and_update(db
 async def test_annotation_is_not_available_through_relation(db):
     with pytest.raises(FieldError, match="Unknown filter param 'name_upper'"):
         await Event.annotate(name_upper=Upper("name")).filter(tournament__name_upper="FINAL")
+
+
+@pytest.mark.asyncio
+async def test_aggregate_annotation_filter_none(db):
+    with_events = await Tournament.create(name="With events")
+    without_events = await Tournament.create(name="Without events")
+    await Event.create(name="1", tournament=with_events)
+
+    tournaments = Tournament.annotate(last_event=Max("events__event_id"))
+    assert await tournaments.filter(last_event=None) == [without_events]
+    assert await tournaments.exclude(last_event=None) == [with_events]
+
+
+@pytest.mark.asyncio
+async def test_annotation_filter_none(db):
+    with_value = await IntFields.create(intnum=1, intnum_null=2)
+    without_value = await IntFields.create(intnum=3)
+
+    for annotation in (F("intnum_null"), Case(When(intnum=1, then="one"))):
+        query = IntFields.annotate(value=annotation)
+        assert await query.filter(value=None) == [without_value]
+        assert await query.exclude(value=None) == [with_value]
+
+
+@pytest.mark.asyncio
+async def test_annotation_filter_none_in_q(db):
+    first = await IntFields.create(intnum=1, intnum_null=1)
+    second = await IntFields.create(intnum=2)
+    await IntFields.create(intnum=3, intnum_null=3)
+
+    query = IntFields.annotate(value=F("intnum_null")).order_by("id")
+    assert await query.filter(Q(value=None) | Q(value=1)) == [first, second]

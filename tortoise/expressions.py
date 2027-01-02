@@ -352,6 +352,10 @@ class Q:
     def _resolve_custom_kwarg(
         self, resolve_context: ResolveContext, key: str, value: Any, table: Table
     ) -> QueryModifier:
+        if value is None and f"{key}__isnull" in resolve_context.custom_filters:
+            key = f"{key}__isnull"
+            value = True
+
         having_info = resolve_context.custom_filters[key]
         annotation = resolve_context.annotations[having_info["field"]]
         if isinstance(annotation, Term):
