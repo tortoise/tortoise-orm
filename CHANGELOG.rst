@@ -1,6 +1,8 @@
 .. _changelog:
 
+=========
 Changelog
+=========
 
 1.2
 ===
@@ -10,7 +12,8 @@ Unreleased
 
 Fixed
 ^^^^^
-- Escape string items in array literals rendered by ``tortoise.converters.escape_sequence`` (used for list ``db_default`` values), so values containing single quotes, double quotes or backslashes no longer produce invalid SQL.
+- Escape string items in array literals rendered by ``tortoise.converters.escape_sequence`` (used for list ``db_default`` values), so values containing single quotes, double quotes or backslashes no longer produce invalid SQL. (#2541)
+- psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)
 - Resolve bulk create conflict selectors through model source field mappings, with model field names taking precedence over database column names. (#2333)
@@ -1870,6 +1873,7 @@ Docs/examples:
 
 
 0.9 & older
+===========
 
 0.9.4
 -----
