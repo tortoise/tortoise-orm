@@ -32,6 +32,7 @@ Fixed
 - Honor ``limit(0)`` in ``values()`` and ``values_list()``. (#2369)
 - Apply synchronous and asynchronous primary key defaults in ``Model.clone()``. (#2371)
 - Keep custom ``Prefetch`` lists independent when cloning querysets. (#2373)
+- Awaiting a queryset again no longer runs extra prefetch queries when ``prefetch_related()`` mixes ``Prefetch`` objects with string lookups. Each execution used to add one more copy of the string lookups' queries. (#2531)
 - Set ``Prefetch`` ``to_attr`` to ``None`` when every forward relation is null. (#2375)
 - Run configured ``UUIDField`` validators before writing values. (#2408)
 - Reject explicitly empty ``TSVectorField`` weights when source fields are present, before SQL generation can raise ``IndexError``. (#2416)
