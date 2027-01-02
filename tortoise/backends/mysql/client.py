@@ -84,6 +84,7 @@ class MySQLClient(BaseDBAsyncClient):
         support_index_hint=True,
         support_for_posix_regex_queries=True,
         support_json_attributes=True,
+        support_nulls_ordering=False,
     )
 
     def __init__(

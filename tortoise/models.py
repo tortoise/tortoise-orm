@@ -23,7 +23,7 @@ from tortoise.exceptions import (
     ParamsError,
     ValidationError,
 )
-from tortoise.expressions import Expression
+from tortoise.expressions import Expression, NullsOrder
 from tortoise.fields.base import Field
 from tortoise.fields.data import IntField
 from tortoise.fields.relational import (
@@ -85,12 +85,10 @@ def get_together(meta: Model.Meta, together: str) -> tuple[tuple[str, ...], ...]
     return cast(tuple[tuple[str, ...], ...], _together)
 
 
-def prepare_default_ordering(meta: Model.Meta) -> tuple[tuple[str, Order], ...]:
+def prepare_default_ordering(meta: Model.Meta) -> tuple[tuple[str, Order | NullsOrder], ...]:
     ordering_list = getattr(meta, "ordering", ())
 
-    parsed_ordering = tuple(
-        QuerySet._resolve_ordering_string(ordering) for ordering in ordering_list
-    )
+    parsed_ordering = tuple(QuerySet._resolve_ordering(ordering) for ordering in ordering_list)
 
     return parsed_ordering
 
@@ -232,7 +230,9 @@ class MetaInfo:
         self.unique_together: tuple[tuple[str, ...], ...] = get_together(meta, "unique_together")
         self.constraints: tuple = tuple(getattr(meta, "constraints", ()))
         self.indexes: tuple[tuple[str, ...] | Index, ...] = get_together(meta, "indexes")
-        self._default_ordering: tuple[tuple[str, Order], ...] = prepare_default_ordering(meta)
+        self._default_ordering: tuple[tuple[str, Order | NullsOrder], ...] = (
+            prepare_default_ordering(meta)
+        )
         self._ordering_validated: bool = False
         self.fields: set[str] = set()
         self.db_fields: set[str] = set()
@@ -300,7 +300,7 @@ class MetaInfo:
         return get_connection(self.default_connection)
 
     @property
-    def ordering(self) -> tuple[tuple[str, Order], ...]:
+    def ordering(self) -> tuple[tuple[str, Order | NullsOrder], ...]:
         if not self._ordering_validated:
             unknown_fields = {f for f, _ in self._default_ordering} - self.fields
             raise ConfigurationError(

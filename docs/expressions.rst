@@ -96,6 +96,15 @@ F expressions can also be used to reference JSON properties and array elements:
     await User.annotate(attr=F("json_field__property")).values_list("id", "attr")
     await User.annotate(attr=F("json_field__arrayproperty__0")).values_list("id", "attr")
 
+``asc()`` and ``desc()`` turn an F expression into an ordering for ``order_by()``, which can put NULL values
+first or last. Without ``nulls_first`` and ``nulls_last``, their place depends on the database: PostgreSQL and
+Oracle treat NULL as the largest value, the other databases as the smallest:
+
+.. code-block:: python3
+
+    await Task.all().order_by(F("deadline").asc(nulls_last=True), "id")
+    await Task.all().order_by(F("project__priority").desc(nulls_last=True))
+
 
 Subquery
 ========

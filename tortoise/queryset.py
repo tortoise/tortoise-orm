@@ -21,15 +21,19 @@ from tortoise.exceptions import (
     MultipleObjectsReturned,
     OperationalError,
     ParamsError,
+    UnSupportedError,
 )
 from tortoise.expressions import (
     Aggregate,
     Expression,
+    NullsOrder,
+    OrderBy,
     Q,
     RawSQL,
     ResolveContext,
     ResolveResult,
     Value,
+    reverse_order,
 )
 from tortoise.fields.base import DatabaseDefault
 from tortoise.fields.relational import (
@@ -238,24 +242,42 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             self._joined_tables.append(table_criterio_tuple[0])
 
     @staticmethod
-    def _resolve_ordering_string(ordering: str, reverse: bool = False) -> tuple[str, Order]:
-        order_type = Order.asc
-        if ordering[0] == "-":
+    def _resolve_ordering(
+        ordering: str | OrderBy, reverse: bool = False
+    ) -> tuple[str, Order | NullsOrder]:
+        order_type: Order | NullsOrder = Order.asc
+        if isinstance(ordering, OrderBy):
+            field_name, order_type = ordering.field_name, ordering.order
+        elif ordering[0] == "-":
             field_name = ordering[1:]
             order_type = Order.desc
         else:
             field_name = ordering
 
         if reverse:
-            order_type = Order.desc if order_type == Order.asc else Order.asc
+            order_type = reverse_order(order_type)
 
         return field_name, order_type
+
+    def _emulates_nulls_order(self, order: str | Order | NullsOrder) -> bool:
+        return isinstance(order, NullsOrder) and not self.capabilities.support_nulls_ordering
+
+    def _order_query_by(self, term: Term, order: str | Order | NullsOrder) -> None:
+        if isinstance(order, NullsOrder) and self._emulates_nulls_order(order):
+            # These databases sort NULL before all other values
+            if order.nulls_first != (order.direction == Order.asc):
+                nulls_last = Case().when(term.isnull(), 1).else_(0)
+                self.query = self.query.orderby(
+                    nulls_last, order=Order.desc if order.nulls_first else Order.asc
+                )
+            order = order.direction
+        self.query = self.query.orderby(term, order=order)
 
     def resolve_ordering(
         self,
         model: type[Model],
         table: Table,
-        orderings: Collection[tuple[str, str | Order]],
+        orderings: Collection[tuple[str, str | Order | NullsOrder]],
         annotations: dict[str, Term | Expression],
         fields_for_select: Collection[str] | None = None,
     ) -> None:
@@ -295,14 +317,16 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 )
             elif field_name in annotations:
                 term: Term
-                if not fields_for_select or field_name in fields_for_select:
+                if (
+                    not fields_for_select or field_name in fields_for_select
+                ) and not self._emulates_nulls_order(ordering[1]):
                     # The annotation is `SELECT`ed, we can just reference it in the following cases:
                     # - Empty fields_for_select means that all columns and annotations are selected,
                     #   hence we can reference the annotation.
                     # - The annotation is in fields_for_select, hence we can reference it.
                     term = Field(field_name)
                 else:
-                    # The annotation is not in SELECT, resolve it
+                    # The annotation is not in SELECT or needed in an expression, resolve it
                     annotation = annotations[field_name]
                     if isinstance(annotation, Term):
                         term = annotation
@@ -315,7 +339,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                                 custom_filters={},
                             )
                         ).term
-                self.query = self.query.orderby(term, order=ordering[1])
+                self._order_query_by(term, ordering[1])
             else:
                 field_object = model._meta.fields_map.get(field_name)
 
@@ -330,7 +354,7 @@ class AwaitableQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 if func:
                     field = func(field_object, field)
 
-                self.query = self.query.orderby(field, order=ordering[1])
+                self._order_query_by(field, ordering[1])
 
     def _resolve_annotate(self, fields_for_select: Collection[str] | None = None) -> bool:
         if not self._annotations:
@@ -507,8 +531,8 @@ class QuerySet(AwaitableQuery[MODEL]):
         return self._filter_or_exclude(*args, negate=True, **kwargs)
 
     def _parse_orderings(
-        self, orderings: tuple[str, ...], reverse=False
-    ) -> list[tuple[str, Order]]:
+        self, orderings: tuple[str | OrderBy, ...], reverse=False
+    ) -> list[tuple[str, Order | NullsOrder]]:
         """
         Convert ordering from strings to standard items for queryset.
 
@@ -518,7 +542,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         """
         new_ordering = []
         for ordering in orderings:
-            field_name, order_type = self._resolve_ordering_string(ordering, reverse=reverse)
+            field_name, order_type = self._resolve_ordering(ordering, reverse=reverse)
 
             if not (
                 field_name.split("__")[0] in self.model._meta.fields
@@ -528,7 +552,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             new_ordering.append((field_name, order_type))
         return new_ordering
 
-    def order_by(self, *orderings: str) -> QuerySet[MODEL]:
+    def order_by(self, *orderings: str | OrderBy) -> QuerySet[MODEL]:
         """
         Accept args to filter by in format like this:
 
@@ -538,6 +562,9 @@ class QuerySet(AwaitableQuery[MODEL]):
 
         Supports ordering by related models too.
         A '-' before the name will result in descending sort order, default is ascending.
+
+        Use ``F("name").asc()`` or ``F("name").desc()`` with ``nulls_first=True`` or
+        ``nulls_last=True`` to choose where NULL values go.
 
         :raises FieldError: If unknown field has been provided.
         """
@@ -550,7 +577,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         self._limit = 1
         return cast(QuerySetSingle[MODEL | None], self)
 
-    def latest(self, *orderings: str) -> QuerySetSingle[MODEL | None]:
+    def latest(self, *orderings: str | OrderBy) -> QuerySetSingle[MODEL | None]:
         """
         Returns the most recent object by ordering descending on the providers fields.
 
@@ -564,7 +591,7 @@ class QuerySet(AwaitableQuery[MODEL]):
         queryset._orderings = self._parse_orderings(orderings, reverse=True)
         return queryset._as_single()
 
-    def earliest(self, *orderings: str) -> QuerySetSingle[MODEL | None]:
+    def earliest(self, *orderings: str | OrderBy) -> QuerySetSingle[MODEL | None]:
         """
         Returns the earliest object by ordering ascending on the specified field.
 
@@ -968,10 +995,7 @@ class QuerySet(AwaitableQuery[MODEL]):
             orderings = list(self.model._meta.ordering)
 
         if orderings:
-            new_ordering = [
-                (field, Order.desc if order_type == Order.asc else Order.asc)
-                for field, order_type in orderings
-            ]
+            new_ordering = [(field, reverse_order(order_type)) for field, order_type in orderings]
         elif pk := self.model._meta.pk:
             new_ordering = [(pk.model_field_name, Order.desc)]
         else:
@@ -2569,7 +2593,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         self._db = db
         self._qs = querysets
         self._all = all
-        self._orderings: list[tuple[str, Order]] | None = None
+        self._orderings: list[tuple[str, Order | NullsOrder]] | None = None
         self._limit: int | None = None
         self._offset: int | None = None
 
@@ -2613,6 +2637,11 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 if field_name not in self._selects:
                     raise ParamsError("Order by field must be in the select list for union queries")
 
+                if isinstance(order, NullsOrder):
+                    if not self._choose_db().capabilities.support_nulls_ordering:
+                        raise UnSupportedError(
+                            "This database does not support nulls_first and nulls_last in unions"
+                        )
                 self._union_query = self._union_query.orderby(field_name, order=order)
 
         if self._limit is not None:
@@ -2660,10 +2689,12 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         return union
 
     @classmethod
-    def _parse_orderings(cls, orderings: tuple[str, ...]) -> list[tuple[str, Order]]:
+    def _parse_orderings(
+        cls, orderings: tuple[str | OrderBy, ...]
+    ) -> list[tuple[str, Order | NullsOrder]]:
         new_ordering = []
         for ordering in orderings:
-            new_ordering.append(QuerySet._resolve_ordering_string(ordering))
+            new_ordering.append(QuerySet._resolve_ordering(ordering))
         return new_ordering
 
     def union(self, *other_qs: QuerySet[Any], all: bool = False) -> UnionQuery[MODEL]:
@@ -2679,7 +2710,7 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
         union._all = union._all or all
         return union
 
-    def order_by(self, *orderings: str) -> UnionQuery[MODEL]:
+    def order_by(self, *orderings: str | OrderBy) -> UnionQuery[MODEL]:
         """
         Accept args to filter by in format like this:
 

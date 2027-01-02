@@ -6,11 +6,13 @@ from tests.testmodels import (
     DefaultOrderedInvalid,
     Event,
     FKToDefaultOrdered,
+    IntFields,
     Tournament,
 )
 from tortoise.contrib import test
+from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import NotEQ
-from tortoise.exceptions import ConfigurationError, FieldError
+from tortoise.exceptions import ConfigurationError, FieldError, ParamsError
 from tortoise.expressions import Case, F, Q, When
 from tortoise.functions import Count, Lower, Sum
 
@@ -235,3 +237,98 @@ async def test_default_order_annotated_query(db):
     queryset._make_query()
     query = queryset.query.get_sql()
     assert "order by" not in query.lower()
+
+
+# ============================================================================
+# Position of NULL values
+# ============================================================================
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "ordering,expected",
+    [
+        (F("intnum_null").asc(nulls_first=True), [None, 1, 2]),
+        (F("intnum_null").asc(nulls_last=True), [1, 2, None]),
+        (F("intnum_null").desc(nulls_first=True), [None, 2, 1]),
+        (F("intnum_null").desc(nulls_last=True), [2, 1, None]),
+    ],
+)
+async def test_order_by_nulls(db, ordering, expected):
+    for value in (1, None, 2):
+        await IntFields.create(intnum=0, intnum_null=value)
+    objects = IntFields.all().order_by(ordering)
+    assert [obj.intnum_null for obj in await objects] == expected
+    assert await objects.values_list("intnum_null", flat=True) == expected
+    assert (await objects.first()).intnum_null == expected[0]
+    assert (await objects.last()).intnum_null == expected[-1]
+    assert [obj.intnum_null for obj in await objects.limit(2)] == expected[:2]
+
+
+@pytest.mark.asyncio
+async def test_order_by_expression_without_nulls_option(db):
+    for name in ("b", "a", "c"):
+        await Tournament.create(name=name)
+    tournaments = await Tournament.all().order_by(F("name").asc())
+    assert [t.name for t in tournaments] == ["a", "b", "c"]
+    tournaments = await Tournament.all().order_by(F("name").desc())
+    assert [t.name for t in tournaments] == ["c", "b", "a"]
+
+
+@pytest.mark.asyncio
+async def test_order_by_nulls_related_field(db):
+    for name, desc in (("a", None), ("b", "x"), ("c", "y")):
+        tournament = await Tournament.create(name=name, desc=desc)
+        await Event.create(name=name, tournament=tournament)
+    events = Event.all()
+    descending = events.order_by(F("tournament__desc").desc(nulls_last=True))
+    assert [event.name for event in await descending] == ["c", "b", "a"]
+    ascending = events.order_by(F("tournament__desc").asc(nulls_last=True))
+    assert [event.name for event in await ascending] == ["b", "c", "a"]
+
+
+@pytest.mark.asyncio
+async def test_order_by_nulls_annotation(db):
+    for name, ids in (("a", []), ("b", [1]), ("c", [1, 2])):
+        tournament = await Tournament.create(name=name)
+        for event_id in ids:
+            await Event.create(name=f"{name}{event_id}", tournament=tournament)
+    tournaments = Tournament.annotate(total=Sum("events__event_id"))
+    for order, expected in (
+        (F("total").desc(nulls_last=True), ["c", "b", "a"]),
+        (F("total").asc(nulls_last=True), ["b", "c", "a"]),
+        (F("total").desc(nulls_first=True), ["a", "c", "b"]),
+    ):
+        assert [t.name for t in await tournaments.order_by(order)] == expected
+        assert await tournaments.order_by(order).values_list("name", flat=True) == expected
+
+
+@pytest.mark.asyncio
+async def test_order_by_nulls_reverse_relation(db):
+    tournament = await Tournament.create(name="tournament")
+    for name, alias in (("a", None), ("b", 1), ("c", 2)):
+        await Event.create(name=name, alias=alias, tournament=tournament)
+    events = await tournament.events.order_by(F("alias").desc(nulls_last=True))
+    assert [event.name for event in events] == ["c", "b", "a"]
+
+
+@pytest.mark.asyncio
+@requireCapability(support_nulls_ordering=True)
+async def test_order_by_nulls_union(db):
+    await IntFields.create(intnum=1, intnum_null=None)
+    await IntFields.create(intnum=2, intnum_null=5)
+    first = IntFields.filter(intnum=1).only("intnum", "intnum_null")
+    second = IntFields.filter(intnum=2).only("intnum", "intnum_null")
+    objects = await first.union(second).order_by(F("intnum_null").asc(nulls_last=True))
+    assert [obj.intnum_null for obj in objects] == [5, None]
+
+
+def test_order_by_nulls_first_and_last():
+    with pytest.raises(ParamsError):
+        F("name").asc(nulls_first=True, nulls_last=True)
+
+
+@pytest.mark.asyncio
+async def test_order_by_nulls_unknown_field(db):
+    with pytest.raises(FieldError):
+        await Tournament.all().order_by(F("unknown").desc(nulls_last=True))
