@@ -2581,6 +2581,17 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
             if select.alias not in [cls.TORTOISE_APP_FIELD, cls.TORTOISE_MODEL_FIELD]
         ]
 
+    def _reorder_selects(self, query: QueryBuilder) -> None:
+        """
+        List the columns in the order of the first query, because UNION combines columns by
+        position. The app and model markers stay at the end.
+        """
+        position = {name: index for index, name in enumerate(self._selects)}
+        query._selects = sorted(
+            query._selects,
+            key=lambda select: position.get(getattr(select, "name", ""), len(position)),
+        )
+
     def _make_query(self) -> None:
         self._union_query = None
         for qs in self._qs:
@@ -2597,6 +2608,8 @@ class UnionQuery(_ChooseDBMixin[MODEL], Generic[MODEL]):
                 self._union_query = qs.query
                 self._selects = self._get_selects(qs)
             else:
+                if self._get_selects(qs) != self._selects:
+                    self._reorder_selects(qs.query)
                 if self._get_selects(qs) != self._selects:
                     raise ParamsError("Union queries must have the same select fields")
                 self._union_query = (
