@@ -12,6 +12,7 @@ Unreleased
 
 Fixed
 ^^^^^
+- Migrations: ``CreateModel`` no longer omits a field whose ``source_field`` equals its own name (e.g. ``BigIntField(primary_key=True, source_field="id")``), which made every ``makemigrations`` drop and re-add it. (#2176)
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)

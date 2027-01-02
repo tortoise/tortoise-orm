@@ -508,7 +508,8 @@ class MigrationWriter:
         for name, field in operation.fields:
             if field is None:
                 continue
-            if name in source_fields:
+            # skip generated FK shadow fields (e.g. ``author_id``), but never a primary key
+            if name in source_fields and not field.pk:
                 continue
             field_expr = self._render_field(field, imports)
             field_lines.append(f"{indent}        ({name!r}, {field_expr}),")
