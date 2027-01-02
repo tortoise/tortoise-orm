@@ -1,5 +1,6 @@
 import contextlib
 import os
+import sys
 import time as stdlib_time
 from asyncio import sleep
 from collections.abc import Callable
@@ -11,7 +12,6 @@ from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfoNotFoundError
 
 import pytest
-from iso8601 import ParseError
 
 from tests import testmodels
 from tortoise import fields, timezone
@@ -826,6 +826,35 @@ async def test_date_get(db):
     assert obj.date == today
 
 
+def test_parse_datetime_iso8601(monkeypatch):
+    monkeypatch.setitem(sys.modules, "dateutil.parser", None)
+    assert timezone._parse_datetime("2026-1-2") == datetime(2026, 1, 2)
+    with pytest.raises(ValueError):
+        timezone._parse_datetime("2026-123")
+
+
+@pytest.mark.parametrize("without_iso8601", [True, False])
+def test_parse_datetime_dateutil(monkeypatch, without_iso8601):
+    if without_iso8601:
+        monkeypatch.setitem(sys.modules, "iso8601", None)
+        assert timezone._parse_datetime("2026-01") == datetime(2026, 1, 1)
+    else:
+        assert timezone._parse_datetime("2026-1-2") == datetime(2026, 1, 2)
+    assert timezone._parse_datetime("2026123") == datetime(2026, 5, 3)
+    assert timezone._parse_datetime("2026-123") == datetime(2026, 5, 3)
+    assert timezone._parse_datetime("2026-123T12:10:00Z") == datetime(
+        2026, 5, 3, 12, 10, tzinfo=dt_timezone.utc
+    )
+
+
+def test_parse_datetime_without_optional_parsers(monkeypatch):
+    monkeypatch.setitem(sys.modules, "iso8601", None)
+    monkeypatch.setitem(sys.modules, "dateutil.parser", None)
+    assert timezone._parse_datetime("2026-01-02") == datetime(2026, 1, 2)
+    with pytest.raises(ValueError, match="Invalid isoformat"):
+        timezone._parse_datetime("2026-01")
+
+
 @pytest.mark.asyncio
 async def test_date_str(db):
     """Test date field with string input and filtering/updating."""
@@ -833,7 +862,7 @@ async def test_date_str(db):
     obj0 = await model.create(date="2020-08-17")
     obj1 = await model.get(date="2020-08-17")
     assert obj0.date == obj1.date
-    with pytest.raises((ParseError, ValueError)):
+    with pytest.raises(ValueError):
         await model.create(date="2020-08-xx")
     await model.filter(date="2020-08-17").update(date="2020-08-18")
     obj2 = await model.get(date="2020-08-18")
