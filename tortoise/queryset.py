@@ -1622,7 +1622,8 @@ class ExistsQuery(AwaitableQuery):
     def _make_query(self) -> None:
         self._joined_tables = []
         self.query = copy(self.model._meta.basequery)
-        self.resolve_filters()
+        # Selecting an ungrouped aggregate would return a row even when no objects match.
+        self.resolve_filters(fields_for_select=())
         self.query._limit = self.query._wrapper_cls(1)
         if self._offset:
             self.query._offset = self.query._wrapper_cls(self._offset)
