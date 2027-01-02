@@ -776,6 +776,7 @@ class SourceFields(Model):
         description="Tree!",
         on_delete=NO_ACTION,
     )
+    fk_id: int | None
     fkrev: fields.ReverseRelation["SourceFields"]
 
     o2o: fields.OneToOneNullableRelation["SourceFields"] = fields.OneToOneField(
