@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^
+- Speed up multi-row ``values_list()`` queries that select multiple database-native columns without field conversion. (#2525)
+
 Fixed
 ^^^^^
 - Resolve bulk create conflict selectors through model source field mappings, with model field names taking precedence over database column names. (#2333)

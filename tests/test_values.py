@@ -4,7 +4,7 @@ import pytest
 from pypika_tortoise import CustomFunction
 from typing_extensions import assert_type
 
-from tests.testmodels import Event, Team, Tournament
+from tests.testmodels import Event, JSONFields, Team, Tournament
 from tortoise.contrib import test
 from tortoise.contrib.test.condition import In, NotEQ
 from tortoise.exceptions import FieldError
@@ -28,6 +28,31 @@ async def test_values_list_related_fk(db):
 
     event2 = await Event.filter(name="Test").values_list("name", "tournament__name")
     assert event2[0] == ("Test", "New Tournament")
+
+
+@pytest.mark.asyncio
+async def test_values_list_native_projection(db):
+    first = await Tournament.create(name="First")
+    second = await Tournament.create(name="Second", desc="Notes")
+    query = Tournament.all().order_by("id")
+    assert await query.values_list("name", "id", "desc", "name") == [
+        ("First", first.id, None, "First"),
+        ("Second", second.id, "Notes", "Second"),
+    ]
+    assert await query.values_list("name") == [("First",), ("Second",)]
+    assert await query.values_list("name", flat=True) == ["First", "Second"]
+    assert await query.filter(id=first.id).values_list("name", "id") == [("First", first.id)]
+    assert await query.filter(id__lt=0).values_list("name", "id") == []
+
+
+@pytest.mark.asyncio
+async def test_values_list_mixed_projection(db):
+    first = await JSONFields.create(data={"row": 1})
+    second = await JSONFields.create(data={"row": 2})
+    assert await JSONFields.all().order_by("id").values_list("id", "data") == [
+        (first.id, {"row": 1}),
+        (second.id, {"row": 2}),
+    ]
 
 
 @pytest.mark.asyncio
