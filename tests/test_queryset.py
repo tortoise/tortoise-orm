@@ -16,6 +16,7 @@ from tests.testmodels import (
     Tree,
 )
 from tortoise import connections
+from tortoise.backends.base.client import Capabilities
 from tortoise.backends.psycopg.client import PsycopgClient
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import NotEQ
@@ -954,6 +955,17 @@ async def test_select_for_update(db, intfields_data):
         assert sql3 == "SELECT `id` `id` FROM `intfields` WHERE `id`=%s FOR UPDATE SKIP LOCKED"
         assert sql4 == "SELECT `id` `id` FROM `intfields` WHERE `id`=%s FOR UPDATE OF `intfields`"
         assert sql5 == "SELECT `id` `id` FROM `intfields` WHERE `id`=%s FOR UPDATE"
+
+
+@pytest.mark.asyncio
+async def test_select_for_update_values(db):
+    qs = IntFields.filter(pk=1)
+    qs.capabilities = Capabilities(qs.capabilities.dialect, support_for_update=True)
+    sql_values = qs.select_for_update().values("id").sql()
+    sql_values_list = qs.select_for_update().values_list("id", flat=True).sql()
+
+    assert "FOR UPDATE" in sql_values
+    assert "FOR UPDATE" in sql_values_list
 
 
 @pytest.mark.asyncio
