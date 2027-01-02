@@ -17,7 +17,6 @@ from tortoise.exceptions import FieldError, OperationalError
 from tortoise.fields.base import Field
 from tortoise.fields.relational import (
     BackwardFKRelation,
-    ForeignKeyFieldInstance,
     ManyToManyFieldInstance,
     RelationalField,
 )
@@ -62,7 +61,10 @@ def get_joins_for_related_field(
 
     related_table: Table = related_field.related_model._meta.basetable
     if isinstance(related_field, ManyToManyFieldInstance):
-        through_table = Table(related_field.through, schema=related_field.through_schema)
+        # "#" cannot occur in a field name, so this alias never equals a related table alias
+        through_table = Table(related_field.through, schema=related_field.through_schema).as_(
+            _make_related_table_alias(table, f"{related_field_name}#through")
+        )
         related_table = related_table.as_(_make_related_table_alias(table, related_field_name))
         required_joins.append(
             (
@@ -84,7 +86,8 @@ def get_joins_for_related_field(
             or related_field.to_field_instance.model_field_name
         )
 
-        if table == related_table:
+        # a bare self join would clash with the root table or an earlier step of the path
+        if table == related_table or related_field.related_model is related_field.model:
             related_table = related_table.as_(_make_related_table_alias(table, related_field_name))
         required_joins.append(
             (
@@ -145,12 +148,7 @@ def resolve_nested_field(
         joins.extend(get_joins_for_related_field(table, related_field, iter_field.model_field_name))
 
         model = related_field.related_model
-        related_table: Table = related_field.related_model._meta.basetable
-        if isinstance(related_field, (ForeignKeyFieldInstance, ManyToManyFieldInstance)):
-            related_table = related_table.as_(
-                _make_related_table_alias(table, iter_field.model_field_name)
-            )
-        table = related_table
+        table = joins[-1][0]
 
     last_field = fields[-1]
     if last_field.model_field_name in model._meta.fetch_fields:
@@ -160,18 +158,7 @@ def resolve_nested_field(
         joins.extend(
             get_joins_for_related_field(table, related_field, related_field.model_field_name)
         )
-        related_table = related_field_meta.basetable
-
-        if isinstance(related_field, BackwardFKRelation):
-            if table == related_table:
-                related_table = related_table.as_(
-                    _make_related_table_alias(table, related_field.model_field_name)
-                )
-        elif isinstance(related_field, ManyToManyFieldInstance):
-            related_table = related_table.as_(
-                _make_related_table_alias(table, related_field.model_field_name)
-            )
-
+        related_table = joins[-1][0]
         term = related_table[related_field_meta.db_pk_column]
     else:
         if last_field.source_field:
