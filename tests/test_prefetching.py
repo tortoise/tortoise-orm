@@ -120,6 +120,18 @@ async def test_prefetch_direct_relation(db):
 
 
 @pytest.mark.asyncio
+async def test_prefetch_direct_relation_with_repeated_keys(db):
+    first = await Tournament.create(name="first")
+    second = await Tournament.create(name="second")
+    events = [Event(tournament_id=pk) for pk in (second.pk, first.pk, second.pk)]
+
+    await Event.fetch_for_list(events, "tournament")
+
+    assert [event.tournament for event in events] == [second, first, second]
+    assert events[0].tournament is events[2].tournament
+
+
+@pytest.mark.asyncio
 async def test_prefetch_bad_key(db):
     tournament = await Tournament.create(name="tournament")
     await Event.create(name="First", tournament=tournament)

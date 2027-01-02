@@ -664,7 +664,8 @@ class BaseExecutor:
         related_query: tuple[str | None, QuerySet],
     ) -> Iterable[Model]:
         to_attr, related_queryset = related_query
-        related_objects_for_fetch: dict[str, list] = {}
+        # Deduplicate keys in encounter order without scanning the list for each instance.
+        related_objects_for_fetch: dict[str, dict[Any, None]] = {}
         relation_key_field = f"{field}_id"
         model_to_field: dict[type[Model], str] = {}
         for instance in instance_list:
@@ -675,9 +676,8 @@ class BaseExecutor:
                     related_field = cast(RelationalField, instance._meta.fields_map[field])
                     model_to_field[model_cls] = key = related_field.to_field
                     if key not in related_objects_for_fetch:
-                        related_objects_for_fetch[key] = []
-                if value not in (values := related_objects_for_fetch[key]):
-                    values.append(value)
+                        related_objects_for_fetch[key] = {}
+                related_objects_for_fetch[key][value] = None
             else:
                 setattr(instance, field, None)
                 if to_attr:
@@ -685,12 +685,11 @@ class BaseExecutor:
 
         if related_objects_for_fetch:
             conditions: dict[str, Any] = {}
-            for k, v in related_objects_for_fetch.items():
-                if len(v) == 1:
-                    v = v[0]
+            for field_name, values in related_objects_for_fetch.items():
+                if len(values) == 1:
+                    conditions[field_name] = next(iter(values))
                 else:
-                    k += "__in"
-                conditions[k] = v
+                    conditions[f"{field_name}__in"] = list(values)
             related_object_list = await related_queryset.filter(**conditions)
             if len(model_to_field) > 1:
                 related_object_map = {
