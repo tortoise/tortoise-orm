@@ -44,7 +44,7 @@ class QueryResult(Generic[SchemaT]):
     """
     Row count semantics depend on the backend and the query type:
     - SQLite: for SELECT, computed as the number of rows fetched; for UPDATE/DELETE,
-      computed as the delta of total changes.
+      taken from ``changes()``, which leaves out rows changed by foreign key actions.
     - asyncpg: for SELECT, computed as the number of rows fetched; for UPDATE/DELETE,
       parsed from the driver's command status.
     - MySQL/ODBC/psycopg: typically uses cursor.rowcount for all queries. Note that for
