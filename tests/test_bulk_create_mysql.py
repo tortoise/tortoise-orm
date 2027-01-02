@@ -38,7 +38,9 @@ def mysql_sql_client():
 
 @pytest.mark.parametrize("mixed_pk", [False, True])
 @pytest.mark.parametrize("update_fields", [["optional"], ["optional", "other_optional"]])
-def test_mysql_bulk_create_uses_values_for_upserts(db, mysql_sql_client, mixed_pk, update_fields):
+def test_mysql_bulk_create_uses_values_for_upserts(
+    db_simple, mysql_sql_client, mixed_pk, update_fields
+):
     objects = [UniqueName(name="new", optional="value")]
     if mixed_pk:
         objects.append(UniqueName(id=100, name="existing", optional="updated"))
@@ -59,7 +61,7 @@ def test_mysql_bulk_create_uses_values_for_upserts(db, mysql_sql_client, mixed_p
         assert " AS `new_" not in statement
 
 
-def test_mysql_bulk_create_ignore_conflicts_keeps_insert_ignore(db, mysql_sql_client):
+def test_mysql_bulk_create_ignore_conflicts_keeps_insert_ignore(db_simple, mysql_sql_client):
     query = UniqueName.bulk_create(
         [UniqueName(name="new")], using_db=mysql_sql_client, ignore_conflicts=True
     )
@@ -72,7 +74,7 @@ def test_mysql_bulk_create_ignore_conflicts_keeps_insert_ignore(db, mysql_sql_cl
 
 
 @pytest.mark.parametrize("mixed_pk", [False, True])
-def test_postgres_bulk_create_keeps_excluded_columns(db, mixed_pk):
+def test_postgres_bulk_create_keeps_excluded_columns(db_simple, mixed_pk):
     try:
         from tortoise.backends.asyncpg.client import AsyncpgDBClient
     except ImportError:
