@@ -4,8 +4,6 @@ import pytest
 import pytest_asyncio
 
 from tests.testmodels import UniqueName
-from tortoise.backends.asyncpg.client import AsyncpgDBClient
-from tortoise.backends.mysql.client import MySQLClient
 from tortoise.context import tortoise_test_context
 from tortoise.contrib.test import requireCapability
 
@@ -24,6 +22,10 @@ async def db_module():
 
 @pytest.fixture
 def mysql_sql_client():
+    try:
+        from tortoise.backends.mysql.client import MySQLClient
+    except ImportError:
+        pytest.skip("MySQL only")
     return MySQLClient(
         user="test",
         password="test",
@@ -71,6 +73,11 @@ def test_mysql_bulk_create_ignore_conflicts_keeps_insert_ignore(db, mysql_sql_cl
 
 @pytest.mark.parametrize("mixed_pk", [False, True])
 def test_postgres_bulk_create_keeps_excluded_columns(db, mixed_pk):
+    try:
+        from tortoise.backends.asyncpg.client import AsyncpgDBClient
+    except ImportError:
+        pytest.skip("PostgreSQL asyncpg only")
+
     client = AsyncpgDBClient(
         user="test",
         password="test",
