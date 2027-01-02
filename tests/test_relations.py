@@ -1,5 +1,6 @@
 import re
 import sys
+from datetime import timedelta
 
 import pytest
 import pytest_asyncio
@@ -19,8 +20,12 @@ from tests.testmodels import (
     Reporter,
     Single,
     Team,
+    TimeDeltaO2oPkModel,
+    TimeDeltaPkModel,
     Tournament,
     UUIDFkRelatedNullModel,
+    UUIDO2oPkModel,
+    UUIDPkModel,
 )
 from tortoise.contrib.test import requireCapability
 from tortoise.contrib.test.condition import NotIn
@@ -576,6 +581,35 @@ async def test_o2o_fk_model_with_m2m_field(db):
     assert await obj.nodes.all() == []
     await obj.nodes.add(node)
     assert await obj.nodes.all() == [node]
+
+
+@pytest.mark.asyncio
+async def test_o2o_uuid_pk_save_and_delete(db):
+    """Regression test for https://github.com/tortoise/tortoise-orm/issues/822"""
+    parent = await UUIDPkModel.create()
+    await UUIDO2oPkModel.create(name="a", model=parent)
+    other = await UUIDO2oPkModel.create(name="other", model=await UUIDPkModel.create())
+
+    obj = await UUIDO2oPkModel.get(model=parent)
+    obj.name = "b"
+    await obj.save()
+    assert await UUIDO2oPkModel.get(model=parent).values_list("name", flat=True) == "b"
+    assert await UUIDO2oPkModel.all().contains(obj)
+
+    await obj.delete()
+    assert await UUIDO2oPkModel.all() == [other]
+
+
+@pytest.mark.asyncio
+async def test_o2o_pk_prefetch_m2m(db):
+    """The key read from the through table is converted like the target of the relation."""
+    parent = await TimeDeltaPkModel.create(id=timedelta(seconds=1))
+    obj = await TimeDeltaO2oPkModel.create(model=parent)
+    node = await Node.create(name="a")
+    await obj.nodes.add(node)
+
+    fetched = await TimeDeltaO2oPkModel.get(model=parent).prefetch_related("nodes")
+    assert list(fetched.nodes) == [node]
 
 
 @pytest.mark.asyncio

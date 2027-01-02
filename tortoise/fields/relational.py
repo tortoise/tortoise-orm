@@ -388,6 +388,13 @@ class OneToOneFieldInstance(ForeignKeyFieldInstance[MODEL]):
     ) -> None:
         super().__init__(model_name, related_name, on_delete, unique=True, **kwargs)
 
+    def to_db_value(self, value: Any, instance: type[Model] | Model) -> Any:
+        # As a primary key, the relation is _meta.pk, and its value is that of the target field.
+        return self.to_field_instance.to_db_value(value, instance)
+
+    def to_python_value(self, value: Any) -> Any:
+        return self.to_field_instance.to_python_value(value)
+
     def deconstruct(self) -> tuple[str, list[Any], dict[str, Any]]:
         path, args, kwargs = super().deconstruct()
         # unique=True is set implicitly by OneToOneField.__init__
