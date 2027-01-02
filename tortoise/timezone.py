@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 import sys
+from contextlib import suppress
 from datetime import datetime, time, tzinfo
 from typing import Annotated, TypeAlias
 from zoneinfo import ZoneInfo as _ZoneInfo
@@ -15,26 +17,29 @@ else:
 
     UTC = timezone.utc
 
+
+def _parse_datetime(datetime_string: str) -> datetime:
+    try:
+        return datetime.fromisoformat(datetime_string)
+    except ValueError as error:
+        # iso8601 reads ordinal dates like 2026-123 as January 23.
+        if not re.match(r"^\d{4}-?\d{3}(?!\d)", datetime_string):
+            with suppress(ImportError):
+                from iso8601 import parse_date
+
+                return parse_date(datetime_string, default_timezone=None)
+
+        try:
+            from dateutil.parser import isoparse
+        except ImportError as err:
+            raise error from err
+        return isoparse(datetime_string)
+
+
 try:
     from ciso8601 import parse_datetime
-except ImportError:  # pragma: nocoverage
-
-    def parse_datetime(datetime_string: str) -> datetime:
-        try:
-            return datetime.fromisoformat(datetime_string)
-        except ValueError as e:
-            try:
-                # Fallback chain (fastest first):
-                #   1. ciso8601      (C, fastest)             — used above if available
-                #   2. fromisoformat (C-accelerated on 3.11+) — used here
-                #   3. iso8601       (pure Python, slow)      — last resort only
-                # iso8601 is optional: it is unnecessary when all datetime strings are
-                # already ISO-formatted, or when ciso8601 is installed.
-                from iso8601 import parse_date as _fallback_parse
-
-                return _fallback_parse(datetime_string, default_timezone=None)
-            except ImportError as err:
-                raise e from err
+except ImportError:
+    parse_datetime = _parse_datetime
 
 
 AwareDateTime: TypeAlias = Annotated[datetime, "Aware datetime, e.g.: datetime.now(UTC)"]

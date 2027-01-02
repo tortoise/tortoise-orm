@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^^^
+- Make ``iso8601`` optional and use ``python-dateutil`` as a fallback for datetime strings that ``datetime.fromisoformat`` cannot parse.
+
 Fixed
 ^^^^^
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)

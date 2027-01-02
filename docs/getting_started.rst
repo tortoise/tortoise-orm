@@ -42,9 +42,14 @@ The following libraries can be used to improve performance:
 * `orjson <https://pypi.org/project/orjson/>`_: Automatically used if installed for JSON SerDes.
 * `uvloop <https://pypi.org/project/uvloop/>`_: Shown to improve performance as an alternative to ``asyncio``.
 * `ciso8601 <https://pypi.org/project/ciso8601/>`_: Automatically used if installed.
-  Not automatically installed on Windows due to often a lack of a C compiler. Default on Linux/CPython.
+  Included in the acceleration dependencies on CPython.
 
-The following command will install all optional dependencies:
+Without ``ciso8601``, Tortoise tries ``datetime.fromisoformat`` first. For additional
+formats, install ``iso8601`` or ``python-dateutil``. If both are installed, ``iso8601``
+takes precedence except for ordinal dates such as ``2026-123``, which require
+``python-dateutil`` to avoid interpreting the day of the year as a month and day.
+
+The following command will install the acceleration dependencies:
 
 .. code-block:: bash
 
