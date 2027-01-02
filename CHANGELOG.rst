@@ -16,6 +16,7 @@ Fixed
 - ``F()`` referencing a model field is now qualified with its table, fixing ambiguous-column errors in filters and annotations when a joined table has the same column name. (#2547)
 - Use compatible MySQL bulk upsert assignments for MariaDB and older MySQL versions that do not accept inserted-row aliases. (#2331)
 - Resolve bulk create conflict selectors through model source field mappings, with model field names taking precedence over database column names. (#2333)
+- ``TimeField`` on PostgreSQL now accepts a time without an offset when ``TIMEZONE`` is a named zone such as ``Europe/Kyiv``. It used to fail with ``OperationalError``; now it gets today's offset of that zone.
 - Reject out-of-range ports in ``URLValidator``. (#2365)
 - ``Model.clone(pk=...)`` now honors the given pk for generated primary keys; setting ``.pk`` after ``clone()`` is ignored, so pass it to ``clone()`` instead. (#2526)
 - ``Model(pk=...)`` with a non-``None`` value now raises ``TypeError`` instead of silently ignoring the keyword and letting the database generate a different primary key. ``pk=None`` is still ignored for compatibility. (#2577)

@@ -830,7 +830,17 @@ class TimeField(Field[T_TIME], datetime.time):
                     RuntimeWarning,
                     stacklevel=2,
                 )
-                value = value.replace(tzinfo=get_default_timezone())
+                tz = get_default_timezone()
+                if (
+                    isinstance(value, datetime.time)
+                    and _resolve_backend_sql_type(self)[0] == "TIMETZ"
+                ):
+                    # A named zone has no offset without a date, so drivers reject the time.
+                    # Use the one of today, like PostgreSQL does for a TIMETZ without an offset.
+                    tz = value.tzinfo or tz
+                    today = datetime.datetime.combine(datetime.datetime.now(tz), value, tz)
+                    tz = datetime.timezone(today.utcoffset() or datetime.timedelta())
+                value = value.replace(tzinfo=tz)
         self.validate(value)
         return value
 

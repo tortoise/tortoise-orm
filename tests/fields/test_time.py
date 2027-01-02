@@ -587,6 +587,23 @@ async def test_time_auto_now_keeps_utc_offset(db, enable_tz, zone: str):
 
 
 @pytest.mark.asyncio
+@test.requireCapability(dialect="postgres")
+@pytest.mark.parametrize("zone", ["Asia/Shanghai", "America/New_York"])
+@pytest.mark.parametrize("value", ["21:00:00", time(21, 0)])
+async def test_time_naive_with_named_timezone_pg(db, enable_tz, zone: str, value: str | time):
+    """Test a naive time gets the current offset of a zone that has no fixed one (postgres)."""
+    enable_tz(zone)
+    model = testmodels.TimeFields
+    with pytest.warns(RuntimeWarning, match="TimeField time received a naive time"):
+        obj = await model.create(time=value)
+    fetched = await model.get(id=obj.id)
+    assert fetched.time.replace(tzinfo=None) == time(21, 0)
+    assert fetched.time.utcoffset() == timezone.localtime().utcoffset()
+    with pytest.warns(RuntimeWarning, match="TimeField time received a naive time"):
+        assert await model.filter(time=value).get() == obj
+
+
+@pytest.mark.asyncio
 @test.requireCapability(dialect=In("sqlite", "postgres"))
 async def test_time_values(db):
     """Test time field in values() query (sqlite/postgres)."""
