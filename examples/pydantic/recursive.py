@@ -61,7 +61,8 @@ async def run():
     await Tortoise.generate_schemas()
 
     Employee_Pydantic = pydantic_model_creator(Employee)
-    # print(Employee_Pydantic.schema_json(indent=4))
+    # import json
+    # print(json.dumps(Employee_Pydantic.model_json_schema(), indent=4))
 
     root = await Employee.create(name="Root")
     loose = await Employee.create(name="Loose")

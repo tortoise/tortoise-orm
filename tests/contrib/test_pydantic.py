@@ -1,9 +1,10 @@
 import copy
-from typing import Annotated, Literal
+from enum import Enum
+from typing import Annotated, Any, Literal, get_args
 
 import pytest
 import pytest_asyncio
-from pydantic import ConfigDict, ValidationError
+from pydantic import ConfigDict, ValidationError, field_validator
 
 from tests.testmodels import (
     Address,
@@ -28,6 +29,7 @@ from tortoise.contrib.pydantic import (
     pydantic_queryset_creator,
 )
 from tortoise.models import Model
+from tortoise.validators import RegexValidator
 
 
 # Fixtures for TestPydantic
@@ -97,6 +99,92 @@ async def test_backward_relations_with_meta_override(db, pydantic_setup):
     assert "address" not in event_non_backward_schema_by_override["properties"]
     del event_schema["properties"]["address"]
     assert event_schema["properties"] == event_non_backward_schema_by_override["properties"]
+
+
+@pytest.mark.asyncio
+async def test_root_meta_override_limits_pydantic_recursion(db):
+    class PydanticMetaOverrideNoRelations:
+        max_recursion = 0
+
+    class PydanticMetaOverride:
+        max_recursion = 1
+
+    flat_model = pydantic_model_creator(Tournament, meta_override=PydanticMetaOverrideNoRelations)
+    tournament_model = pydantic_model_creator(Tournament, meta_override=PydanticMetaOverride)
+    event_model = get_args(tournament_model.model_fields["events"].annotation)[0]
+
+    assert "events" not in flat_model.model_fields
+    assert "name" in event_model.model_fields
+    assert "participants" not in event_model.model_fields
+
+
+@pytest.mark.asyncio
+async def test_nested_pydantic_recursion_limit_is_preserved(db, monkeypatch):
+    class PydanticMeta:
+        max_recursion = 1
+
+    monkeypatch.setattr(Event, "PydanticMeta", PydanticMeta, raising=False)
+    tournament_model = pydantic_model_creator(Tournament)
+    event_model = get_args(tournament_model.model_fields["events"].annotation)[0]
+
+    assert "name" in event_model.model_fields
+    assert "participants" not in event_model.model_fields
+
+
+@pytest.mark.asyncio
+async def test_root_max_recursion_above_default_is_respected(db, monkeypatch):
+    """Root max_recursion > 3 should not be capped by nested default limits (#1287)."""
+
+    class DeepRootMeta:
+        allow_cycles = True
+        max_recursion = 4
+
+    class NestedMetaWithoutMaxRecursion:
+        allow_cycles = True
+        exclude = ("team_members", "talks_to", "gets_talked_to")
+
+    class NestedMetaWithExplicitLimit:
+        allow_cycles = True
+        exclude = ("team_members", "talks_to", "gets_talked_to")
+        max_recursion = 2
+
+    def depth(model_cls: type[PydanticModel]) -> int:
+        level = 0
+        current: Any = model_cls
+        while "manager" in current.model_fields:
+            level += 1
+            ann = current.model_fields["manager"].annotation
+            current = next(arg for arg in get_args(ann) if arg is not type(None))
+        return level
+
+    monkeypatch.setattr(Employee, "PydanticMeta", NestedMetaWithoutMaxRecursion, raising=False)
+
+    default_model = pydantic_model_creator(Employee)
+    assert depth(default_model) == 3
+
+    deep_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
+    assert depth(deep_model) == 4
+
+    emp = await Employee.create(name="L4")
+    for name in ("L3", "L2", "L1", "L0"):
+        emp = await Employee.create(name=name, manager=emp)
+    loaded = await deep_model.from_tortoise_orm(emp)
+    assert loaded.manager.manager.manager.manager.name == "L4"
+
+    # An explicit max_recursion on a nested model still caps recursion below the root limit.
+    monkeypatch.setattr(Employee, "PydanticMeta", NestedMetaWithExplicitLimit, raising=False)
+    capped_model = pydantic_model_creator(Employee, meta_override=DeepRootMeta)
+    assert depth(capped_model) == 2
+
+    # A max_recursion inherited from a user-defined base meta is still user-specified.
+    class InheritedNestedMeta(NestedMetaWithExplicitLimit):
+        pass
+
+    monkeypatch.setattr(Employee, "PydanticMeta", InheritedNestedMeta, raising=False)
+    inherited_model = pydantic_model_creator(
+        Employee, name="EmployeeInheritedMeta", meta_override=DeepRootMeta
+    )
+    assert depth(inherited_model) == 2
 
 
 @pytest.mark.asyncio
@@ -1398,7 +1486,7 @@ async def test_json_field(db):
     }
 
 
-def test_override_default_model_config_by_config_class(db):
+def test_override_default_model_config_by_config_class(db_simple):
     """Pydantic meta's config_class should be able to override default config."""
     # Save original value to restore after test
     original_value = CamelCaseAliasPerson.PydanticMeta.model_config.get("from_attributes")
@@ -1419,7 +1507,7 @@ def test_override_default_model_config_by_config_class(db):
             CamelCaseAliasPerson.PydanticMeta.model_config["from_attributes"] = original_value
 
 
-def test_override_meta_pydantic_config_by_model_creator(db):
+def test_override_meta_pydantic_config_by_model_creator(db_simple):
     model_config = ConfigDict(title="Another title!")
 
     ModelPydantic = pydantic_model_creator(
@@ -1431,7 +1519,7 @@ def test_override_meta_pydantic_config_by_model_creator(db):
     assert model_config["title"] == ModelPydantic.model_config["title"]
 
 
-def test_config_classes_merge_all_configs(db):
+def test_config_classes_merge_all_configs(db_simple):
     """Model creator should merge all 3 configs.
 
     - It merges (Default, Meta's config_class and creator's config_class) together.
@@ -1456,10 +1544,40 @@ def test_config_classes_merge_all_configs(db):
     )
 
 
-def test_exclude_readonly(db):
+def test_exclude_readonly(db_simple):
     ModelPydantic = pydantic_model_creator(Event, exclude_readonly=True)
 
     assert "modified" not in ModelPydantic.model_json_schema()["properties"]
+
+
+def test_cache_respects_model_config_validators_and_module(db_simple):
+    assert pydantic_model_creator(Tournament) is not pydantic_model_creator(
+        Tournament, model_config={"extra": "allow"}
+    )
+    assert (
+        pydantic_model_creator(Tournament, model_config={"extra": "allow"}).model_config["extra"]
+        == "allow"
+    )
+
+    v1 = {"v": field_validator("name")(classmethod(lambda cls, x: x.upper()))}
+    v2 = {"v": field_validator("name")(classmethod(lambda cls, x: x.lower()))}
+    Upper = pydantic_model_creator(Tournament, name="TournamentValidated", validators=v1)
+    Lower = pydantic_model_creator(Tournament, name="TournamentValidated", validators=v2)
+    assert Upper is not Lower
+    assert Lower(id=1, name="Ab", created="2020-01-01T00:00:00", events=[]).name == "ab"
+
+    for i in range(20):
+        M = pydantic_model_creator(
+            Tournament,
+            name="TournamentLoop",
+            validators={"v": field_validator("name")(classmethod(lambda cls, x, i=i: str(i)))},
+        )
+        assert M(id=1, name="a", created="2020-01-01T00:00:00", events=[]).name == str(i)
+
+    A = pydantic_model_creator(Tournament, name="TournamentModule", module="a.b")
+    B = pydantic_model_creator(Tournament, name="TournamentModule", module="c.d")
+    assert A is not B
+    assert B.__module__ == "c.d"
 
 
 # Fixtures for TestPydanticCycle
@@ -1866,7 +1984,7 @@ async def test_computed_field_schema(db, pydantic_computed_setup):
 
 
 # Tests for TestPydanticUpdate
-def test_create_schema(db):
+def test_create_schema(db_simple):
     UserCreate_Pydantic = pydantic_model_creator(
         User,
         name="UserCreate",
@@ -1900,7 +2018,7 @@ def test_create_schema(db):
     }
 
 
-def test_update_schema(db):
+def test_update_schema(db_simple):
     """All fields of this schema should be optional.
     This demonstrates an example PATCH endpoint in an API, where a client may want
     to update a single field of a model without modifying the rest.
@@ -1936,7 +2054,7 @@ def test_update_schema(db):
 
 
 # Tests for TestPydanticOptionalUpdate
-def test_optional_update(db):
+def test_optional_update(db_simple):
     UserUpdateAllOptional_Pydantic = pydantic_model_creator(
         User,
         name="UserUpdateAllOptional",
@@ -1996,8 +2114,8 @@ def test_optional_update(db):
     ).model_dump() == {"username": "name", "mail": "a@example.com", "bio": ""}
 
 
-# Tests for TestPydanticMutlipleModelUses
-def test_no_relations_model_reused(db):
+# Tests for TestPydanticMultipleModelUses
+def test_no_relations_model_reused(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel)
     Pydantic2 = pydantic_model_creator(NoRelationsModel)
@@ -2005,7 +2123,7 @@ def test_no_relations_model_reused(db):
     assert Pydantic1 is Pydantic2
 
 
-def test_no_relations_model_one_exclude(db):
+def test_no_relations_model_one_exclude(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel)
     Pydantic2 = pydantic_model_creator(NoRelationsModel, exclude=("id",))
@@ -2015,7 +2133,7 @@ def test_no_relations_model_one_exclude(db):
     assert "id" not in Pydantic2.model_json_schema()["required"]
 
 
-def test_no_relations_model_both_exclude(db):
+def test_no_relations_model_both_exclude(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel, exclude=("id",))
     Pydantic2 = pydantic_model_creator(NoRelationsModel, exclude=("id",))
@@ -2025,7 +2143,7 @@ def test_no_relations_model_both_exclude(db):
     assert "id" not in Pydantic2.model_json_schema()["required"]
 
 
-def test_no_relations_model_exclude_diff(db):
+def test_no_relations_model_exclude_diff(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel, exclude=("id",))
     Pydantic2 = pydantic_model_creator(NoRelationsModel, exclude=("name",))
@@ -2033,7 +2151,7 @@ def test_no_relations_model_exclude_diff(db):
     assert Pydantic1 is not Pydantic2
 
 
-def test_no_relations_model_exclude_readonly(db):
+def test_no_relations_model_exclude_readonly(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel)
     Pydantic2 = pydantic_model_creator(NoRelationsModel, exclude_readonly=True)
@@ -2043,7 +2161,7 @@ def test_no_relations_model_exclude_readonly(db):
     assert "id" not in Pydantic2.model_json_schema()["properties"]
 
 
-def test_model_with_relations_reused(db):
+def test_model_with_relations_reused(db_simple):
     ModelWithRelations = Event
     Pydantic1 = pydantic_model_creator(ModelWithRelations)
     Pydantic2 = pydantic_model_creator(ModelWithRelations)
@@ -2051,7 +2169,7 @@ def test_model_with_relations_reused(db):
     assert Pydantic1 is Pydantic2
 
 
-def test_model_with_relations_exclude(db):
+def test_model_with_relations_exclude(db_simple):
     ModelWithRelations = Event
     Pydantic1 = pydantic_model_creator(ModelWithRelations)
     Pydantic2 = pydantic_model_creator(ModelWithRelations, exclude=("event_id",))
@@ -2061,7 +2179,7 @@ def test_model_with_relations_exclude(db):
     assert "event_id" not in Pydantic2.model_json_schema()["properties"]
 
 
-def test_model_with_relations_exclude_readonly(db):
+def test_model_with_relations_exclude_readonly(db_simple):
     ModelWithRelations = Event
     Pydantic1 = pydantic_model_creator(ModelWithRelations)
     Pydantic2 = pydantic_model_creator(ModelWithRelations, exclude_readonly=True)
@@ -2071,7 +2189,7 @@ def test_model_with_relations_exclude_readonly(db):
     assert "event_id" not in Pydantic2.model_json_schema()["properties"]
 
 
-def test_named_no_relations_model(db):
+def test_named_no_relations_model(db_simple):
     NoRelationsModel = IntFields
     Pydantic1 = pydantic_model_creator(NoRelationsModel, name="Foo")
     Pydantic2 = pydantic_model_creator(NoRelationsModel, name="Foo")
@@ -2079,7 +2197,7 @@ def test_named_no_relations_model(db):
     assert Pydantic1 is Pydantic2
 
 
-def test_named_model_with_relations(db):
+def test_named_model_with_relations(db_simple):
     ModelWithRelations = Event
     Pydantic1 = pydantic_model_creator(ModelWithRelations, name="Foo")
     Pydantic2 = pydantic_model_creator(ModelWithRelations, name="Foo")
@@ -2088,7 +2206,7 @@ def test_named_model_with_relations(db):
 
 
 # Tests for TestPydanticEnum
-def test_int_enum(db):
+def test_int_enum(db_simple):
     EnumFields_Pydantic = pydantic_model_creator(EnumFields)
     with pytest.raises(ValidationError) as exc_info:
         EnumFields_Pydantic.model_validate({"id": 1, "service": 4, "currency": "HUF"})
@@ -2116,7 +2234,7 @@ def test_int_enum(db):
     ]
 
 
-def test_str_enum(db):
+def test_str_enum(db_simple):
     EnumFields_Pydantic = pydantic_model_creator(EnumFields)
     with pytest.raises(ValidationError) as exc_info:
         EnumFields_Pydantic.model_validate({"id": 1, "service": 3, "currency": "GoofyGooberDollar"})
@@ -2142,7 +2260,7 @@ def test_str_enum(db):
     ]
 
 
-def test_enum(db):
+def test_enum(db_simple):
     EnumFields_Pydantic = pydantic_model_creator(EnumFields)
     with pytest.raises(ValidationError) as exc_info:
         EnumFields_Pydantic.model_validate({"id": 1, "service": 4, "currency": 1})
@@ -2201,6 +2319,29 @@ def test_enum(db):
     }
 
 
+def test_plain_enum():
+    """CharEnumField also takes enums whose members are not strings."""
+
+    class Color(Enum):
+        RED = "red"
+        BLUE = "blue"
+
+    class Paint(Model):
+        id = fields.IntField(primary_key=True)
+        color = fields.CharEnumField(Color, default=Color.RED)
+        accent = fields.CharEnumField(Color, null=True)
+
+    Paint_Pydantic = pydantic_model_creator(Paint)
+    from_values = Paint_Pydantic.model_validate({"id": 1, "color": "blue", "accent": "red"})
+    from_model = Paint_Pydantic.model_validate(Paint(id=1, color=Color.BLUE, accent=Color.RED))
+
+    assert from_values == from_model
+    assert from_model.color is Color.BLUE
+    assert from_model.model_dump(mode="json") == {"id": 1, "color": "blue", "accent": "red"}
+    with pytest.raises(ValidationError, match="Input should be 'red' or 'blue'"):
+        Paint_Pydantic.model_validate({"id": 1, "color": "green"})
+
+
 def test_nullable_fk_not_required(db):
     """Nullable FK/O2O relation fields should be optional (default=None) in the schema,
     not marked as required. This is the fix for issue #1481."""
@@ -2243,7 +2384,6 @@ def test_field_with_default_not_optional(db):
 
 def test_non_class_annotation() -> None:
     """Annotations whose origin is not a class (Literal) must not crash (#2309)."""
-    from tortoise.validators import RegexValidator
 
     class AnnotatedModel(Model):
         id = fields.IntField(primary_key=True)
@@ -2339,3 +2479,40 @@ async def test_computed_field_relation_in_model(db, pydantic_cycle_setup):
     # team_size correctly reports the count
     assert empdict["team_size"] == 2
     assert empdict["name_length"] == 4
+
+
+def test_pydantic_creator_cache_model_config(db_simple) -> None:
+    default_model = pydantic_model_creator(Tournament)
+    custom_model = pydantic_model_creator(Tournament, model_config=ConfigDict(extra="allow"))
+    assert default_model is not custom_model
+    assert custom_model.model_config.get("extra") == "allow"
+    cached_custom = pydantic_model_creator(Tournament, model_config=ConfigDict(extra="allow"))
+    assert cached_custom is custom_model
+
+
+def test_pydantic_creator_bypasses_cache_for_validators(db_simple) -> None:
+    default_model = pydantic_model_creator(Tournament)
+
+    def validate_name(cls, v) -> Any:
+        return v
+
+    custom_model = pydantic_model_creator(
+        Tournament, validators={"val": field_validator("name")(validate_name)}
+    )
+    assert default_model is not custom_model
+
+    # validators bypass the cache, so a second call rebuilds the model
+    second_custom = pydantic_model_creator(
+        Tournament, validators={"val": field_validator("name")(validate_name)}
+    )
+    assert second_custom is not custom_model
+
+
+def test_pydantic_creator_cache_module(db_simple) -> None:
+    default_model = pydantic_model_creator(Tournament)
+    custom_model = pydantic_model_creator(Tournament, module="custom_module")
+    assert default_model is not custom_model
+    assert custom_model.__module__ == "custom_module"
+
+    cached_custom = pydantic_model_creator(Tournament, module="custom_module")
+    assert cached_custom is custom_model

@@ -49,12 +49,18 @@ class BaseExecutor:
         select_related_idx: (
             list[tuple[type[Model], int, str, type[Model], Iterable[str | None]]] | None
         ) = None,
+        related_alias_map: dict[str, str] | None = None,
     ) -> None:
         self.model = model
         self.db: BaseDBAsyncClient = db
         self.prefetch_map = prefetch_map or {}
         self._prefetch_queries = prefetch_queries or {}
         self.select_related_idx = select_related_idx
+        # Per-query contract: related_alias_map must be passed fresh on every
+        # execute_select() call and never reused across queries (or stored in
+        # EXECUTOR_CACHE), as different queries can truncate distinct aliases
+        # into the same hash/counter keys.
+        self.related_alias_map = related_alias_map
         key = (self.db.connection_name, self.model._meta.schema, self.model._meta.db_table)
         if key not in EXECUTOR_CACHE:
             self.regular_columns, columns = self._prepare_insert_columns()
@@ -115,8 +121,9 @@ class BaseExecutor:
     ) -> list:
         _, raw_results = await self.db.execute_query(sql, values)
         instance_list = []
-        if self.select_related_idx:
-            _split_cache: dict[str, str] = {}
+        _split_cache: dict[str, str] = {}
+        if self.select_related_idx and self.related_alias_map:
+            _split_cache = dict(self.related_alias_map)
         for row_idx, row in enumerate(raw_results):
             if row_idx != 0 and row_idx % CHUNK_SIZE == 0:
                 # Forcibly yield to the event loop to avoid blocking the event loop
@@ -131,7 +138,7 @@ class BaseExecutor:
                 for model, index, *__, full_path in self.select_related_idx[1:]:
                     (*path, attr) = full_path
                     related_items = row_items[current_idx : current_idx + index]
-                    if any(v for _, v in related_items):
+                    if any(v is not None for _, v in related_items):
                         related_kwargs = {}
                         for k, v in related_items:
                             fname = _split_cache.get(k)
@@ -150,7 +157,8 @@ class BaseExecutor:
                     if target is not None:
                         object.__setattr__(target, f"_{attr}", obj)
                     if obj is not None:
-                        instances[(*path, attr)] = obj
+                        key = (*path, attr)
+                        instances[key] = obj
                     current_idx += index
             else:
                 instance = self.model._init_from_db(**row)
@@ -178,9 +186,10 @@ class BaseExecutor:
                     model._meta.app == row[app_field]
                     and model._meta._model.__name__ == row[model_field]
                 ):
+                    fields = row.keys()  # row is sqlite3.Row or dict
                     row = {
                         field: row[field]
-                        for field in row.keys()
+                        for field in fields
                         if field not in (model_field, app_field)
                     }
                     instance_list.append(model._init_from_db(**row))
@@ -671,6 +680,8 @@ class BaseExecutor:
                     values.append(value)
             else:
                 setattr(instance, field, None)
+                if to_attr:
+                    setattr(instance, to_attr, None)
 
         if related_objects_for_fetch:
             conditions: dict[str, Any] = {}

@@ -83,6 +83,9 @@ async def test_schema(db_isolated):
 async def test_ssl_true(db_isolated):
     db_config, _, _ = _get_db_config()
 
+    if Tortoise._inited:
+        await Tortoise._drop_databases()
+
     db_config["connections"]["models"]["credentials"]["ssl"] = True
     ssl_failed = False
     try:
@@ -90,7 +93,7 @@ async def test_ssl_true(db_isolated):
     except (ConnectionError, ssl.SSLError):
         ssl_failed = True
     else:
-        assert False, "Expected ConnectionError or SSLError"
+        pytest.fail("Expected ConnectionError or SSLError")
     finally:
         # Don't try to drop database if SSL connection failed - we can't connect
         if Tortoise._inited and not ssl_failed:
@@ -101,6 +104,9 @@ async def test_ssl_true(db_isolated):
 @pytest.mark.asyncio
 async def test_ssl_custom(db_isolated):
     db_config, _, _ = _get_db_config()
+
+    if Tortoise._inited:
+        await Tortoise._drop_databases()
 
     # Expect connectionerror or pass
     ssl_ctx = ssl.create_default_context()
@@ -122,7 +128,10 @@ async def test_ssl_custom(db_isolated):
 @requireCapability(dialect="postgres")
 @pytest.mark.asyncio
 async def test_application_name(db_isolated):
-    db_config, is_asyncpg, is_psycopg = _get_db_config()
+    db_config, _, _ = _get_db_config()
+
+    if Tortoise._inited:
+        await Tortoise._drop_databases()
 
     db_config["connections"]["models"]["credentials"]["application_name"] = "mytest_application"
     try:
@@ -134,10 +143,35 @@ async def test_application_name(db_isolated):
         )
 
         assert len(res) == 1
-        assert "mytest_application" == res[0]["application_name"]
+        assert res[0]["application_name"] == "mytest_application"
     finally:
         if Tortoise._inited:
             await Tortoise._drop_databases()
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT 1 +",  # 42601 syntax_error
+        "SELECT no_such_function()",  # 42883 undefined_function
+        "SELECT 1/0",  # 22012 division_by_zero
+        "SELECT 'abc'::int",  # 22P02 invalid_text_representation
+    ],
+)
+async def test_sql_error_raises_operational_error(db_simple, query):
+    """asyncpg and psycopg both translate syntax (42xxx) and data (22xxx) errors."""
+    with pytest.raises(OperationalError):
+        await connections.get("models").execute_query(query)
+
+
+@requireCapability(dialect="postgres")
+@pytest.mark.asyncio
+async def test_nul_byte_raises_operational_error(db_simple):
+    """The server rejects the value for asyncpg, psycopg rejects it before sending the query."""
+    with pytest.raises(OperationalError):
+        await Tournament.create(name="a\x00b")
 
 
 def _get_query_plan(result: list):
@@ -233,7 +267,10 @@ async def test_explain_timing(db_simple):
 @pytest.mark.asyncio
 async def test_explain_memory(db_simple):
     await Tournament.create(name="Test")
-    result = await Tournament.all().explain(memory=True)
+    try:
+        result = await Tournament.all().explain(memory=True)
+    except OperationalError:
+        pytest.skip("Requires PostgreSQL v17+")
     query_plan = _get_query_plan(result)
     assert "Plan" in query_plan
     assert "Memory" in query_plan or "Memory" in str(query_plan)

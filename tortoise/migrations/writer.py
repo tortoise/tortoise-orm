@@ -37,6 +37,7 @@ from tortoise.migrations.operations import (
     RenameIndex,
     RenameModel,
     RunPython,
+    RunSQL,
     SQLOperation,
 )
 
@@ -102,19 +103,27 @@ class ImportManager:
 
 
 def _resolve_import(value: Any) -> tuple[str, str, bool]:
-    module_name = value.__module__
-    module = importlib.import_module(module_name)
-    for name, obj in module.__dict__.items():
-        if obj is value:
+    owner = getattr(value, "__self__", None)
+    if isinstance(owner, type):
+        # A method bound to a class, such as datetime.now. Methods of built-in classes
+        # have no __module__, and __qualname__ names the class that defines the method
+        # rather than the one it was taken from, so both come from the class.
+        qualname = owner.__qualname__
+        if "<locals>" not in qualname:
+            module_name = owner.__module__
+            return module_name, f"{module_name}.{qualname}.{value.__name__}", True
+    else:
+        module_name = value.__module__
+        module = importlib.import_module(module_name)
+        for name, obj in module.__dict__.items():
+            if obj is value:
+                return module_name, name, False
+        qualname = getattr(value, "__qualname__", "")
+        if qualname and "." in qualname:
+            if "<locals>" not in qualname:
+                return module_name, f"{module_name}.{qualname}", True
+        elif name := getattr(value, "__name__", ""):
             return module_name, name, False
-    qualname = getattr(value, "__qualname__", None)
-    if qualname and "." in qualname:
-        if "<locals>" in qualname:
-            raise ValueError(f"Cannot resolve import for {value!r}")
-        return module_name, f"{module_name}.{qualname}", True
-    name = getattr(value, "__name__", None)
-    if name:
-        return module_name, name, False
     raise ValueError(f"Cannot resolve import for {value!r}")
 
 
@@ -194,7 +203,9 @@ def render_value(value: Any, imports: ImportManager) -> str:
             imports.add_from(module_name, name)
             func_ref = name
         imports.add_module("functools")
-        return f"functools.partial({', '.join([func_ref, parts]) if parts else func_ref})"
+        if parts:
+            return f"functools.partial({func_ref}, {parts})"
+        return f"functools.partial({func_ref})"
     # Check type before inspect.isfunction (classes are callable too)
     if isinstance(value, type):
         if value.__module__ == "builtins":
@@ -432,6 +443,19 @@ class MigrationWriter:
             if operation.reverse_code is not None:
                 reverse_expr = render_value(operation.reverse_code, imports)
                 lines.append(f"{indent}    reverse_code={reverse_expr},")
+            if operation.atomic is not None:
+                lines.append(f"{indent}    atomic={operation.atomic!r},")
+            lines.append(f"{indent}),")
+            return lines
+        if isinstance(operation, RunSQL):
+            sql_expr = render_value(operation.sql, imports)
+            lines = [
+                f"{indent}ops.RunSQL(",
+                f"{indent}    sql={sql_expr},",
+            ]
+            if operation.reverse_sql is not None:
+                reverse_expr = render_value(operation.reverse_sql, imports)
+                lines.append(f"{indent}    reverse_sql={reverse_expr},")
             if operation.atomic is not None:
                 lines.append(f"{indent}    atomic={operation.atomic!r},")
             lines.append(f"{indent}),")

@@ -40,7 +40,7 @@ async def generate_schema_for_client(client: BaseDBAsyncClient, safe: bool) -> N
     :param safe: When set to true, creates the table only when it does not already exist.
     """
     generator = client.schema_generator(client)
-    schema = get_schema_sql(client, safe)
+    schema = generator.get_create_schema_sql(safe)
     logger.debug("Creating schema: %s", schema)
     if schema:  # pragma: nobranch
         await generator.generate_from_string(schema)
