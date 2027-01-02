@@ -557,6 +557,55 @@ async def test_mysql_add_field_with_sql_default_expression() -> None:
 
 
 # ---------------------------------------------------------------------------
+# MySQL add_field and remove_field with a foreign key
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_mysql_add_and_remove_foreign_key() -> None:
+    """MySQL needs the FK constraint added with the column and dropped before it."""
+
+    class Author(Model):
+        id = fields.IntField(pk=True)
+
+        class Meta:
+            table = "author"
+            app = "models"
+
+    class Book(Model):
+        id = fields.IntField(pk=True)
+        author: ForeignKeyFieldInstance[Any] = fields.ForeignKeyField(
+            "models.Author", source_field="writer_id", on_delete=fields.RESTRICT
+        )
+        editor: ForeignKeyFieldInstance[Any] = fields.ForeignKeyField(
+            "models.Author", related_name="edited", db_constraint=False
+        )
+
+        class Meta:
+            table = "book"
+            app = "models"
+
+    init_apps(Author, Book)
+
+    client = FakeClient("mysql")
+    editor = MySQLSchemaEditor(client)
+    for name in "author", "editor":
+        await editor.add_field(Book, name)
+        await editor.remove_field(Book, Book._meta.fields_map[name])
+
+    fk_name = editor._generate_fk_name("book", "writer_id", "author", "id")
+    assert client.executed == [
+        "ALTER TABLE `book` ADD COLUMN `writer_id` INT NOT NULL,"
+        f" ADD CONSTRAINT `{fk_name}` FOREIGN KEY (`writer_id`)"
+        " REFERENCES `author` (`id`) ON DELETE RESTRICT",
+        f"ALTER TABLE `book` DROP FOREIGN KEY `{fk_name}`",
+        "ALTER TABLE `book` DROP COLUMN `writer_id`",
+        "ALTER TABLE `book` ADD COLUMN `editor_id` INT NOT NULL",
+        "ALTER TABLE `book` DROP COLUMN `editor_id`",
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Oracle FK references in CREATE TABLE
 # ---------------------------------------------------------------------------
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import copy
 
+from tortoise.exceptions import BaseORMException
 from tortoise.fields.base import CASCADE, DB_DEFAULT_NOT_SET, Field
 from tortoise.fields.relational import ForeignKeyFieldInstance, ManyToManyFieldInstance
 from tortoise.migrations.schema_editor.base import BaseSchemaEditor
@@ -220,6 +221,52 @@ class MySQLSchemaEditor(MySQLQuotingMixin, BaseSchemaEditor):
             )
             return
         await super().add_field(model, field_name)
+
+    def _get_add_field_sql(self, table: str, definition: str) -> str:
+        # The foreign key of the new column is a separate clause, add it in the same statement
+        return super()._get_add_field_sql(
+            table, ", ADD ".join([definition, *self._get_inner_statements()])
+        )
+
+    async def _get_fk_names(
+        self, model: type[Model], field: ForeignKeyFieldInstance, column: str
+    ) -> list[str]:
+        """Names of the foreign keys on a column, from the database if possible."""
+        if not self.collect_sql:
+            try:
+                _, rows = await self.client.execute_query(
+                    "SELECT DISTINCT CONSTRAINT_NAME AS fk_name "
+                    "FROM information_schema.key_column_usage "
+                    "WHERE TABLE_SCHEMA = COALESCE(%s, DATABASE()) "
+                    "AND TABLE_NAME = %s AND COLUMN_NAME = %s "
+                    "AND REFERENCED_TABLE_NAME IS NOT NULL",
+                    [model._meta.schema, model._meta.db_table, column],
+                )
+                return [row["fk_name"] for row in rows]
+            except (BaseORMException, NotImplementedError):
+                # Introspection unavailable, fall back to the generated name
+                pass
+        if not field.db_constraint:
+            return []
+        to_field = field.to_field_instance
+        return [
+            self._generate_fk_name(
+                model._meta.db_table,
+                column,
+                field.related_model._meta.db_table,
+                to_field.source_field or to_field.model_field_name,
+            )
+        ]
+
+    async def remove_field(self, model: type[Model], field: Field) -> None:
+        # MySQL refuses to drop a column that is used by a foreign key (error 1828)
+        if isinstance(field, ForeignKeyFieldInstance):
+            key_field = model._meta.fields_map[field.source_field or field.model_field_name]
+            column = key_field.source_field or key_field.model_field_name
+            table = self._qualify_table_name(model._meta.db_table, model._meta.schema)
+            for name in await self._get_fk_names(model, field, column):
+                await self._run_sql(f"ALTER TABLE {table} DROP FOREIGN KEY {self.quote(name)}")
+        await super().remove_field(model, field)
 
     async def add_index(self, model, index) -> None:
         # MySQL's _get_index_sql stores SQL in _field_indexes for inline CREATE TABLE
