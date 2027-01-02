@@ -610,6 +610,9 @@ class QuerySet(AwaitableQuery[MODEL]):
         """
         Query offset and limit for Queryset.
 
+        Applies to the rows the queryset already selects, so slices, ``.limit()`` and
+        ``.offset()`` can be followed by another slice.
+
         :raises ParamsError: QuerySet indices must be slices.
 
         :raises ParamsError: Slice steps should be 1 or None.
@@ -641,9 +644,19 @@ class QuerySet(AwaitableQuery[MODEL]):
                 "Slice stop should be non-negative number greater that slice start, or None.",
             )
 
-        queryset = self.offset(start)
-        if key.stop:
-            queryset = queryset.limit(key.stop - start)
+        length = None if key.stop is None else key.stop - start
+        if self._limit is not None:
+            remaining = max(self._limit - start, 0)
+            length = remaining if length is None else min(length, remaining)
+
+        if length == 0:
+            # Empty pk__in rather than limit(0): values()/values_list() ignore a zero
+            # limit (#2369), as do update()/delete() on MySQL (#2345).
+            return self.filter(**{f"{self.model._meta.pk_attr}__in": []})
+
+        queryset = self.offset((self._offset or 0) + start)
+        if length is not None:
+            queryset = queryset.limit(length)
         return queryset
 
     def distinct(self) -> QuerySet[MODEL]:

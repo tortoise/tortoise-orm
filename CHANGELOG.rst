@@ -10,6 +10,10 @@ Changelog
 Unreleased
 ----------
 
+Changed
+^^^^^
+- **Breaking changes**: Slicing a queryset that already has a slice, ``.limit()`` or ``.offset()`` now applies to the rows it selects, like slicing a list. A later slice used to override the earlier limit or offset, so code that relied on that now gets different rows: ``queryset.limit(10)[5:]`` returns rows 5-9 instead of 5-14, and ``queryset[2:][:2]`` returns rows 2-3 instead of 0-1. (#2515)
+
 Fixed
 ^^^^^
 - psycopg: SQL errors (SQLSTATE ``42``/``22``) now raise ``OperationalError`` like ``asyncpg``, instead of escaping as raw ``psycopg`` exceptions. (#2558)
