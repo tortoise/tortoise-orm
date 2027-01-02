@@ -72,7 +72,7 @@ class _TsQueryInvert(Term):
 
 
 def _merge_joins(*joins: Iterable[TableCriterionTuple]) -> list[TableCriterionTuple]:
-    return list(set(chain.from_iterable(joins)))
+    return list(dict.fromkeys(chain.from_iterable(joins)))
 
 
 def _resolve_expression(
